@@ -1,16 +1,26 @@
 package io.github.ts3mobile.app.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
+import io.github.ts3mobile.app.appearance.ThemeMode
+import io.github.ts3mobile.app.appearance.ThemePreferenceState
+import io.github.ts3mobile.app.appearance.ThemePreferenceStatus
+import io.github.ts3mobile.app.appearance.summary
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.settings.MicrophonePreferenceField
@@ -18,6 +28,7 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.audio.opus.MicrophoneLevel
 import io.github.ts3mobile.audio.opus.MicrophoneSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 internal enum class SettingsDestination {
     OVERVIEW,
@@ -103,6 +114,16 @@ internal fun AppSettings(
             SettingsDestination.OVERVIEW ->
                 pages.SaveableStateProvider(SettingsDestination.OVERVIEW.name) {
                     val context = LocalContext.current
+                    val appearanceController = (context.applicationContext as? Ts3MobileApplication)?.appearance
+                    val fallbackAppearance = remember { MutableStateFlow(ThemePreferenceState(status = ThemePreferenceStatus.SAVED)) }
+                    val appearanceState by (appearanceController?.state ?: fallbackAppearance).collectAsStateWithLifecycle()
+                    val systemDark = isSystemInDarkTheme()
+                    val isDark = appearanceState.mode.isDark(systemDark)
+                    val canToggleAppearance =
+                        appearanceController != null &&
+                            !appearanceState.busy &&
+                            appearanceState.status != ThemePreferenceStatus.READ_FAILED &&
+                            activeGuide == null
                     GuideSettingsEntry(activeGuide, dismissGuide) {
                         SettingsPage(R.string.settings_title, onBack, snackbar) {
                             SettingsActionGroup(
@@ -150,9 +171,28 @@ internal fun AppSettings(
                                 ),
                                 R.string.settings_notifications,
                             )
+                            if (appearanceController != null) {
+                                Panel {
+                                    SettingsToggleRow(
+                                        title = stringResource(R.string.night_mode_title),
+                                        checked = isDark,
+                                        onCheckedChange = { enabled ->
+                                            appearanceController.select(if (enabled) ThemeMode.DARK else ThemeMode.LIGHT)
+                                        },
+                                        detail = stringResource(R.string.night_mode_summary),
+                                        enabled = canToggleAppearance,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
                             SettingsActionGroup(
                                 listOf(
-                                    SettingsAction(R.string.appearance_title, UiIcon.Sliders, onClick = onAppearance),
+                                    SettingsAction(
+                                        R.string.appearance_title,
+                                        if (isDark) UiIcon.Moon else UiIcon.Sun,
+                                        detail = appearanceState.mode.summary(),
+                                        onClick = onAppearance,
+                                    ),
                                     SettingsAction(R.string.identity_title, UiIcon.Shield, guideTarget = GuideAnchor.SETTINGS_IDENTITY) {
                                         if (activeGuide == GuideRoute.IDENTITY) {
                                             context.startActivity(context.guidedIdentityIntent())

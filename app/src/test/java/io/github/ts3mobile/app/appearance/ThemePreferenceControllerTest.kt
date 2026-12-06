@@ -114,6 +114,34 @@ class ThemePreferenceControllerTest {
             assertEquals(ThemeMode.DARK, store.value)
         }
 
+    @Test fun toggleDarkSwitchesBetweenNightAndLightModesAcrossExplicitAndSystemStates() =
+        runTest {
+            val store = Store()
+            val controller = ThemePreferenceController(backgroundScope, store)
+            runCurrent()
+
+            controller.toggleDark(systemDark = false)
+            runCurrent()
+            assertEquals(ThemePreferenceState(ThemeMode.DARK, ThemePreferenceStatus.SAVED), controller.state.value)
+            assertEquals(ThemeMode.DARK, store.value)
+
+            controller.toggleDark(systemDark = false)
+            runCurrent()
+            assertEquals(ThemePreferenceState(ThemeMode.LIGHT, ThemePreferenceStatus.SAVED), controller.state.value)
+
+            controller.select(ThemeMode.SYSTEM)
+            runCurrent()
+            controller.toggleDark(systemDark = true)
+            runCurrent()
+            assertEquals(ThemeMode.LIGHT, controller.state.value.mode)
+
+            controller.select(ThemeMode.SYSTEM)
+            runCurrent()
+            controller.toggleDark(systemDark = false)
+            runCurrent()
+            assertEquals(ThemeMode.DARK, controller.state.value.mode)
+        }
+
     @Test fun closingCancelsPendingReadAndRejectsLaterChanges() =
         runTest {
             val store = Store().apply { readGate = CompletableDeferred() }
@@ -123,6 +151,7 @@ class ThemePreferenceControllerTest {
             controller.close()
             store.readGate!!.complete(Unit)
             controller.select(ThemeMode.DARK)
+            controller.toggleDark(systemDark = false)
             controller.retry()
             controller.reset()
             runCurrent()

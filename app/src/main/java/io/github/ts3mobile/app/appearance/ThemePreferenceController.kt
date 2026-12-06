@@ -29,6 +29,15 @@ internal class ThemePreferenceController(private val scope: CoroutineScope, priv
         }
     }
 
+    fun toggleDark(systemDark: Boolean) {
+        synchronized(lock) {
+            val current = mutable.value
+            if (closed || current.busy || current.status == ThemePreferenceStatus.READ_FAILED) return
+            val target = if (current.mode.isDark(systemDark)) ThemeMode.LIGHT else ThemeMode.DARK
+            write(target, reset = false)
+        }
+    }
+
     fun retry() {
         synchronized(lock) {
             if (closed) return

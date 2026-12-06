@@ -569,6 +569,13 @@
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
     <string name="appearance_system">Follow system</string>
+    <string name="appearance_light_summary">Warm paper day palette (default)</string>
+    <string name="appearance_dark_summary">Night mode · Low-glare warm dark palette</string>
+    <string name="appearance_system_summary">Automatically match Android dark theme</string>
+    <string name="night_mode_title">Night mode</string>
+    <string name="night_mode_summary">Reduce screen glare in low-light environments</string>
+    <string name="action_night_mode_on">Enable night mode</string>
+    <string name="action_night_mode_off">Switch to light mode</string>
     <string name="appearance_loading">Loading appearance…</string>
     <string name="appearance_saving">Saving appearance…</string>
     <string name="appearance_saved">Appearance saved on this device.</string>

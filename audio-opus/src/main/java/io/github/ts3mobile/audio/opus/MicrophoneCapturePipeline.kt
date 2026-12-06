@@ -6,6 +6,7 @@ internal class MicrophoneCapturePipeline(
     private val encode: ((ShortArray) -> ByteArray)?,
     private val stats: CaptureSessionStats,
     private val onConfiguration: (MicrophoneSettings) -> Unit,
+    private val cancelEcho: ((ShortArray, Long) -> Unit)? = null,
 ) {
     private val opusPcm = ShortArray(960)
     private var offset = 0
@@ -44,6 +45,7 @@ internal class MicrophoneCapturePipeline(
             previousRouteRevision = routeRevision
         }
         stats.noteRawFrame(pcm)
+        cancelEcho?.invoke(pcm, System.nanoTime())
         if (options.settings.noiseSuppression) {
             val started = System.nanoTime()
             val probability = denoise(pcm)

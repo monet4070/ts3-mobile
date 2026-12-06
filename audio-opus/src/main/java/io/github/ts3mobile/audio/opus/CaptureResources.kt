@@ -51,6 +51,7 @@ internal class CaptureResources private constructor(
             preferred: AudioDeviceInfo?,
             settings: MicrophoneSettings,
             encodeAudio: Boolean = true,
+            enablePlatformAec: Boolean = settings.echoCancellation,
         ): CaptureResources {
             val rollback = ArrayDeque<AutoCloseable>()
             try {
@@ -72,7 +73,7 @@ internal class CaptureResources private constructor(
                     System.err.println("TS3_AUDIO: microphone device preference was rejected")
                 }
                 val effects = MicrophoneAudioEffects(record.audioSessionId).also(rollback::addFirst)
-                effects.configure(settings.echoCancellation)
+                effects.configure(enablePlatformAec)
                 return CaptureResources(record, encoder, denoiser, effects)
             } catch (error: Throwable) {
                 rollback.forEach { resource -> cleanup("rollback capture resource", resource::close) }

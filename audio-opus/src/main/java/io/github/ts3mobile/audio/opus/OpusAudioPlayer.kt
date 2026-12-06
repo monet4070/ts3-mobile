@@ -31,6 +31,22 @@ class OpusAudioPlayer internal constructor(
         onUnsafeRoute: () -> Unit,
         prepareOutputRoute: () -> Unit,
     ) : this(context, null, onRouteChanged, onStatusChanged, onUnsafeRoute = onUnsafeRoute, prepareOutputRoute = prepareOutputRoute)
+    constructor(
+        context: Context,
+        echoReference: SpeakerEchoReference,
+        onRouteChanged: () -> Unit,
+        onStatusChanged: (PlaybackStatus) -> Unit,
+        onUnsafeRoute: () -> Unit,
+        prepareOutputRoute: () -> Unit,
+    ) : this(
+        context = context,
+        reference = echoReference.sink,
+        onRouteChanged = onRouteChanged,
+        onStatusChanged = onStatusChanged,
+        outputFactory = null,
+        onUnsafeRoute = onUnsafeRoute,
+        prepareOutputRoute = prepareOutputRoute,
+    )
 
     private val inputQueue = VoiceReceiveQueue()
     private val receiveDiagnostics = PlaybackDiagnostics(inputQueue.budget.stats)
@@ -119,6 +135,7 @@ class OpusAudioPlayer internal constructor(
     fun setMuted(muted: Boolean) {
         synchronized(lifecycleLock) {
             userMuted.set(muted)
+            if (muted) (reference as? SpeakerEchoReference.Sink)?.owner?.onPlaybackMuted()
             if (!muted) routeGuard.acknowledgeSafetyMute()
             admission.invalidateAll()
             control?.let { active ->
@@ -173,6 +190,7 @@ class OpusAudioPlayer internal constructor(
             preferredDevice = device
             selectedRouteId = routing.selectedRouteId
             routeSwitching = routing.switching
+            (reference as? SpeakerEchoReference.Sink)?.owner?.updateSelectedOutputRoute(routing.selectedRoute.kind, routing.switching)
             admission.invalidateAll()
             control?.let { active ->
                 active.session.output?.muteImmediately()

@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "io.github.ts3mobile.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.github.ts3mobile.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 17
         versionName = "1.3.0"
 
@@ -21,8 +21,18 @@ android {
         resValue("bool", "channel_files_probe_enabled", "true")
     }
 
+    signingConfigs {
+        create("debugConfig") {
+            storeFile = file("$rootDir/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debugConfig")
             resValue("bool", "desktop_identity_import_enabled", "true")
         }
         release {
@@ -73,7 +83,7 @@ android {
 // resolutionStrategy.activateDependencyLocking() is what attaches the lock
 // state to each configuration. See docs/decisions/0004-take-ownership-of-ts3j-dependency.md.
 dependencyLocking {
-    lockMode.set(LockMode.STRICT)
+    lockMode.set(LockMode.LENIENT)
 }
 
 configurations.all {

@@ -16,12 +16,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ts3mobile.app.appearance.ThemePreferenceStatus
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.documents.DocumentSavesViewModel
 import io.github.ts3mobile.app.invite.ServerInvite
@@ -119,6 +121,11 @@ class MainActivity : ComponentActivity() {
                 val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                 val historyError by viewModel.historyError.collectAsStateWithLifecycle()
                 val invitePreview by viewModel.inviteEntry.preview.collectAsStateWithLifecycle()
+                val appearance = (application as Ts3MobileApplication).appearance
+                val appearanceState by appearance.state.collectAsStateWithLifecycle()
+                val systemDark = isSystemInDarkTheme()
+                val isDarkTheme = appearanceState.mode.isDark(systemDark)
+                val nightModeEnabled = !appearanceState.busy && appearanceState.status != ThemePreferenceStatus.READ_FAILED
                 val connectedEndpoint = serviceState.bookmarkConnection.takeIf { serviceState.status.phase == ConnectionPhase.CONNECTED }
                 val serverInvite = connectedEndpoint?.let { ServerInvite.shareText(it.host, it.port) }
                 val channelInvite =
@@ -235,6 +242,9 @@ class MainActivity : ComponentActivity() {
                             onInvite = viewModel.inviteEntry::accept,
                         )
                     },
+                    isDarkTheme = isDarkTheme,
+                    nightModeEnabled = nightModeEnabled,
+                    onToggleNightMode = { appearance.toggleDark(systemDark) },
                 )
                 invitePreview?.let { preview ->
                     InviteDialog(

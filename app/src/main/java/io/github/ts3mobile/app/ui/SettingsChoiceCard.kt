@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ internal fun SettingsChoiceCard(
     title: String,
     selected: Boolean,
     enabled: Boolean = true,
+    subtitle: String? = null,
     preview: @Composable () -> Unit,
     onSelect: () -> Unit,
 ) {
@@ -40,7 +42,16 @@ internal fun SettingsChoiceCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             preview()
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) palette.onPrimaryContainer.copy(alpha = 0.85f) else palette.onSurfaceVariant,
+                    )
+                }
+            }
             RadioButton(selected = selected, onClick = null, enabled = enabled)
         }
     }

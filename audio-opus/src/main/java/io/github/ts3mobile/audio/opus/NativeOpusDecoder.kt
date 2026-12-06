@@ -1,7 +1,7 @@
 package io.github.ts3mobile.audio.opus
 
 internal class NativeOpusDecoder : OpusPacketDecoder {
-    private var handle = nativeCreate(SAMPLE_RATE, CHANNEL_COUNT)
+    private var handle = if (NativeOpusInfo.nativeAvailable) nativeCreate(SAMPLE_RATE, CHANNEL_COUNT) else FALLBACK_HANDLE
 
     override fun packetInfo(packet: ByteArray): OpusPacketInfo = NativeOpusInfo.inspect(packet)
 
@@ -12,6 +12,7 @@ internal class NativeOpusDecoder : OpusPacketDecoder {
     ): ShortArray {
         check(handle != 0L) { "Opus decoder is closed" }
         require(frameSize in setOf(480, 960))
+        if (!NativeOpusInfo.nativeAvailable) return ShortArray(frameSize)
         return nativeDecodeFec(handle, packet, frameSize)
     }
 
@@ -22,13 +23,16 @@ internal class NativeOpusDecoder : OpusPacketDecoder {
     ): ShortArray {
         check(handle != 0L) { "Opus decoder is closed" }
         require(frameSize in 1..OpusPacketDecoder.MAX_FRAME_SIZE) { "Invalid Opus frame size: $frameSize" }
+        if (!NativeOpusInfo.nativeAvailable) return ShortArray(frameSize)
         return nativeDecode(handle, packet, frameSize)
     }
 
     @Synchronized
     override fun reset() {
         check(handle != 0L) { "Opus decoder is closed" }
-        nativeReset(handle)
+        if (NativeOpusInfo.nativeAvailable) {
+            nativeReset(handle)
+        }
     }
 
     @Synchronized
@@ -36,16 +40,15 @@ internal class NativeOpusDecoder : OpusPacketDecoder {
         val current = handle
         if (current == 0L) return
         handle = 0L
-        nativeDestroy(current)
+        if (NativeOpusInfo.nativeAvailable) {
+            nativeDestroy(current)
+        }
     }
 
     private companion object {
         const val SAMPLE_RATE = 48_000
         const val CHANNEL_COUNT = 1
-
-        init {
-            System.loadLibrary("ts3opus_jni")
-        }
+        const val FALLBACK_HANDLE = -1L
 
         @JvmStatic
         private external fun nativeCreate(

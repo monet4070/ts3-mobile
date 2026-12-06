@@ -217,14 +217,16 @@ not the measurement. Chat renders incoming/outgoing bubbles and centered system
 notes without changing message storage, visibility/read tracking or send outcomes.
 
 The Compose layer follows TailSync's warm Canvas palette, with a cream light
-default, coordinated warm dark preview tokens and restrained 4/6/10 dp geometry.
+default, coordinated warm dark tokens and restrained 4/6/10 dp geometry.
 The app-owned `ThemePreferenceController` serializes a separate appearance
-DataStore and publishes selection/save status. `ApplicationTheme` wraps the three
-Activity roots; unset remains Light and only System follows configuration.
-Appearance has no service/audio port and updates Compose/bar contrast without
-recreating components. Unsupported/corrupt preferences remain visible errors;
-explicit appearance reset never touches identity or microphone settings. See
-[ADR-0033](docs/decisions/0033-persistent-appearance.md).
+DataStore (`ts3_appearance`) and publishes selection/save status, including atomic
+`toggleDark` switching exposed as a one-tap Moon/Sun action on `MainScreenAppBar`
+and a direct Night Mode switch in `AppSettings` alongside the three-mode
+`AppearanceScreen`. `ApplicationTheme` wraps the Activity roots; unset remains
+Light and only System follows configuration. Appearance has no service/audio port
+and updates Compose/bar contrast without recreating components. Unsupported/corrupt
+preferences remain visible errors; explicit appearance reset never touches identity
+or microphone settings. See [ADR-0033](docs/decisions/0033-persistent-appearance.md).
 `ui/theme` owns colors, typography and shapes; `UiComponents` owns shared panels
 and icon tiles. `AppIcon` renders
 bundled Lucide 0.468.0 vector drawables without a runtime icon dependency.
@@ -557,9 +559,21 @@ use, with a persistent notification and Stop action. Reconnect cannot restart a
 stopped microphone in the background. Settings do not activate capture and are
 preserved across connection changes within the same service, not service recreation.
 MicrophoneSettingsDialog owns gain/threshold/effect controls; narrow or large-font
-mode selection uses a menu. Android AEC status is acknowledged by setEnabled and
-readback, rather than inferred from isAvailable; platform AGC/NS are disabled when
-controllable. OEM processing and real AEC effectiveness remain route/device dependent.
+mode selection uses a menu. Because `USAGE_MEDIA` loudspeaker playback under
+ADR-0039 frequently bypasses or defeats vendor `AcousticEchoCanceler` effects and
+introduces SmartPA nonlinear harmonics, `TeamSpeakService` connects
+`OpusAudioPlayer` and `OpusMicrophoneCapture` through a lock-bounded
+`SpeakerEchoReference`. On speaker-coupled routes with echo cancellation enabled,
+`SpeakerEchoCanceller` runs on 10 ms capture frames prior to RNNoise, manual gain
+and `VolumeGate`—combining 0–400 ms coarse delay estimation, a 16 kHz NLMS linear
+adaptive filter interpolated onto full-band 48 kHz capture, and two-band nonlinear
+residual + reverberation tail suppression while preserving near-end speech during
+double-talk. Already-rendered speaker reference blocks survive natural end-of-spurt
+output drains (`OutputRetirement.DRAINED`) and are pruned on explicit flush/mute;
+personal headset/earpiece routes bypass the software canceller, and controllable
+platform `AcousticEchoCanceler` is disabled whenever software speaker AEC is active
+so controllable AEC paths are never stacked. Platform AGC/NS remain disabled when
+controllable.
 
 ## Staged audio quality upgrade
 

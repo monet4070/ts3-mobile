@@ -20,12 +20,20 @@ class OpusMicrophoneCapture private constructor(
     private val onFailure: (Throwable) -> Unit,
     private val onStateChanged: (MicrophoneCaptureState) -> Unit,
     private val encodeAudio: Boolean,
+    private val echoReference: SpeakerEchoReference? = null,
 ) : MicrophoneCapture, TimedEncodedVoiceSource {
     constructor(
         context: Context,
         onFailure: (Throwable) -> Unit,
         onStateChanged: (MicrophoneCaptureState) -> Unit,
-    ) : this(context, onFailure, onStateChanged, encodeAudio = true)
+    ) : this(context, onFailure, onStateChanged, encodeAudio = true, echoReference = null)
+
+    constructor(
+        context: Context,
+        echoReference: SpeakerEchoReference?,
+        onFailure: (Throwable) -> Unit,
+        onStateChanged: (MicrophoneCaptureState) -> Unit,
+    ) : this(context, onFailure, onStateChanged, encodeAudio = true, echoReference = echoReference)
 
     constructor(context: Context, onFailure: (Throwable) -> Unit = {}) : this(context, onFailure, {})
 
@@ -132,7 +140,17 @@ class OpusMicrophoneCapture private constructor(
                     PackageManager.PERMISSION_GRANTED,
             ) { "Microphone permission is not granted" }
 
-            val captureResources = CaptureResources.create(preferredDevice, options.settings, encodeAudio)
+            val softwareSpeakerAec =
+                echoReference != null &&
+                    options.settings.echoCancellation &&
+                    echoReference.isEchoCoupledRoute(actualAudioDevice(preferredDevice?.type))
+            val captureResources =
+                CaptureResources.create(
+                    preferred = preferredDevice,
+                    settings = options.settings,
+                    encodeAudio = encodeAudio,
+                    enablePlatformAec = options.settings.echoCancellation && !softwareSpeakerAec,
+                )
             val newControl = CaptureControl(captureGeneration.incrementAndGet())
             newControl.routingListener =
                 AudioRouting.OnRoutingChangedListener { routing ->
@@ -164,7 +182,13 @@ class OpusMicrophoneCapture private constructor(
                 }
                 throw error
             }
-            newControl.echoState = captureResources.effects.echoState
+            val initialInputDevice = actualAudioDevice(newControl.routedDeviceType)
+            newControl.echoState =
+                resolveEchoState(
+                    settings = options.settings,
+                    inputDevice = initialInputDevice,
+                    audioEffects = captureResources.effects,
+                )
             publishState(newControl)
             worker =
                 Thread(
@@ -236,13 +260,35 @@ class OpusMicrophoneCapture private constructor(
         val inputPcm = ShortArray(RNNOISE_FRAME_SAMPLES)
         val assembler = CaptureInputAssembler()
         val encodedTimestamps = ArrayList<Long>(CaptureVoiceBuffer.CAPACITY)
+        val echoCanceller = echoReference?.let(::SpeakerEchoCanceller)
+        var currentEchoEnabled = options.settings.echoCancellation
         val pipeline =
-            MicrophoneCapturePipeline(denoiser::processInPlace, encoder?.let { it::encode }, stats) { settings ->
-                denoiser.reset()
-                encoder?.reset()
-                audioEffects.configure(settings.echoCancellation)
-                captureControl.echoState = audioEffects.echoState
-            }
+            MicrophoneCapturePipeline(
+                denoise = denoiser::processInPlace,
+                encode = encoder?.let { it::encode },
+                stats = stats,
+                onConfiguration = { settings ->
+                    currentEchoEnabled = settings.echoCancellation
+                    denoiser.reset()
+                    encoder?.reset()
+                    val inputDevice = actualAudioDevice(captureControl.routedDeviceType)
+                    val useSoftwareAec = echoCanceller?.isActiveForRoute(settings.echoCancellation, inputDevice) == true
+                    if (!useSoftwareAec) echoCanceller?.reset()
+                    audioEffects.configure(settings.echoCancellation && !useSoftwareAec)
+                    captureControl.echoState = resolveEchoState(settings, inputDevice, audioEffects)
+                },
+                cancelEcho =
+                    echoCanceller?.let { canceller ->
+                        { pcm, nowNanos ->
+                            canceller.processInPlace(
+                                pcm = pcm,
+                                echoCancellationEnabled = currentEchoEnabled,
+                                inputDevice = actualAudioDevice(captureControl.routedDeviceType),
+                                nowNanos = nowNanos,
+                            )
+                        }
+                    },
+            )
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             while (captureControl.running.get()) {
@@ -297,6 +343,7 @@ class OpusMicrophoneCapture private constructor(
                 }
             }
         } finally {
+            echoReference?.setCaptureSubscribed(false)
             captureControl.running.set(false)
             levelMeter.stop(captureControl.generation)
             captureControl.frames.stop()
@@ -316,6 +363,17 @@ class OpusMicrophoneCapture private constructor(
                 if (worker === Thread.currentThread()) worker = null
             }
         }
+    }
+
+    private fun resolveEchoState(
+        settings: MicrophoneSettings,
+        inputDevice: ActualAudioDevice?,
+        audioEffects: MicrophoneAudioEffects,
+    ): EchoCancellationState {
+        if (echoReference != null && echoReference.isEchoCoupledRoute(inputDevice)) {
+            return if (settings.echoCancellation) EchoCancellationState.ENABLED else EchoCancellationState.DISABLED
+        }
+        return audioEffects.echoState
     }
 
     private fun publishState(current: CaptureControl) {

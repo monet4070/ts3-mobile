@@ -122,6 +122,9 @@ fun MainScreen(
     openChatAttachment: OpenChatAttachment? = null,
     featureHelpAvailable: Boolean = true,
     onAudioInputSelected: (Int) -> Unit = {},
+    isDarkTheme: Boolean = false,
+    nightModeEnabled: Boolean = true,
+    onToggleNightMode: (() -> Unit)? = null,
 ) {
     val snackbar = remember { SnackbarHostState() }
     var guideVisit by rememberSaveable { mutableStateOf<GuideRoute?>(null) }
@@ -308,6 +311,15 @@ fun MainScreen(
                                     },
                                 ),
                                 guidedAction = expectedRoute?.menuLabel,
+                                isDarkTheme = isDarkTheme,
+                                nightModeEnabled = nightModeEnabled,
+                                onToggleNightMode =
+                                    onToggleNightMode?.let { toggle ->
+                                        {
+                                            onPushToTalkChanged(false)
+                                            toggle()
+                                        }
+                                    },
                             )
                         }
                     },

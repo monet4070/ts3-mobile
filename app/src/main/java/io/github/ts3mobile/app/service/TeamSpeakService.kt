@@ -33,6 +33,7 @@ import io.github.ts3mobile.audio.opus.MicrophoneSettings
 import io.github.ts3mobile.audio.opus.OpusAudioPlayer
 import io.github.ts3mobile.audio.opus.OpusMicrophoneCapture
 import io.github.ts3mobile.audio.opus.PlaybackStatus
+import io.github.ts3mobile.audio.opus.SpeakerEchoReference
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.ServerConfig
 import io.github.ts3mobile.protocol.SessionSnapshot
@@ -72,6 +73,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     private lateinit var identities: IdentityRepository
     private lateinit var audioPlayer: OpusAudioPlayer
+    private val echoReference = SpeakerEchoReference()
     private val captureRoutes = CaptureRouteTracker()
     private val voiceTiming = VoiceTimingCollector()
     private val floatingPttSpeakers = FloatingPttSpeakerActivity(SystemClock::elapsedRealtime)
@@ -147,6 +149,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         audioPlayer =
             OpusAudioPlayer(
                 applicationContext,
+                echoReference,
                 { microphoneController.invalidateRouting() },
                 { status ->
                     audioRouter.setPlaybackActive(status == PlaybackStatus.PLAYING)
@@ -166,6 +169,9 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 updateNotification = ::updateNotification,
                 conciseMessage = { conciseMessage(it) },
                 recordEvent = { sessionDiagnostics.record(it) },
+                captureFactory = { ctx, onFailure, onState ->
+                    OpusMicrophoneCapture(ctx, echoReference, onFailure, onState)
+                },
                 trialInputReleased = { microphoneTrial.isInputReleased },
             )
         connectedPtt =

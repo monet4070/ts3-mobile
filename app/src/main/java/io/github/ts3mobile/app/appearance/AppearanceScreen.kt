@@ -37,8 +37,10 @@ internal fun AppearanceScreen(
     onClose: () -> Unit,
 ) {
     val failed = state.status == ThemePreferenceStatus.READ_FAILED || state.status == ThemePreferenceStatus.WRITE_FAILED
+    val choicesEnabled = !state.busy && state.status != ThemePreferenceStatus.READ_FAILED
+    val headerIcon = if (state.mode == ThemeMode.DARK) UiIcon.Moon else UiIcon.Sun
     SettingsPage(R.string.appearance_title, onBack = onClose) {
-        SettingsSection(stringResource(R.string.appearance_mode_title), UiIcon.Sliders) {
+        SettingsSection(stringResource(R.string.appearance_mode_title), headerIcon) {
             Column(
                 Modifier.fillMaxWidth().selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -47,7 +49,8 @@ internal fun AppearanceScreen(
                     SettingsChoiceCard(
                         stringResource(mode.label()),
                         selected = mode == state.mode,
-                        enabled = !state.busy && state.status != ThemePreferenceStatus.READ_FAILED,
+                        enabled = choicesEnabled,
+                        subtitle = stringResource(mode.summary()),
                         preview = { ThemeSwatch(mode) },
                     ) { onSelect(mode) }
                 }
@@ -89,11 +92,18 @@ private fun PalettePreview(
     }
 }
 
-private fun ThemeMode.label(): Int =
+internal fun ThemeMode.label(): Int =
     when (this) {
         ThemeMode.LIGHT -> R.string.appearance_light
         ThemeMode.DARK -> R.string.appearance_dark
         ThemeMode.SYSTEM -> R.string.appearance_system
+    }
+
+internal fun ThemeMode.summary(): Int =
+    when (this) {
+        ThemeMode.LIGHT -> R.string.appearance_light_summary
+        ThemeMode.DARK -> R.string.appearance_dark_summary
+        ThemeMode.SYSTEM -> R.string.appearance_system_summary
     }
 
 private fun ThemePreferenceStatus.label(): Int =

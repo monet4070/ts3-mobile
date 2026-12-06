@@ -45,6 +45,9 @@ internal fun MainScreenAppBar(
     onOpenMenu: () -> Unit,
     actions: List<MainMenuAction>,
     guidedAction: Int? = null,
+    isDarkTheme: Boolean = false,
+    nightModeEnabled: Boolean = true,
+    onToggleNightMode: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     TopAppBar(
@@ -62,6 +65,21 @@ internal fun MainScreenAppBar(
         },
         actions = {
             StatusIndicator(phase)
+            if (onToggleNightMode != null) {
+                Spacer(Modifier.width(2.dp))
+                IconButton(
+                    onClick = onToggleNightMode,
+                    enabled = nightModeEnabled && guidedAction == null,
+                ) {
+                    AppIcon(
+                        icon = if (isDarkTheme) UiIcon.Sun else UiIcon.Moon,
+                        contentDescription =
+                            stringResource(
+                                if (isDarkTheme) R.string.action_night_mode_off else R.string.action_night_mode_on,
+                            ),
+                    )
+                }
+            }
             Spacer(Modifier.width(4.dp))
             Box {
                 IconButton(

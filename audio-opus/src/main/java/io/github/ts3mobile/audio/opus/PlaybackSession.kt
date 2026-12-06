@@ -91,6 +91,7 @@ internal class PlaybackSession(
                     input.clear(canWrite)
                     return
                 }
+                (reference as? SpeakerEchoReference.Sink)?.owner?.updateActiveOutputRoute(currentOutput.routedKind)
                 val currentTimeline = PlaybackTimeline(currentOutput, reference, stats, canWrite).also { timeline = it }
                 currentTimeline.start(now)
                 started = true
@@ -195,6 +196,9 @@ internal class PlaybackSession(
         if (output != null) stats.observer?.onEvent(AudioDiagnosticEventKind.OUTPUT_RETIRED, reason.code)
         started = false
         unstartedReadySince = null
+        if (reason != OutputRetirement.DRAINED) {
+            (reference as? SpeakerEchoReference)?.onOutputInterrupted()
+        }
         cleanup("discard output") { timeline?.discard() }
         timeline = null
         val released =
