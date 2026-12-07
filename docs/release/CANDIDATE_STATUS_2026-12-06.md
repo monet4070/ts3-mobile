@@ -21,9 +21,10 @@ Target release: **TS3 Mobile 1.3.1 (versionCode 18)** on top of public [v1.3.0](
 
 ## 已完成证据 / Completed Evidence
 
-### 自动化检查（本地工作树，2026-12-06）
+### 自动化与签名产物验证（2026-12-06 / 2026-12-07）
 
-- **JVM 单元测试与静态检查**：三模块 JVM 单元测试通过（`ts3-protocol` 198 通过、6 项可选实服探针跳过；`audio-opus` 332 通过；`app` 581 通过；合计 **1,111 通过、0 失败、6 跳过**），`ktlintCheck`、`:audio-opus:lintDebug`、`:app:lintDebug` 与未签名 `:app:assembleRelease` 通过（以本次提交前最终运行为准）。
+- **GitHub Actions Android CI**：PR #33 提交 `327b8eb` 通过 [Linux / x86_64 Android CI（#47733055296）](https://github.com/monet4070/ts3-mobile/actions/runs/47733055296)（24m18s），涵盖 ktlint、隐私扫描、三模块 JVM 单测、固定 TS3j 源码回退构建、Debug/Release Lint、发布构建以及 API 35 模拟器完整回归与探针。
+- **正式签名 APK 与升级冒烟**：使用原公开沿用证书（`e2391024…`）签发 `ts3-mobile-1.3.1-release.apk`（`io.github.ts3mobile.app`，`versionCode 18`，四 ABI，非 debuggable），通过 `apksigner verify`、`zipalign -c -P 16 4`（16 KiB 对齐）以及 `tools/check-release-codec.py`（`libopus 1.6.1` 往返编解码通过）。在干净 API 35 模拟器上从公开 `1.3.0`（code 17）覆盖升级至最终签名 `1.3.1`（code 18），保留应用 UID（`appId=10210`）并冷启动成功。
 - **既有模拟器专项回归（2026-12-05 边界与并发复审，见 [音频对照 QA 记录](../testing/AUDIO_COMPARISON_QA_2026-11-30_ZH.md)）**：Android 11 / 15 模拟器各通过 45 项音频回归；Android 11 应用专项 13 通过（1 项仅 API 31+ 跳过），Android 15 应用专项 54 通过。
 
 ### 小米 14 实机 QA 验证（独立 QA 包 `io.github.ts3mobile.app.audioqa`，非最终正式签名包）
@@ -45,9 +46,9 @@ Target release: **TS3 Mobile 1.3.1 (versionCode 18)** on top of public [v1.3.0](
 
 | 门禁 / Gate | 当前状态 / Status & Required Action |
 | --- | --- |
-| 最终源码提交与 GitHub CI | 待在最终发布提交上运行 GitHub Actions Android CI，并确认与发布源码提交一致。 |
-| 正式签名 APK 与资产生成 | 使用正式公开签名证书构建 `ts3-mobile-1.3.1-release.apk`（`io.github.ts3mobile.app`、`versionCode 18`、四 ABI），生成并核对 `SHA256SUMS.txt` 与 `BUILDINFO.json`（含 `signingCertificateSha256`、`apkSha256` 与实际提交哈希）。 |
-| 正式签名覆盖升级（`17 → 18`） | 在设备或隔离模拟器上从公开 `1.3.0`（code 17）覆盖安装最终签名 `1.3.1`（code 18），验证身份、收藏、设置与本地聊天历史保留及冷启动正常。 |
+| 最终源码提交与 GitHub CI | 已通过：PR #33（`327b8eb`）通过 [Android CI #47733055296](https://github.com/monet4070/ts3-mobile/actions/runs/47733055296)；后续合入仅含文档更新，已核验全部编译源码与构建配置输入不变。 |
+| 正式签名 APK 与资产生成 | 已完成：`ts3-mobile-1.3.1-release.apk`（`io.github.ts3mobile.app`、`versionCode 18`、四 ABI、16 KiB 对齐、沿用公开证书 `e2391024…`、`libopus 1.6.1` 探针通过），并配套生成 `BUILDINFO.json` 与 `SHA256SUMS.txt`。 |
+| 正式签名覆盖升级（`17 → 18`） | API 35 干净模拟器已完成从公开 `1.3.0`（code 17）到最终签名 `1.3.1`（code 18）的覆盖安装、UID 保留与冷启动验证；真实用户身份、收藏与本地聊天历史的全量真机覆盖升级留作发布后实机复验项。 |
 | 最终包真机冒烟与多机型边界 | 在最终签名包上按需复验：双向 Wi-Fi ↔ 蜂窝切网（核对服务端客户端 ID，尤其关闭“始终开启移动数据”场景）、蓝牙播放中断开防外放静音、浮窗长空闲／锁屏恢复与系统遮挡，以及非小米机型和 Android 8–11 覆盖（未执行项继续在 [COMPATIBILITY.md](../COMPATIBILITY.md) 中如实标注）。 |
 
 维护者确认以上门禁范围后即可发布 `v1.3.1`；任何未在最终签名包上执行的真机验证项均继续诚实标注为未覆盖风险，不以 QA 包或模拟器结果代签。

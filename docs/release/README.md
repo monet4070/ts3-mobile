@@ -6,7 +6,7 @@
 
 | 版本 / Version | versionCode | 状态 / Status | 中文说明 | English Notes | 验收与清单 / Verification |
 | --- | :---: | --- | --- | --- | --- |
-| [**1.3.1**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.1) | `18` | 稳定版准备中 / Stable release prep (2026-12-06) | [1.3.1 更新说明](1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 Release Notes](1.3.1/RELEASE_NOTES.md) | [1.3.1 验证记录与门禁](CANDIDATE_STATUS_2026-12-06.md) |
+| [**1.3.1**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.1) | `18` | 稳定版 / Stable (2026-12-07) | [1.3.1 更新说明](1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 Release Notes](1.3.1/RELEASE_NOTES.md) | [1.3.1 验证记录与门禁](CANDIDATE_STATUS_2026-12-06.md) |
 | [**1.3.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.0) | `17` | 历史稳定版 / Previous stable (2026-11-28) | [1.3.0 更新说明](1.3.0/RELEASE_NOTES_ZH.md) | [1.3.0 Release Notes](1.3.0/RELEASE_NOTES.md) | [验证记录与剩余范围](CANDIDATE_STATUS_2026-11-25.md) · [11-26 交接](HANDOFF_1.3.0_2026-11-26_ZH.md) |
 | [**1.2.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.2.0) | `16` | 历史稳定版 / Previous stable (2026-11-20) | [1.2.0 更新说明](1.2.0/RELEASE_NOTES_ZH.md) | [1.2.0 Release Notes](1.2.0/RELEASE_NOTES.md) | [兼容性](../COMPATIBILITY.md) |
 | [**1.1.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.1.0) | `15` | 历史稳定版 / Previous stable (2026-11-09) | [1.1.0 更新说明](1.1.0/RELEASE_NOTES_ZH.md) | [1.1.0 Release Notes](1.1.0/RELEASE_NOTES.md) | [1.1.0 发布清单](1.1.0/CHECKLIST.md) |

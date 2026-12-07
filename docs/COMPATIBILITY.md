@@ -20,8 +20,8 @@
 
 | 领域 | 已完成的验证证据 | 保留边界（尚未代签） |
 | --- | --- | --- |
-| 自动化与软件回归 | 本地 1.3.1 准备工作树通过三模块 JVM 单测（1,111 通过、6 项可选实服探针跳过）、ktlint 格式检查、Android Debug Lint 与未签名 Release 构建；2026-12-05 边界复审在 Android 11 / 15 模拟器各通过 45 项音频回归，Android 11 应用专项 13 项、Android 15 应用专项 54 项 | 本地与模拟器结果不能代替最终发布提交的 GitHub CI 与实体设备签收 |
-| 签名与保留数据升级 | 正式包沿用 `io.github.ts3mobile.app` 与原公开签名，版本号升级为 `1.3.1`（`versionCode 18`） | 最终签名 `1.3.1` APK 的 `17 → 18` 覆盖升级、真实数据迁移与摘要核对仍待最终签名工件生成后完成，以发布资产中的 `BUILDINFO.json` 与 `SHA256SUMS.txt` 为准 |
+| 自动化与软件回归 | PR #33（`327b8eb`）通过 [GitHub Linux/x86_64 Android CI（#47733055296）](https://github.com/monet4070/ts3-mobile/actions/runs/47733055296)（含 ktlint、隐私扫描、三模块 JVM 1,111 项、TS3j 回退构建、Lint 与 API 35 模拟器全套回归）；2026-12-05 边界复审在 Android 11 / 15 模拟器各通过 45 项音频回归 | CI 与模拟器结果不代替真机全场景验收 |
+| 签名与保留数据升级 | 最终签名 `1.3.1`（`versionCode 18`，沿用 `io.github.ts3mobile.app` 与公开证书 `e2391024…`）通过 16 KiB 对齐与 `libopus 1.6.1` 探针，并在 API 35 干净模拟器完成从公开 `1.3.0`（code 17）覆盖升级、保留 UID 与冷启动 | 最终签名包尚未完成真实身份、收藏和本地聊天历史的全量真机升级复验；证书与 APK 摘要以发布资产中的 `BUILDINFO.json` 与 `SHA256SUMS.txt` 为准 |
 | 蓝牙、切网与浮窗真机 | 独立 QA 包（`io.github.ts3mobile.app.audioqa`）在小米 14（Android 16）上验证了标准蓝牙输出约 1 小时息屏收听（0 重连、`STALE=0`、`LATE=0`、`PLC=0.031%`）、Wi-Fi → 蜂窝切网原会话保留（0 重连）与慢起播无循环退役 | QA 包结果不代签最终正式签名包；最终正式包及非小米机型、Android 8–11 仍保留双向切网、蓝牙播放中断开防外放、浮窗长空闲／锁屏与系统遮挡等实机复验项 |
 | 功能与构建边界 | 标准构建默认启用蓝牙标准音轨（`PERFORMANCE_MODE_NONE`）、8 秒蓝牙媒体句间保活、8 秒切网宽限与浮窗长空闲生命周期拆分 | 动态语音时间拉伸、固定 130 ms、蓝牙媒体 `VOICE_RECOGNITION`、弱网音频对照菜单、桌面 `.ini` 导入与本机录音实验室不包含在标准正式包中 |
 
@@ -61,8 +61,8 @@ This page records platform requirements, protocol scope, verified coverage, and 
 
 | Area | Verified evidence | Remaining limits |
 | --- | --- | --- |
-| Automated regressions | Local 1.3.1 preparation tree passed all three JVM suites (1,111 passed, 6 optional live-server probes skipped), ktlint, Android Debug Lint, and unsigned Release assembly; the 2026-12-05 boundary review passed 45 audio emulator tests each on Android 11 & 15, plus 13 app tests on Android 11 and 54 on Android 15 | Local and emulator checks do not replace GitHub CI on the final release commit or signed physical-device sign-off |
-| Signing & upgrades | Keeps official application ID `io.github.ts3mobile.app` and public signing certificate, bumping to `1.3.1` (`versionCode 18`) | Final signed `1.3.1` APK in-place upgrade (`17 → 18`), real-user-data retention, and checksum/certificate manifest remain to be verified on the final signed artifact (`BUILDINFO.json` and `SHA256SUMS.txt`) |
+| Automated regressions | PR #33 (`327b8eb`) passed [GitHub Linux/x86_64 Android CI (#47733055296)](https://github.com/monet4070/ts3-mobile/actions/runs/47733055296) (ktlint, privacy scan, 1,111 JVM tests, TS3j fallback build, Lint, and full API 35 emulator suites); the 2026-12-05 boundary review also passed 45 audio emulator tests each on Android 11 & 15 | CI and emulator runs do not substitute for full physical-device coverage |
+| Signing & upgrades | Final signed `1.3.1` (`versionCode 18`, keeping `io.github.ts3mobile.app` and public cert `e2391024…`) passed 16 KiB alignment and `libopus 1.6.1` codec probes, and upgraded in place from public `1.3.0` (code 17) on a clean API 35 emulator with UID preserved and cold launch verified | Full real-user-data migration of identities, bookmarks, and local chat history on physical devices remains to be rechecked; see `BUILDINFO.json` and `SHA256SUMS.txt` in release assets |
 | Physical Bluetooth, handoff & floating PTT | Sideloaded QA build (`io.github.ts3mobile.app.audioqa`) on Xiaomi 14 (Android 16) verified ~1 hour screen-off standard Bluetooth listening (0 reconnects, `STALE=0`, `LATE=0`, `PLC=0.031%`), same-session Wi-Fi → cellular handoff survival (0 reconnects), and zero slow-start drain-thrashing | Sideloaded QA results do not sign off the final signed release APK; final-APK bidirectional handoff, in-playback Bluetooth safety mute, long-idle/lock floating PTT, and non-Xiaomi / Android 8–11 coverage remain open gates |
 | Feature scope | Standard builds enable standard Bluetooth output (`PERFORMANCE_MODE_NONE`), 8-second Bluetooth media keep-alive, 8-second handoff grace, and split floating-PTT lifecycle by default | Dynamic speech time-scaling, fixed 130 ms, Bluetooth media `VOICE_RECOGNITION`, the audio comparison QA menu, desktop `.ini` import, and the local recorder lab are excluded from standard releases |
 
