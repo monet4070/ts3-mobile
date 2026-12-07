@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.crypto
 
 import android.util.Base64
+import io.github.ts3mobile.app.bookmarks.UnreadableBookmarkArchive
 import io.github.ts3mobile.app.identity.IdentityFailure
 import io.github.ts3mobile.app.identity.IdentityOperationException
 import kotlinx.coroutines.runBlocking
@@ -84,12 +85,17 @@ class LegacyVaultCipherTest {
         failure: Throwable?,
         legacyType: Class<out Throwable>,
     ) {
-        if (kind == LegacyVaultKind.IDENTITY) {
-            assertTrue(failure is IdentityOperationException)
-            assertEquals(IdentityFailure.UNREADABLE, (failure as IdentityOperationException).failure)
-            assertNull(failure.cause)
-        } else {
-            assertTrue(legacyType.isInstance(failure))
+        when (kind) {
+            LegacyVaultKind.IDENTITY -> {
+                assertTrue(failure is IdentityOperationException)
+                assertEquals(IdentityFailure.UNREADABLE, (failure as IdentityOperationException).failure)
+                assertNull(failure.cause)
+            }
+            LegacyVaultKind.BOOKMARKS -> {
+                assertTrue(failure is UnreadableBookmarkArchive)
+                assertTrue(legacyType.isInstance(failure?.cause))
+            }
+            LegacyVaultKind.FORM -> assertTrue(legacyType.isInstance(failure))
         }
     }
 }

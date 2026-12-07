@@ -129,8 +129,10 @@ class BookmarkOfflineChannelsTest {
         var clears = 0
         val store =
             object : BookmarkChannelSnapshotStore by FakeSnapshots() {
-                override suspend fun read(endpoint: BookmarkChannelEndpoint): BookmarkChannelSnapshot? =
-                    throw UnreadableBookmarkArchive(IllegalArgumentException("fixture ciphertext"))
+                override suspend fun read(endpoint: BookmarkChannelEndpoint): BookmarkChannelSnapshot? {
+                    if (clears == 0) throw UnreadableBookmarkArchive(IllegalArgumentException("fixture ciphertext"))
+                    return null
+                }
 
                 override suspend fun clear() {
                     clears++
