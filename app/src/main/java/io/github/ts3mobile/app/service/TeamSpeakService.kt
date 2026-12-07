@@ -1,8 +1,10 @@
 package io.github.ts3mobile.app.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -25,7 +27,6 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceController
 import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
-import io.github.ts3mobile.app.settings.PlaybackPreferences
 import io.github.ts3mobile.app.settings.microphonePreferenceStore
 import io.github.ts3mobile.audio.opus.AudioDeviceRouter
 import io.github.ts3mobile.audio.opus.AudioRoutingState
@@ -153,7 +154,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                     playbackStatus.update(status)
                 },
                 { audioRouter.onBluetoothRouteLost() },
-                { audioRouter.prepareForPlayback() },
+                { audioRouter.prepareForPlayback(audioPlayer::beginBluetoothCallRecovery) },
             )
         microphoneController =
             MicrophoneController(
@@ -169,7 +170,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 trialInputReleased = { microphoneTrial.isInputReleased },
             )
         connectedPtt =
-            ConnectedPttPreparation(microphoneController, { !sessionGeneration.isDisconnectRequested }, floatingPttSpeakers) { ready ->
+            ConnectedPttPreparation(
+                microphone = microphoneController,
+                sessionActive = { !sessionGeneration.isDisconnectRequested },
+                speakers = floatingPttSpeakers,
+                foregroundMicActive = notifications::hasMicrophoneForegroundType,
+                onEvent = { reason -> recordDiagnostic(DiagnosticEventKind.FLOATING_PTT_EVENT, reason.code) },
+            ) { ready ->
                 notifications.setPttPrepared(state.value, ready) { microphoneController.floatingPttInputReleased }
             }
         audioDeviceReadout = AudioDeviceReadout(applicationContext, serviceScope, mutableState, audioPlayer)
@@ -179,7 +186,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 // publication order so an IO load cannot overtake a newer UI edit.
                 mainHandler.post { if (!destroyed) microphoneController.setSettings(settings) }
             }
-        audioRouter = AudioDeviceRouter(applicationContext, ::onAudioRoutingChanged)
+        audioRouter = AudioDeviceRouter(applicationContext, ::onAudioRoutingChanged, audioPlayer::hasProtectedBluetoothOutput)
         microphoneTrial.watchSession()
         connectionCoordinator =
             ConnectionCoordinator(
@@ -211,6 +218,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 serviceScope,
                 mutableState,
                 networkAvailable,
+                networkMonitor.state,
                 sessionGeneration,
                 { kind, code -> sessionDiagnostics.record(kind, code) },
             )
@@ -249,19 +257,18 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             ACTION_CONNECT -> {
                 val config = intent.toServerConfig()
                 if (config == null) {
-                    if (mutableState.value.status.phase.allowsOfflineActions) {
-                        notifications.rejectStart(R.string.status_disconnected)
-                        stopSelfResult(startId)
-                    }
+                    rejectConnectionStart(R.string.status_disconnected, startId)
                     return START_NOT_STICKY
                 }
                 val fromInvite = intent.getBooleanExtra(EXTRA_FROM_INVITE, false)
                 val requireIdle = fromInvite || intent.getBooleanExtra(EXTRA_REQUIRE_IDLE, false)
-                if (requireIdle && !mutableState.value.status.phase.allowsOfflineActions) return START_NOT_STICKY
+                if (requireIdle && !mutableState.value.status.phase.allowsOfflineActions) {
+                    rejectConnectionStart(R.string.status_disconnected, startId)
+                    return START_NOT_STICKY
+                }
                 if (!microphoneTrial.stop()) {
-                    notifications.rejectStart(R.string.microphone_trial_failed)
+                    rejectConnectionStart(R.string.microphone_trial_failed, startId)
                     mutableState.update { it.copy(statusMessage = UserMessage.MicrophoneTrialReleaseFailed) }
-                    stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
                 sessionDiagnostics.record(DiagnosticEventKind.CONNECT_REQUESTED)
@@ -270,9 +277,8 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 } else {
                     // A bound Service survives stopSelfResult; satisfy the promotion deadline
                     // with a truthful maintenance notification, then remove it immediately.
-                    notifications.rejectStart(R.string.status_identity_maintenance)
+                    rejectConnectionStart(R.string.status_identity_maintenance, startId)
                     mutableState.update { it.copy(statusMessage = UserMessage.IdentityMaintenance) }
-                    stopSelfResult(startId)
                 }
             }
 
@@ -282,13 +288,23 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 connectionCoordinator.requestDisconnect()
                 backgroundRuntime.releaseForDisconnect()
             }
-            ACTION_MUTE_MICROPHONE -> microphoneController.setMode(MicrophoneMode.OFF)
+            ACTION_MUTE_MICROPHONE -> {
+                microphoneController.setMode(MicrophoneMode.OFF)
+                if (state.value.status.phase.allowsOfflineActions) stopSelfResult(startId)
+            }
             ACTION_SET_PLAYBACK_MUTED -> {
                 applyPlaybackShortcut(intent.data?.schemeSpecificPart)
                 if (state.value.status.phase.allowsOfflineActions) stopSelfResult(startId)
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun rejectConnectionStart(
+        message: Int,
+        startId: Int,
+    ) {
+        if (notifications.rejectStart(message)) stopSelfResult(startId)
     }
 
     /**
@@ -299,14 +315,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
      * blocks the main thread. The bounded exit itself runs on IO.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        connectedPtt?.disarm()
+        connectedPtt?.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED)
         sessionDiagnostics.record(DiagnosticEventKind.TASK_REMOVED)
         connectionCoordinator.requestExit(ExitTrigger.TASK_REMOVED)
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        connectedPtt?.disarm()
+        connectedPtt?.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED)
         destroyed = true
         notifications.suspendUpdates()
         // A queued exit teardown must not touch a destroyed service.
@@ -329,12 +345,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         microphonePreferences.close()
         microphoneTrial.stop()
         microphoneController.closeAfterRelease {
-            mainHandler.post {
-                try {
-                    audioRouter.close()
-                    notifications.stop()
-                } finally {
-                    teardownOwner?.let(identities.gate::finishConnection)
+            audioPlayer.closeAfterRelease {
+                mainHandler.post {
+                    try {
+                        audioRouter.close()
+                        notifications.stop()
+                    } finally {
+                        teardownOwner?.let(identities.gate::finishConnection)
+                    }
                 }
             }
         }
@@ -423,20 +441,22 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override suspend fun startPlayback() {
-        val profile =
+        val preferences = (application as Ts3MobileApplication).playbackPreferences
+        val selection =
             try {
-                (application as Ts3MobileApplication).playbackPreferences.read()
+                preferences.readSelection()
             } catch (_: java.io.IOException) {
-                System.err.println("TS3_AUDIO: receive delay preference unavailable; using default profile")
-                PlaybackPreferences.DEFAULT_PROFILE
+                System.err.println("TS3_AUDIO: playback settings unavailable; using default selection")
+                preferences.defaultSelection
             }
         if (destroyed) return
-        audioPlayer.start(profile)
+        audioPlayer.start(selection.profile, selection.comparison)
         if (!destroyed) audioDiagnostics?.sampleNow()
     }
 
     override fun stopPlayback() {
         audioPlayer.stop()
+        check(audioPlayer.isReleased) { "Playback output has not been released" }
     }
 
     override fun clearPlaybackMuted() {
@@ -455,7 +475,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override fun invalidateFloatingPtt() {
         val preparation = connectedPtt ?: return
         microphoneController.disarmFloatingPtt()
-        mainHandler.post { if (!destroyed && !preparation.isValid) preparation.disarm() }
+        mainHandler.post { if (!destroyed && preparation.isActive) preparation.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED) }
     }
 
     override fun reconcileMicrophone() {
@@ -571,13 +591,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             audioPlayer.setMuted(true)
             mutableState.update { it.copy(playbackMuted = true) }
         }
-        audioPlayer.updateRouting(routing, audioRouter.preferredOutputDevice())
+        val output = audioRouter.preferredOutputDevice()
+        audioPlayer.updateRouting(routing, output)
         val input = audioRouter.preferredInputDevice()
         captureRoutes.update(routing.selectedRouteId, input?.id)?.let { change ->
             val call = routing.selectedRoute.bluetoothCall
-            if (change.inputChanged || call != mutableState.value.audioRouting.selectedRoute.bluetoothCall) {
-                microphoneController.setInputRoute(input, call)
-            } else {
+            val bluetoothMedia = output?.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || routing.selectedRoute.leAudio
+            microphoneController.setInputRoute(input, call, bluetoothMedia)
+            if (!change.inputChanged && call == mutableState.value.audioRouting.selectedRoute.bluetoothCall) {
                 microphoneController.invalidateRouting()
             }
             mainHandler.post { if (!destroyed) microphoneTrial.inputChanged() }
@@ -618,6 +639,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     inner class SessionBinder : Binder() {
         internal val connectedPttPreparation: ConnectedPttPreparation? get() = connectedPtt
+        internal val notificationChannelId: String get() = notifications.channelId
 
         fun validateBookmarkSelection(
             entry: ServerBookmark,
@@ -838,8 +860,23 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             fromInvite: Boolean = false,
             requireIdle: Boolean = fromInvite,
         ) {
-            ContextCompat.startForegroundService(context, connectionIntent(context, config, fromInvite, requireIdle))
+            tryConnect(context, config, fromInvite, requireIdle)
         }
+
+        internal fun tryConnect(
+            context: Context,
+            config: ServerConfig,
+            fromInvite: Boolean,
+            requireIdle: Boolean,
+        ): Boolean =
+            try {
+                ContextCompat.startForegroundService(context, connectionIntent(context, config, fromInvite, requireIdle))
+                true
+            } catch (failure: IllegalStateException) {
+                if (android.os.Build.VERSION.SDK_INT < 31 || failure !is ForegroundServiceStartNotAllowedException) throw failure
+                System.err.println("TS3_SERVICE: foreground connection start deferred: ${failure.sanitizedFailureTypes()}")
+                false
+            }
 
         internal fun connectionIntent(
             context: Context,

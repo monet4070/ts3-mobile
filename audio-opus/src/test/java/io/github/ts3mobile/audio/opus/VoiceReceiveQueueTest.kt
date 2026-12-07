@@ -25,7 +25,7 @@ class VoiceReceiveQueueTest {
     }
 
     @Test fun stalledWorkerDropsAllExpiredInputBeforeAnyDecoderCanObserveIt() {
-        for (clients in listOf(1, 8)) for (samples in listOf(120, 5760)) for (pauseMs in listOf(100L, 500L, 5000L)) {
+        for (clients in listOf(1, 8)) for (samples in listOf(120, 5760)) for (pauseMs in listOf(150L, 500L, 5000L)) {
             val queue = VoiceReceiveQueue({ OpusPacketInfo(samples) })
             repeat(clients) { client ->
                 repeat(2) { packet -> assertTrue(queue.offer(queued(client, packet, 0))) }
@@ -43,12 +43,16 @@ class VoiceReceiveQueueTest {
     }
 
     @Test fun exactAgeBoundarySurvivesButOneNanosecondOlderInputDoesNot() {
-        val queue = VoiceReceiveQueue({ OpusPacketInfo(960) })
-        queue.offer(queued(1, 0, 0))
-        assertTrue(queue.poll(60 * MS) != null)
-        queue.offer(queued(1, 1, 0))
-        assertNull(queue.poll(60 * MS + 1))
-        assertFalse(queue.offer(queued(1, 2, 0), 60 * MS + 1))
+        for ((bluetooth, maxAgeMs) in listOf(false to 120, true to 150)) {
+            val queue = VoiceReceiveQueue({ OpusPacketInfo(960) }, bluetoothExpected = { bluetooth })
+            val boundary = maxAgeMs * MS
+            assertTrue(queue.offer(queued(1, 0, 0), boundary))
+            checkNotNull(queue.poll(boundary)).lease!!.release()
+            assertTrue(queue.offer(queued(1, 1, 0)))
+            assertNull(queue.poll(boundary + 1))
+            assertFalse(queue.offer(queued(1, 2, 0), boundary + 1))
+            assertEquals(0, queue.budget.samples(1))
+        }
     }
 
     @Test fun transfersRetainSharedBudgetAndOverloadInvalidatesOnlyTheAffectedTalker() {
@@ -108,7 +112,7 @@ class VoiceReceiveQueueTest {
         val queue = VoiceReceiveQueue({ OpusPacketInfo(960) })
         queue.offer(queued(1, 0, 0))
         queue.offer(queued(1, 1, 50 * MS))
-        val fresh = queue.poll(70 * MS)!!
+        val fresh = queue.poll(130 * MS)!!
         assertEquals(1, fresh.frame.packetId)
         assertEquals(50 * MS, fresh.arrivalNanos)
         assertEquals(960, queue.budget.samples(1))
@@ -123,14 +127,14 @@ class VoiceReceiveQueueTest {
         // Packet 1 enters the queue, expires before playback polls it, and packet 2 arrives stale.
         assertTrue(queue.offer(queued(1, 1, 0)))
         assertEquals(1920, queue.budget.samples(1))
-        assertFalse(queue.offer(queued(1, 2, 0), 70 * MS))
+        assertFalse(queue.offer(queued(1, 2, 0), 130 * MS))
 
         assertTrue("expiring queued input invalidated transferred PCM lease", decoded.lease!!.valid)
         assertEquals(960, queue.budget.samples(1))
         assertEquals(2L, queue.budget.stats.stalePackets.get())
 
         // Subsequent fresh packets for the same talker still preserve the active decoded lease.
-        assertTrue(queue.offer(queued(1, 3, 70 * MS), 70 * MS))
+        assertTrue(queue.offer(queued(1, 3, 130 * MS), 130 * MS))
         assertTrue(decoded.lease!!.valid)
         assertEquals(1920, queue.budget.samples(1))
     }

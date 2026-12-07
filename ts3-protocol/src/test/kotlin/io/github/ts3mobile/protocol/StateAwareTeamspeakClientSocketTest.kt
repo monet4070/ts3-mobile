@@ -2,16 +2,29 @@ package io.github.ts3mobile.protocol
 
 import com.github.manevolent.ts3j.command.SingleCommand
 import com.github.manevolent.ts3j.command.parameter.CommandSingleParameter
+import com.github.manevolent.ts3j.protocol.NetworkPacket
 import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.protocol.client.ClientConnectionState
+import com.github.manevolent.ts3j.protocol.header.ClientPacketHeader
+import com.github.manevolent.ts3j.protocol.packet.PacketBodyType
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.EOFException
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Regression tests for the ts3j delegate that mirrors the socket's own connection
@@ -158,6 +171,163 @@ class StateAwareTeamspeakClientSocketTest {
         assertFalse(socket.isSessionOpen)
     }
 
+    @Test
+    fun serverIconUpdateWithAValuelessParameterClearsTheIcon() {
+        val socket = newSocket()
+        socket.process(
+            socket,
+            SingleCommand("notifyserveredited", ProtocolRole.SERVER, CommandSingleParameter("virtualserver_icon_id", "1")),
+        )
+        assertEquals(ServerImage.icon("1"), socket.serverIcon)
+
+        socket.process(
+            socket,
+            SingleCommand("notifyserveredited", ProtocolRole.SERVER, CommandSingleParameter("virtualserver_icon_id", null)),
+        )
+
+        assertNull(socket.serverIcon)
+    }
+
+    @Test
+    fun transientDatagramSendErrorsAreToleratedWhileConnectedWithoutRecordingVoiceSend() {
+        val collector = VoiceTimingCollector()
+        val timing = Ts3jVoiceTiming(collector)
+        val socket =
+            newDatagramSocket(
+                onWrite = { throw SocketException("sendto failed: ENETUNREACH (Network is unreachable)") },
+            )
+        socket.voiceTiming = timing
+        socket.setState(ClientConnectionState.CONNECTED)
+
+        timing.offer(TimedEncodedVoiceFrame(byteArrayOf(1), encodedAtNanos = 1_000_000L))
+        socket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.VOICE))
+        socket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.PING))
+
+        assertTrue(socket.transportConnected)
+        assertEquals(0L, checkNotNull(collector.takeWindow()).encodedToUdpSent.buckets.sum())
+    }
+
+    @Test
+    fun transientDatagramSendErrorsStillFailDuringHandshakeAndClosedStates() {
+        val socket =
+            newDatagramSocket(
+                onWrite = { throw SocketException("sendto failed: ENETUNREACH (Network is unreachable)") },
+            )
+
+        assertThrows<SocketException> {
+            socket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.COMMAND))
+        }
+
+        socket.setState(ClientConnectionState.CONNECTED)
+        socket.close()
+        assertThrows<SocketException> {
+            socket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.PING))
+        }
+    }
+
+    @Test
+    fun transientDatagramSendErrorsStillFailBoundedExitWithoutMarkingRequestSent() {
+        val socket =
+            newDatagramSocket(
+                onWrite = { throw SocketException("sendto failed: ENETUNREACH (Network is unreachable)") },
+            )
+        socket.setState(ClientConnectionState.CONNECTED)
+        var requestSent = false
+
+        assertThrows<SocketException> {
+            socket.sendClientDisconnect("leaving") { requestSent = true }
+        }
+        assertFalse(requestSent)
+    }
+
+    @Test
+    fun closedSocketAndNonTransientWriteErrorsStillPropagateWhileConnected() {
+        val closedErrorSocket =
+            newDatagramSocket(
+                onWrite = { throw SocketException("Socket closed") },
+            ).apply { setState(ClientConnectionState.CONNECTED) }
+
+        assertThrows<SocketException> {
+            closedErrorSocket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.PING))
+        }
+
+        val genericIoSocket =
+            newDatagramSocket(
+                onWrite = { throw IOException("unexpected write failure") },
+            ).apply { setState(ClientConnectionState.CONNECTED) }
+
+        assertThrows<IOException> {
+            genericIoSocket.invokeWriteNetworkPacket(networkPacket(PacketBodyType.PING))
+        }
+    }
+
+    @Test
+    fun transientDatagramReadErrorRetriesAndReturnsPacketOnceNetworkRecovers() {
+        val nowMs = AtomicLong(0L)
+        val attempts = AtomicInteger()
+        val expected = networkPacket(PacketBodyType.PONG)
+        val socket =
+            newDatagramSocket(
+                clockMs = nowMs::get,
+                sleepMs = { delta -> nowMs.addAndGet(delta) },
+                onRead = {
+                    if (attempts.incrementAndGet() <= 2) {
+                        throw SocketException("recvfrom failed: ENETDOWN (Network is down)")
+                    }
+                    expected
+                },
+            )
+        socket.setState(ClientConnectionState.CONNECTED)
+
+        val packet = socket.invokeReadNetworkPacket(1_000)
+
+        assertSame(expected, packet)
+        assertEquals(3, attempts.get())
+        assertEquals(200L, nowMs.get())
+    }
+
+    @Test
+    fun transientDatagramReadErrorBecomesSocketTimeoutAfterBudgetWithoutBusySpinning() {
+        val nowMs = AtomicLong(0L)
+        val attempts = AtomicInteger()
+        val socket =
+            newDatagramSocket(
+                clockMs = nowMs::get,
+                sleepMs = { delta -> nowMs.addAndGet(delta) },
+                onRead = {
+                    attempts.incrementAndGet()
+                    throw SocketException("recvfrom failed: ENETUNREACH (Network is unreachable)")
+                },
+            )
+        socket.setState(ClientConnectionState.CONNECTED)
+
+        assertThrows<SocketTimeoutException> {
+            socket.invokeReadNetworkPacket(250)
+        }
+        assertEquals(3, attempts.get())
+        assertEquals(250L, nowMs.get())
+    }
+
+    @Test
+    fun transientDatagramReadErrorStopsImmediatelyWhenClosedDuringBackoff() {
+        val nowMs = AtomicLong(0L)
+        lateinit var socket: StubDatagramSocket
+        socket =
+            newDatagramSocket(
+                clockMs = nowMs::get,
+                sleepMs = { delta ->
+                    nowMs.addAndGet(delta)
+                    socket.close()
+                },
+                onRead = { throw SocketException("recvfrom failed: ENETUNREACH") },
+            )
+        socket.setState(ClientConnectionState.CONNECTED)
+
+        assertThrows<EOFException> {
+            socket.invokeReadNetworkPacket(1_000)
+        }
+    }
+
     private fun newSocket(): StateAwareTeamspeakClientSocket {
         val socket = StateAwareTeamspeakClientSocket()
         // Replaces the library's default printing handler so the expected
@@ -166,6 +336,55 @@ class StateAwareTeamspeakClientSocketTest {
         socket.setExceptionHandler { }
         sockets += socket
         return socket
+    }
+
+    private fun newDatagramSocket(
+        clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        sleepMs: (Long) -> Unit = Thread::sleep,
+        onWrite: (NetworkPacket) -> Unit = {},
+        onRead: (Int) -> NetworkPacket = { throw SocketTimeoutException() },
+    ): StubDatagramSocket {
+        val socket = StubDatagramSocket(clockMs, sleepMs, onWrite, onRead)
+        socket.setCommandExecutorService(DirectExecutorService())
+        socket.setExceptionHandler { }
+        sockets += socket
+        return socket
+    }
+
+    private fun networkPacket(type: PacketBodyType): NetworkPacket {
+        val bytes = ByteArray(16)
+        val header = ClientPacketHeader().apply { this.type = type }
+        return NetworkPacket(DatagramPacket(bytes, bytes.size), header, ByteBuffer.wrap(bytes))
+    }
+
+    private inline fun <reified T : Throwable> assertThrows(block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Throwable) {
+            if (error is T) return
+            fail("expected ${T::class.java.simpleName}, got ${error::class.java.simpleName}: ${error.message}")
+        }
+        fail("expected ${T::class.java.simpleName} to be thrown")
+    }
+
+    private class StubDatagramSocket(
+        clockMs: () -> Long,
+        sleepMs: (Long) -> Unit,
+        private val onWrite: (NetworkPacket) -> Unit,
+        private val onRead: (Int) -> NetworkPacket,
+    ) : StateAwareTeamspeakClientSocket(clockMs = clockMs, sleepMs = sleepMs) {
+        override fun writeDatagram(packet: NetworkPacket) = onWrite(packet)
+
+        override fun readDatagram(timeout: Int): NetworkPacket = onRead(timeout)
+
+        fun invokeWriteNetworkPacket(packet: NetworkPacket) = writeNetworkPacket(packet)
+
+        fun invokeReadNetworkPacket(timeout: Int): NetworkPacket = readNetworkPacket(timeout)
+
+        override fun close() {
+            // Avoid calling super.close() when no underlying DatagramSocket was opened.
+            setState(ClientConnectionState.DISCONNECTED)
+        }
     }
 
     /**

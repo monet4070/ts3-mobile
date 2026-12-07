@@ -133,6 +133,6 @@ internal fun ConnectionFields(
             } else {
                 PasswordVisualTransformation()
             },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
     )
 }

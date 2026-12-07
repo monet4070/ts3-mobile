@@ -4,6 +4,11 @@ internal class FakePlaybackOutput : PlaybackOutput {
     override var playbackHead = 0L
     override var routeReady = true
     override var routedKind: AudioRouteKind? = null
+    override var requiresBluetoothUpgrade = false
+    override var startThresholdFrames = 0
+    override var prefillFrames = 0
+    override var keepBluetoothMediaWarm = false
+    override var bufferSizeFrames = Int.MAX_VALUE
     var timestamp: AudioSampleClock? = null
 
     override fun sampleClock(): AudioSampleClock? = timestamp
@@ -18,10 +23,12 @@ internal class FakePlaybackOutput : PlaybackOutput {
     var startCount = 0
     var closed = false
     var failClose = false
+    var onStart: () -> Unit = {}
 
     override fun start() {
         check(!closed)
         startCount++
+        onStart()
     }
 
     override fun write(

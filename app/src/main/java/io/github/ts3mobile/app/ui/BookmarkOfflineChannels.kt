@@ -14,6 +14,7 @@ import io.github.ts3mobile.app.bookmarks.BookmarkChannelEndpoint
 import io.github.ts3mobile.app.bookmarks.BookmarkChannelSnapshot
 import io.github.ts3mobile.app.bookmarks.BookmarkChannelSnapshotStore
 import io.github.ts3mobile.app.bookmarks.BookmarkConnectionContext
+import io.github.ts3mobile.app.bookmarks.UnreadableBookmarkArchive
 import io.github.ts3mobile.app.bookmarks.bookmarkChannelChoices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,12 +75,27 @@ internal fun BookmarkOfflineChannelPicker(
 ) {
     var result by remember(endpoint, store) { mutableStateOf<Result<BookmarkChannelSnapshot?>?>(null) }
     var forgetting by remember(endpoint, store) { mutableStateOf(false) }
+    var confirmingReset by remember(endpoint, store) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(endpoint, store) {
         result = snapshotOperation { store.read(endpoint)?.also { check(it.endpoint == endpoint) } }
     }
     val snapshot = result?.getOrNull()
     if (snapshot == null) {
+        if (confirmingReset) {
+            ConfirmBookmarkStorageReset(R.string.bookmark_snapshot_reset_hint, onConfirm = {
+                confirmingReset = false
+                result = null
+                scope.launch {
+                    result =
+                        snapshotOperation {
+                            store.clear()
+                            store.read(endpoint)?.also { check(it.endpoint == endpoint) }
+                        }
+                }
+            }, onDismiss = { confirmingReset = false })
+            return
+        }
         val message =
             when {
                 result == null -> R.string.bookmark_saved_channels_working
@@ -97,6 +113,11 @@ internal fun BookmarkOfflineChannelPicker(
                 )
             },
             confirmButton = { FeatureAction(UiIcon.Close, stringResource(R.string.action_close), onDismiss) },
+            dismissButton = {
+                if (result?.exceptionOrNull() is UnreadableBookmarkArchive) {
+                    FeatureAction(UiIcon.Trash, stringResource(R.string.bookmark_reset_local_data), { confirmingReset = true })
+                }
+            },
         )
         return
     }

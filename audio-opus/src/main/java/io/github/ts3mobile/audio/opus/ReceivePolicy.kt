@@ -14,13 +14,19 @@ internal data class ReceivePolicy(
     val adaptive: Boolean = true,
     val confirmedPacketSamples: Int? = null,
     val delayProfile: ReceiveDelayProfile = ReceiveDelayProfile.BALANCED,
+    val dynamicSpeechPlayout: Boolean = false,
+    val fixedDelayMs: Int? = null,
 ) {
+    val initialDelayMs: Int get() = fixedDelayMs ?: delayProfile.initialMs
+
     init {
         require(confirmedPacketSamples == null || confirmedPacketSamples in setOf(480, 960))
+        require(fixedDelayMs == null || (!adaptive && fixedDelayMs in 0..160))
     }
 
     companion object {
-        const val INPUT_AGE_NANOS = 60_000_000L
+        const val INPUT_AGE_NANOS = 120_000_000L
+        const val BLUETOOTH_INPUT_AGE_NANOS = 150_000_000L
         const val MAX_CLIENT_SAMPLES = 11_520
         const val MAX_PACKET_BYTES = 61_440
         const val MAX_CLIENT_BYTES = 122_880

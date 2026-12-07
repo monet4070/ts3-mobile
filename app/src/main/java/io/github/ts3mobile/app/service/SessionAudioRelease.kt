@@ -4,6 +4,8 @@ import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
@@ -11,10 +13,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal suspend fun ConnectionCoordinatorHost.releaseCapture(): UserMessage.MicrophoneFailed? =
     try {
         stopMicrophoneCapture()
+        currentCoroutineContext().ensureActive()
         null
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
+        currentCoroutineContext().ensureActive()
         UserMessage.MicrophoneFailed(error.sanitizedFailureTypes())
     }
 

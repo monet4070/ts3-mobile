@@ -8,6 +8,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.Ts3MobileApplication
+import io.github.ts3mobile.app.identity.IdentityUseState
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ServerConfig
 import kotlinx.coroutines.CompletableDeferred
@@ -30,6 +31,7 @@ class IdentityMaintenanceServiceTest {
         runBlocking {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val identities = (context.applicationContext as Ts3MobileApplication).identities
+            withTimeout(5_000) { identities.gate.state.first { it == IdentityUseState.IDLE } }
             val token = checkNotNull(identities.gate.beginMaintenance())
             val connected = CompletableDeferred<TeamSpeakService.SessionBinder>()
             val connection =

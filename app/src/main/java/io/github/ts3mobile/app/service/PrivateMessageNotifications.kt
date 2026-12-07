@@ -22,8 +22,21 @@ internal class PrivateMessageNotifications(
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     },
+    private val publish: (NotificationManager, Int, Notification) -> Unit = NotificationManager::notify,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val openMessage =
+        NotificationIntentSlot(
+            create = { token ->
+                PendingIntent.getActivity(
+                    context,
+                    NOTIFICATION_ID,
+                    PrivateMessageNotificationIntent.create(context, token),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            },
+            cancel = PendingIntent::cancel,
+        )
 
     init {
         manager.createNotificationChannel(
@@ -35,23 +48,33 @@ internal class PrivateMessageNotifications(
         )
     }
 
-    fun show(
+    @Synchronized fun show(
         token: String,
         onlyAlertOnce: Boolean,
-    ) {
-        if (!permissionGranted() || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
-        try {
-            manager.notify(NOTIFICATION_ID, build(token, onlyAlertOnce))
+    ): Boolean {
+        if (!permissionGranted() || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        return try {
+            openMessage.publish(token) { intent -> publish(manager, NOTIFICATION_ID, build(intent, onlyAlertOnce)) }
+            true
         } catch (_: SecurityException) {
             // Permission can be revoked after the check. In-app unread state is unaffected.
+            false
         }
     }
 
-    fun clear() = manager.cancel(NOTIFICATION_ID)
+    @Synchronized fun clear() {
+        openMessage.clear()
+        manager.cancel(NOTIFICATION_ID)
+    }
 
-    internal fun build(
+    @Synchronized internal fun build(
         token: String,
+        onlyAlertOnce: Boolean,
+    ): Notification = build(openMessage.get(token), onlyAlertOnce)
+
+    private fun build(
+        intent: PendingIntent,
         onlyAlertOnce: Boolean,
     ): Notification =
         NotificationCompat.Builder(context, CHANNEL_ID)
@@ -63,14 +86,7 @@ internal class PrivateMessageNotifications(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setOnlyAlertOnce(onlyAlertOnce)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    context,
-                    NOTIFICATION_ID,
-                    PrivateMessageNotificationIntent.create(context, token),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+            .setContentIntent(intent)
             .build()
 
     internal companion object {

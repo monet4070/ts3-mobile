@@ -113,7 +113,7 @@ class SettingsDetailLayoutTest {
     @Test fun chineseFloatingPttDistinguishesAutoShowFromTheManualAction() {
         rule.setContent {
             ConfiguredTheme("zh-CN", 1f, dark = false) {
-                FloatingPttSettingsScreen(true, true, {}, {}, {}, true, {}, FloatingPttStyle.STANDARD, {})
+                FloatingPttSettingsScreen(true, true, {}, {}, {}, true, {}, FloatingPttStyle.STANDARD, {}, null, {})
             }
         }
         rule.onNodeWithText("标准浮窗").assertIsSelected()

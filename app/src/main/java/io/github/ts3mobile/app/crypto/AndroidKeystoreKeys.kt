@@ -1,9 +1,11 @@
 package io.github.ts3mobile.app.crypto
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
@@ -11,8 +13,21 @@ import javax.crypto.SecretKey
 internal class AndroidKeystoreKeys(private val alias: String) : PayloadKeyAccess {
     override fun findExistingKey(): SecretKey? {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!store.containsAlias(alias)) return null
-        return store.getKey(alias, null) as? SecretKey ?: throw InvalidKeyException("Stored local encryption key is unusable")
+        val key = store.getKey(alias, null) ?: return null
+        return key as? SecretKey ?: throw UnusableLocalCipherKey()
+    }
+
+    override fun findKeyForDecryption(): SecretKey? {
+        val key = findExistingKey()
+        // Legacy AndroidKeyStore checks key existence via a boolean that can also indicate a service failure.
+        if (key == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            throw KeyStoreException("Unable to verify whether the local encryption key exists")
+        }
+        return key
+    }
+
+    fun delete() {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
     }
 
     override fun getOrCreateKeyForNewData(): SecretKey {
@@ -29,3 +44,5 @@ internal class AndroidKeystoreKeys(private val alias: String) : PayloadKeyAccess
         }
     }
 }
+
+internal class UnusableLocalCipherKey : InvalidKeyException("Stored local encryption key is unusable")

@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.service
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.os.Build
 import android.view.View
 import android.widget.Button
@@ -14,6 +15,7 @@ import io.github.ts3mobile.app.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,10 +47,8 @@ class PlaybackNotificationDeliveryTest {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) assertTrue(mute.actionIntent.isImmutable)
                 mute.actionIntent.send()
                 rule.waitUntil(5_000) { service.mutableState.value.playbackMuted }
-                mute.actionIntent.send()
-                instrumentation.waitForIdleSync()
-                assertTrue(service.mutableState.value.playbackMuted)
                 val resume = waitForAction(R.string.notification_resume_playback)
+                assertThrows(PendingIntent.CanceledException::class.java) { mute.actionIntent.send() }
                 resume.actionIntent.send()
                 rule.waitUntil(5_000) { !service.mutableState.value.playbackMuted }
                 waitForAction(R.string.notification_mute_playback).actionIntent.send()
@@ -65,7 +65,7 @@ class PlaybackNotificationDeliveryTest {
                 }
                 waitForAction(R.string.notification_check_route)
                 assertNull(action(R.string.notification_resume_playback))
-                currentResume.actionIntent.send()
+                assertThrows(PendingIntent.CanceledException::class.java) { currentResume.actionIntent.send() }
                 instrumentation.waitForIdleSync()
                 assertTrue(service.mutableState.value.playbackMuted)
             }
@@ -138,7 +138,7 @@ class PlaybackNotificationDeliveryTest {
                 }
                 waitForAction(R.string.notification_check_route)
                 assertNull(action(R.string.notification_resume_playback))
-                oldResume.actionIntent.send()
+                assertThrows(PendingIntent.CanceledException::class.java) { oldResume.actionIntent.send() }
                 instrumentation.waitForIdleSync()
                 assertTrue(service.mutableState.value.playbackMuted)
                 assertFalse(service.mutableState.value.isCapturing)

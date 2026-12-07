@@ -19,6 +19,7 @@ internal class SessionPowerPolicy(private val recoveryBudgetMs: Long = 120_000L)
         phase: ConnectionPhase,
         networkAvailable: Boolean,
         nowMs: Long,
+        speechActive: Boolean = false,
     ): Long {
         if (phase == ConnectionPhase.CONNECTED || phase in disconnectedPhases) {
             recoveryStartedAtMs = null
@@ -26,7 +27,8 @@ internal class SessionPowerPolicy(private val recoveryBudgetMs: Long = 120_000L)
             recoveryStartedAtMs = nowMs
         }
         // ERROR releases the lock but retains the budget across failed retries.
-        if (!enabled || !networkAvailable) return 0L
+        if (!networkAvailable) return 0L
+        if (!enabled) return if (phase == ConnectionPhase.CONNECTED && speechActive) SPEECH_LEASE_MS else 0L
         return when (phase) {
             ConnectionPhase.CONNECTED -> MAX_LEASE_MS
             in recoveryPhases ->
@@ -38,6 +40,7 @@ internal class SessionPowerPolicy(private val recoveryBudgetMs: Long = 120_000L)
 
     companion object {
         const val MAX_LEASE_MS = 600_000L
+        const val SPEECH_LEASE_MS = 60_000L
         private val recoveryPhases = setOf(ConnectionPhase.CONNECTING, ConnectionPhase.RECONNECTING)
         private val disconnectedPhases = setOf(ConnectionPhase.DISCONNECTING, ConnectionPhase.DISCONNECTED)
     }
@@ -51,6 +54,14 @@ internal interface SessionCpuLock {
     fun release()
 }
 
+internal interface SessionWifiLock {
+    val isHeld: Boolean
+
+    fun acquire()
+
+    fun release()
+}
+
 /** Only the service owns this controller; a timed lease is renewed while a live session needs it. */
 internal class SessionPowerController(
     private val scope: CoroutineScope,
@@ -59,10 +70,14 @@ internal class SessionPowerController(
     private val onHeldChanged: (Boolean) -> Unit,
     private val policy: SessionPowerPolicy = SessionPowerPolicy(),
     private val isSessionActive: () -> Boolean = { true },
+    private val wifiLock: SessionWifiLock? = null,
+    private val onWifiLockError: (RuntimeException) -> Unit = {},
 ) : AutoCloseable {
     private var enabled = false
     private var phase = ConnectionPhase.DISCONNECTED
     private var networkAvailable = false
+    private var speechActive = false
+    private var wifiConnected = false
     private var renewalJob: Job? = null
     private var closed = false
     private var lastReportedHeld = false
@@ -84,42 +99,69 @@ internal class SessionPowerController(
         enabled: Boolean,
         phase: ConnectionPhase,
         networkAvailable: Boolean,
+        speechActive: Boolean = false,
+        wifiConnected: Boolean = false,
     ) {
         if (closed) return
         this.enabled = enabled
         this.phase = phase
         this.networkAvailable = networkAvailable
+        this.speechActive = speechActive
+        this.wifiConnected = wifiConnected
         renewalJob?.cancel()
-        val lease = renew()
-        if (lease <= 0L) return
+        val renewalDelay = renew()
+        if (renewalDelay <= 0L) return
         renewalJob =
             scope.launch {
-                var nextLease = lease
-                while (nextLease > 0L) {
-                    delay(minOf(nextLease, RENEW_INTERVAL_MS))
-                    nextLease = synchronized(this@SessionPowerController) { if (closed) 0L else renew() }
+                var nextDelay = renewalDelay
+                while (nextDelay > 0L) {
+                    delay(nextDelay)
+                    nextDelay = synchronized(this@SessionPowerController) { if (closed) 0L else renew() }
                 }
             }
     }
 
     private fun renew(): Long {
-        val lease = policy.leaseMs(enabled, phase, networkAvailable && isSessionActive(), clockMs())
-        val heldBefore = cpuLock.isHeld
-        if (lease > 0L) {
-            cpuLock.acquire(lease)
-        } else if (heldBefore) {
-            releaseIfHeld()
+        val lease = policy.leaseMs(enabled, phase, networkAvailable && isSessionActive(), clockMs(), speechActive)
+        try {
+            if (lease > 0L) cpuLock.acquire(lease) else releaseIfHeld()
+        } catch (error: RuntimeException) {
+            updateWifiLock(false)
+            throw error
         }
+        val wifiNeeded = lease > 0L && phase == ConnectionPhase.CONNECTED && speechActive && wifiConnected && cpuLock.isHeld
+        val wifiReleasePending = updateWifiLock(wifiNeeded)
         reportHeldState()
-        return lease
+        val cpuRenewalDelay = if (!enabled) lease / 2 else minOf(lease, RENEW_INTERVAL_MS)
+        if (!wifiReleasePending) return cpuRenewalDelay
+        return if (cpuRenewalDelay > 0L) minOf(cpuRenewalDelay, WIFI_RELEASE_RETRY_MS) else WIFI_RELEASE_RETRY_MS
     }
 
     @Synchronized
     override fun close() {
         closed = true
         renewalJob?.cancel()
-        releaseIfHeld()
+        try {
+            releaseIfHeld()
+        } finally {
+            if (updateWifiLock(false)) updateWifiLock(false)
+        }
         reportHeldState()
+    }
+
+    /** Returns true while an unwanted lock still needs release. */
+    private fun updateWifiLock(needed: Boolean): Boolean {
+        val lock = wifiLock ?: return false
+        try {
+            if (needed && !lock.isHeld) lock.acquire()
+            if (!needed && lock.isHeld) lock.release()
+        } catch (error: RuntimeException) {
+            if (needed && lock.isHeld) {
+                runCatching(lock::release).onFailure(error::addSuppressed)
+            }
+            onWifiLockError(error)
+        }
+        return !needed && lock.isHeld
     }
 
     private fun releaseIfHeld() {
@@ -143,5 +185,6 @@ internal class SessionPowerController(
 
     companion object {
         private const val RENEW_INTERVAL_MS = 300_000L
+        private const val WIFI_RELEASE_RETRY_MS = 1_000L
     }
 }

@@ -12,6 +12,92 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionPowerControllerTest {
     @Test
+    fun transientWifiReleaseFailureIsRetriedWithoutRenewingCpuAfterSpeechEnds() =
+        runTest {
+            val cpu = FakeLock()
+            val wifi = FakeWifiLock()
+            val failures = mutableListOf<RuntimeException>()
+            val controller =
+                SessionPowerController(
+                    backgroundScope,
+                    cpu,
+                    { testScheduler.currentTime },
+                    {},
+                    wifiLock = wifi,
+                    onWifiLockError = failures::add,
+                )
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = true)
+            wifi.failNextRelease = true
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = false, wifiConnected = true)
+            assertTrue(wifi.isHeld)
+            assertFalse(cpu.isHeld)
+
+            advanceTimeBy(2_000L)
+            assertFalse(wifi.isHeld)
+            assertFalse(cpu.isHeld)
+            assertEquals(1, cpu.acquisitions)
+            assertEquals(1, failures.size)
+            controller.close()
+        }
+
+    @Test
+    fun speechLeasesCpuAndWifiOnlyDuringConnectedPlayback() =
+        runTest {
+            val cpu = FakeLock()
+            val wifi = FakeWifiLock()
+            val controller = SessionPowerController(backgroundScope, cpu, { testScheduler.currentTime }, {}, wifiLock = wifi)
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = true)
+            assertTrue(cpu.isHeld)
+            assertTrue(wifi.isHeld)
+            assertEquals(SessionPowerPolicy.SPEECH_LEASE_MS, cpu.lastLease)
+            advanceTimeBy(31_000L)
+            assertEquals(2, cpu.acquisitions)
+            assertEquals(1, wifi.acquisitions)
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = false)
+            assertTrue(cpu.isHeld)
+            assertFalse(wifi.isHeld)
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = false, wifiConnected = true)
+            assertFalse(cpu.isHeld)
+            assertFalse(wifi.isHeld)
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = true)
+            controller.update(false, ConnectionPhase.CONNECTED, false, speechActive = true, wifiConnected = true)
+            assertFalse(cpu.isHeld)
+            assertFalse(wifi.isHeld)
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = true)
+            controller.close()
+            assertFalse(cpu.isHeld)
+            assertFalse(wifi.isHeld)
+            assertEquals(wifi.acquisitions, wifi.releases)
+        }
+
+    @Test
+    fun wifiAcquisitionFailureLeavesTheCpuLeaseAndAllowsRecovery() =
+        runTest {
+            val cpu = FakeLock()
+            val wifi = FakeWifiLock().apply { failAfterAcquire = true }
+            val failures = mutableListOf<RuntimeException>()
+            val controller =
+                SessionPowerController(
+                    backgroundScope,
+                    cpu,
+                    { testScheduler.currentTime },
+                    {},
+                    wifiLock = wifi,
+                    onWifiLockError = failures::add,
+                )
+            controller.update(false, ConnectionPhase.CONNECTED, true, speechActive = true, wifiConnected = true)
+            assertTrue(cpu.isHeld)
+            assertFalse(wifi.isHeld)
+            assertEquals(1, failures.size)
+            assertEquals(1, wifi.releases)
+            wifi.failAfterAcquire = false
+            advanceTimeBy(31_000L)
+            assertTrue(wifi.isHeld)
+            controller.close()
+            assertFalse(wifi.isHeld)
+        }
+
+    @Test
     fun silentConnectedSessionRenewsUntilDisconnect() =
         runTest {
             val lock = FakeLock()
@@ -182,6 +268,29 @@ class SessionPowerControllerTest {
         override fun release() {
             isHeld = false
             if (expireOnRelease) throw RuntimeException("timed lock already expired")
+        }
+    }
+
+    private class FakeWifiLock : SessionWifiLock {
+        override var isHeld = false
+        var acquisitions = 0
+        var releases = 0
+        var failAfterAcquire = false
+        var failNextRelease = false
+
+        override fun acquire() {
+            acquisitions++
+            isHeld = true
+            check(!failAfterAcquire)
+        }
+
+        override fun release() {
+            if (failNextRelease) {
+                failNextRelease = false
+                error("Synthetic Wi-Fi release failure")
+            }
+            releases++
+            isHeld = false
         }
     }
 }

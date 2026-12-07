@@ -1,7 +1,10 @@
 package io.github.ts3mobile.app.probe
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.ui.theme.Ts3MobileTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -29,6 +33,8 @@ class FloatingPttSettingsScreenTest {
             Ts3MobileTheme {
                 FloatingPttSettingsScreen(
                     permission.value, connected.value, {}, { permissionVisits++ }, { shows++ }, false, {}, FloatingPttStyle.STANDARD, {},
+                    notificationBlock = null,
+                    onNotificationSettings = { error("must not open notification settings") },
                 )
             }
         }
@@ -59,6 +65,8 @@ class FloatingPttSettingsScreenTest {
                     onAutoShowChanged = { autoShow.value = it },
                     style = FloatingPttStyle.STANDARD,
                     onStyleChanged = {},
+                    notificationBlock = null,
+                    onNotificationSettings = { error("must not open notification settings") },
                 )
             }
         }
@@ -83,6 +91,8 @@ class FloatingPttSettingsScreenTest {
                     onAutoShowChanged = { error("must not change auto-show") },
                     style = style.value,
                     onStyleChanged = { style.value = it },
+                    notificationBlock = null,
+                    onNotificationSettings = { error("must not open notification settings") },
                 )
             }
         }
@@ -91,5 +101,49 @@ class FloatingPttSettingsScreenTest {
         standard.assertIsSelected()
         minimal.performClick().assertIsSelected()
         standard.performClick().assertIsSelected()
+    }
+
+    @Test fun notificationBlockExplainsTheScopeAndOpensTheMatchingSettings() {
+        val appBlock = FloatingPttNotificationBlock.App
+        val channelBlock = FloatingPttNotificationBlock.Channel("existing-connection-channel")
+        val block = mutableStateOf<FloatingPttNotificationBlock?>(appBlock)
+        val intents = mutableListOf<Intent>()
+        val packageName = rule.activity.packageName
+        rule.setContent {
+            Ts3MobileTheme {
+                FloatingPttSettingsScreen(
+                    overlayAllowed = true,
+                    channelReady = true,
+                    onBack = {},
+                    onPermissionSettings = { error("must not open overlay permission settings") },
+                    onShow = { error("must not show the overlay") },
+                    autoShow = false,
+                    onAutoShowChanged = {},
+                    style = FloatingPttStyle.STANDARD,
+                    onStyleChanged = {},
+                    notificationBlock = block.value,
+                    onNotificationSettings = { intents += it.settingsIntent(packageName) },
+                )
+            }
+        }
+        val openSettings = rule.onNodeWithText(rule.activity.getString(R.string.ptt_open_notification_settings))
+        openSettings.performScrollTo()
+        rule.onNodeWithText(rule.activity.getString(R.string.ptt_app_notifications_blocked)).assertIsDisplayed()
+        openSettings.performClick()
+        rule.runOnIdle { block.value = channelBlock }
+        openSettings.performScrollTo()
+        rule.onNodeWithText(rule.activity.getString(R.string.ptt_connection_notifications_blocked)).assertIsDisplayed()
+        openSettings.performClick()
+        rule.runOnIdle {
+            assertEquals(
+                listOf(Settings.ACTION_APP_NOTIFICATION_SETTINGS, Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS),
+                intents.map { it.action },
+            )
+            assertEquals(listOf(packageName, packageName), intents.map { it.getStringExtra(Settings.EXTRA_APP_PACKAGE) })
+            assertEquals(listOf(null, channelBlock.id), intents.map { it.getStringExtra(Settings.EXTRA_CHANNEL_ID) })
+            assertTrue(intents.all { it.flags and Intent.FLAG_ACTIVITY_NO_USER_ACTION != 0 })
+            block.value = null
+        }
+        openSettings.assertDoesNotExist()
     }
 }

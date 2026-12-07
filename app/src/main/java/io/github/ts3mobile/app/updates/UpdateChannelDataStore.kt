@@ -6,11 +6,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.ts3mobile.app.settings.resetCorruptPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val Context.updateDataStore by preferencesDataStore(name = "ts3_updates")
+private val Context.updateDataStore by preferencesDataStore(
+    name = "ts3_updates",
+    corruptionHandler = resetCorruptPreferences("update channel"),
+)
 
 internal fun updateChannelStore(context: Context): UpdateChannelStore = UpdateChannelDataStore(context.applicationContext.updateDataStore)
 

@@ -39,12 +39,36 @@ class PrivateMessageAlertObserverTest {
         val registry = ChatNotificationRegistry({ scope.testScheduler.currentTime })
         val shown = mutableListOf<Pair<String, Boolean>>()
         var active = false
+        var accept = true
         val observer =
             PrivateMessageAlertObserver(scope.backgroundScope, store.state, registry, { token, silent ->
                 shown += token to silent
-                active = true
+                if (accept) active = true
+                accept
             }, { active = false })
     }
+
+    @Test fun failedPublicationDiscardsTheNewTokenAndKeepsTheNextAlertAudible() =
+        runTest {
+            val store = store()
+            val alerts = Alerts(this, store)
+            alerts.accept = false
+            runCurrent()
+            store.receive()
+            runCurrent()
+            advanceTimeBy(2_001)
+            val rejected = alerts.shown.single().first
+            assertNull(alerts.registry.consume(rejected, store.state.value))
+            assertFalse(alerts.active)
+
+            alerts.accept = true
+            store.receive(id = 3)
+            runCurrent()
+            advanceTimeBy(2_001)
+            assertEquals(listOf(false, false), alerts.shown.map { it.second })
+            assertTrue(alerts.active)
+            alerts.observer.close()
+        }
 
     @Test fun firstSubscriptionDoesNotReplayExistingUnread() =
         runTest {

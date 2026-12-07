@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -27,11 +28,23 @@ internal class SessionNotifications(
     private val onTypesApplied: (Int) -> Unit,
 ) {
     private val manager = service.getSystemService(NotificationManager::class.java)
-    private val channelId = SessionNotificationChannel.register(manager, service.getString(R.string.notification_channel_name))
+    val channelId = SessionNotificationChannel.register(manager, service.getString(R.string.notification_channel_name))
     private val playbackActions = PlaybackNotificationActions()
+    private val listeningIntent =
+        NotificationIntentSlot(
+            create = { id ->
+                val intent =
+                    Intent(service, TeamSpeakService::class.java)
+                        .setAction(TeamSpeakService.ACTION_SET_PLAYBACK_MUTED)
+                        .setData(Uri.fromParts("ts3-notification", id, null))
+                PendingIntent.getService(service, 3, intent, PendingIntent.FLAG_IMMUTABLE)
+            },
+            cancel = PendingIntent::cancel,
+        )
     private val handler = Handler(Looper.getMainLooper())
     private val callbackToken = Any()
     private var stopped = false
+    private var foregroundActive = false
     private val delivery =
         LatestNotificationDelivery<Notification>(
             schedule = { task, delay ->
@@ -61,7 +74,8 @@ internal class SessionNotifications(
 
     /** Android still requires promotion when a rejected foreground start remains bound. */
     @Synchronized
-    fun rejectStart(message: Int) {
+    fun rejectStart(message: Int): Boolean {
+        if (foregroundActive) return false
         val notification =
             NotificationCompat.Builder(service, channelId)
                 .setSmallIcon(R.drawable.ic_app)
@@ -71,6 +85,7 @@ internal class SessionNotifications(
                 .build()
         promote(notification, includeMicrophone = false)
         stop()
+        return true
     }
 
     @Synchronized
@@ -111,6 +126,10 @@ internal class SessionNotifications(
         pttPrepared = ready
     }
 
+    fun hasMicrophoneForegroundType(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            service.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
+
     @Synchronized
     fun suspendUpdates() {
         stopped = true
@@ -122,7 +141,9 @@ internal class SessionNotifications(
         suspendUpdates()
         pttPrepared = false
         playbackActions.clear()
+        listeningIntent.clear()
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        foregroundActive = false
     }
 
     fun consumePlaybackAction(
@@ -141,6 +162,7 @@ internal class SessionNotifications(
                 if (includeMicrophone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         val posted = notification.withRevision()
         ServiceCompat.startForeground(service, NOTIFICATION_ID, posted, types)
+        foregroundActive = true
         stopped = false
         delivery.offer(posted, alreadyPosted = true)
         onTypesApplied(types)
@@ -217,24 +239,23 @@ internal class SessionNotifications(
         return builder.build()
     }
 
-    private fun listeningControl(state: TeamSpeakServiceState): NotificationCompat.Action? =
-        when (val action = playbackActions.render(state)) {
+    private fun listeningControl(state: TeamSpeakServiceState): NotificationCompat.Action? {
+        val action = playbackActions.render(state)
+        if (action !is PlaybackNotificationAction.SetMuted) listeningIntent.clear()
+        return when (action) {
             PlaybackNotificationAction.CheckRoute ->
                 NotificationCompat.Action(0, service.getString(R.string.notification_check_route), openApp())
             is PlaybackNotificationAction.SetMuted -> {
                 val label = if (action.muted) R.string.notification_mute_playback else R.string.notification_resume_playback
-                val intent =
-                    Intent(service, TeamSpeakService::class.java)
-                        .setAction(TeamSpeakService.ACTION_SET_PLAYBACK_MUTED)
-                        .setData(Uri.fromParts("ts3-notification", action.id, null))
                 NotificationCompat.Action(
                     0,
                     service.getString(label),
-                    PendingIntent.getService(service, 3, intent, PendingIntent.FLAG_IMMUTABLE),
+                    listeningIntent.get(action.id),
                 )
             }
             null -> null
         }
+    }
 
     private fun openApp(): PendingIntent =
         PendingIntent.getActivity(

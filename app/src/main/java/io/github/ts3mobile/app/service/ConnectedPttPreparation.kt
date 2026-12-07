@@ -8,13 +8,18 @@ internal class ConnectedPttPreparation(
     private val microphone: MicrophoneController,
     private val sessionActive: () -> Boolean,
     private val speakers: FloatingPttSpeakerActivity,
+    private val foregroundMicActive: () -> Boolean = { true },
+    private val onEvent: (FloatingPttEventReason) -> Unit = {},
     private val setForegroundReady: (Boolean) -> Unit,
 ) {
     private var onDisarmed: (() -> Unit)? = null
+    private var talkReady = false
 
-    val isValid: Boolean get() = onDisarmed != null && sessionActive() && microphone.floatingPttValid
+    val isActive: Boolean get() = onDisarmed != null
+    val isValid: Boolean get() = talkReady && onDisarmed != null && sessionActive() && microphone.floatingPttValid
+    val isForegroundMicActive: Boolean get() = foregroundMicActive()
     val framesProvided: Long get() = microphone.floatingPttFrameCount
-    val mode: MicrophoneMode? get() = microphone.floatingPttMode
+    val mode: MicrophoneMode? get() = if (talkReady) microphone.floatingPttMode else null
     val captureRequested: Boolean get() = isValid && microphone.floatingPttCaptureRequested
     val recentSpeakerIds: Set<Int> get() = speakers.recentClientIds()
 
@@ -27,6 +32,8 @@ internal class ConnectedPttPreparation(
             setForegroundReady(true)
             speakers.setObserving(true)
             onDisarmed = onDisarm
+            talkReady = true
+            recordEvent(FloatingPttEventReason.ARMED)
             true
         } catch (error: RuntimeException) {
             microphone.disarmFloatingPtt()
@@ -41,17 +48,40 @@ internal class ConnectedPttPreparation(
 
     fun release(token: Long) = microphone.releaseFloatingPtt(token)
 
-    fun disarm() {
-        val cleanup = onDisarmed ?: return
-        onDisarmed = null
-        speakers.setObserving(false)
+    fun expireCaptureIfNeeded(): Boolean = microphone.expireFloatingPttCaptureIfNeeded()
+
+    fun suspendCapture(): Boolean = microphone.suspendFloatingPttCapture()
+
+    fun downgradeToListenOnly(reason: FloatingPttEventReason = FloatingPttEventReason.ELIGIBILITY_REVOKED): Boolean {
+        if (onDisarmed == null || !talkReady) return false
+        talkReady = false
         microphone.disarmFloatingPtt()
         try {
             setForegroundReady(false)
         } catch (error: RuntimeException) {
-            System.err.println("TS3_PTT: removing preparation failed: ${error.sanitizedFailureTypes()}")
-        } finally {
-            cleanup()
+            System.err.println("TS3_PTT: downgrading preparation failed: ${error.sanitizedFailureTypes()}")
         }
+        recordEvent(reason)
+        return true
+    }
+
+    fun recordEvent(reason: FloatingPttEventReason) = onEvent(reason)
+
+    fun disarm(reason: FloatingPttEventReason? = null) {
+        val cleanup = onDisarmed ?: return
+        onDisarmed = null
+        val wasTalkReady = talkReady
+        talkReady = false
+        speakers.setObserving(false)
+        microphone.disarmFloatingPtt()
+        if (wasTalkReady) {
+            try {
+                setForegroundReady(false)
+            } catch (error: RuntimeException) {
+                System.err.println("TS3_PTT: removing preparation failed: ${error.sanitizedFailureTypes()}")
+            }
+        }
+        reason?.let(onEvent)
+        cleanup()
     }
 }

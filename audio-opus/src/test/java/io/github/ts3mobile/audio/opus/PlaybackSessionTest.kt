@@ -8,6 +8,131 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackSessionTest {
+    @Test fun bluetoothUpgradeClosesOldOutputAndKeepsTheTalkspurtForReplacement() {
+        Fixture().use { fixture ->
+            fixture.configureOutput = { output ->
+                if (fixture.creations == 1) {
+                    output.routeReady = false
+                    output.requiresBluetoothUpgrade = true
+                } else {
+                    output.routedKind = AudioRouteKind.BLUETOOTH
+                }
+            }
+            fixture.feed(0)
+            fixture.session.tick(60 * MS)
+            val old = fixture.outputs.single()
+            assertTrue(old.closed)
+            assertEquals(0, old.writeCalls)
+
+            fixture.session.tick(70 * MS)
+            assertEquals(2, fixture.outputs.size)
+            assertTrue(fixture.outputs.last().accepted.isNotEmpty())
+            assertEquals(PlaybackStatus.PLAYING, fixture.session.status)
+        }
+    }
+
+    @Test fun bluetoothPrefillsFourRealBlocksOnTheFirstTick() {
+        Fixture().use { fixture ->
+            fixture.configureOutput = {
+                it.routedKind = AudioRouteKind.BLUETOOTH
+                it.prefillFrames = 1920
+            }
+            fixture.feed(0)
+            fixture.feed(20 * MS)
+            fixture.feed(40 * MS)
+            fixture.session.tick(60 * MS)
+            val output = fixture.outputs.single()
+            assertEquals(1920, output.accepted.size)
+            assertTrue(output.accepted.all { it > 0 })
+        }
+    }
+
+    @Test fun bluetoothTrackStaysWarmBetweenTalkspurtsAndRetiresAfterEightSeconds() {
+        Fixture().use { fixture ->
+            fixture.configureOutput = {
+                it.routedKind = AudioRouteKind.BLUETOOTH
+                it.keepBluetoothMediaWarm = true
+            }
+            fixture.feed(0)
+            fixture.session.tick(60 * MS)
+            val output = fixture.outputs.single()
+            for (time in 70L..3000L step 10) {
+                output.playbackHead = output.acceptedFrames
+                fixture.session.tick(time * MS)
+            }
+            assertEquals(PlaybackStatus.BUFFERING, fixture.session.status)
+            assertEquals(960L, fixture.queue.budget.stats.counters()[AudioReceiveCounter.OUTPUT_SAMPLES])
+            assertFalse(output.closed)
+
+            fixture.feed(3_010 * MS)
+            for (time in 3020L..3200L step 10) {
+                output.playbackHead = output.acceptedFrames
+                fixture.session.tick(time * MS)
+            }
+            assertEquals(1, fixture.creations)
+            assertEquals(1, output.startCount)
+            assertEquals(1920L, fixture.queue.budget.stats.counters()[AudioReceiveCounter.OUTPUT_SAMPLES])
+            assertEquals(PlaybackStatus.BUFFERING, fixture.session.status)
+
+            output.playbackHead = output.acceptedFrames
+            fixture.session.tick(11_250 * MS)
+            assertTrue(output.closed)
+            assertTrue(fixture.session.isIdleForWait)
+        }
+    }
+
+    @Test fun bluetoothMediaBriefJitterGapKeepsTalkspurtAndPlayingStatusWithoutRebuffering() {
+        Fixture().use { fixture ->
+            fixture.configureOutput = {
+                it.routedKind = AudioRouteKind.BLUETOOTH
+                it.keepBluetoothMediaWarm = true
+            }
+            fixture.feed(0)
+            fixture.session.tick(60 * MS)
+            val output = fixture.outputs.single()
+            output.playbackHead = output.acceptedFrames
+            fixture.session.tick(70 * MS)
+            output.playbackHead = output.acceptedFrames
+            // 30 ms gap with no PCM stays inside the 60 ms recovery grace.
+            for (time in listOf(80L, 90L, 100L)) {
+                fixture.session.tick(time * MS)
+                assertEquals(PlaybackStatus.PLAYING, fixture.session.status)
+            }
+            assertEquals(960L, output.acceptedFrames)
+
+            fixture.feed(110 * MS)
+            assertEquals(PlaybackStatus.PLAYING, fixture.session.status)
+            assertEquals(1, fixture.creations)
+            assertEquals(1440L, output.acceptedFrames)
+            fixture.session.tick(120 * MS)
+            assertEquals(1920L, output.acceptedFrames)
+            assertTrue(output.accepted.all { it > 0 })
+        }
+    }
+
+    @Test fun warmBluetoothTrackRetiresImmediatelyWhenRouteIsLost() {
+        Fixture().use { fixture ->
+            fixture.configureOutput = {
+                it.routedKind = AudioRouteKind.BLUETOOTH
+                it.keepBluetoothMediaWarm = true
+            }
+            fixture.feed(0)
+            fixture.session.tick(60 * MS)
+            val output = fixture.outputs.single()
+            for (time in 70L..160L step 10) {
+                output.playbackHead = output.acceptedFrames
+                fixture.session.tick(time * MS)
+            }
+            assertEquals(PlaybackStatus.BUFFERING, fixture.session.status)
+            assertFalse(output.closed)
+            val writes = output.writeCalls
+            output.routeReady = false
+            fixture.session.tick(170 * MS)
+            assertTrue(output.closed)
+            assertEquals(writes, output.writeCalls)
+        }
+    }
+
     @Test fun pendingBluetoothRouteDropsOldSpeechWithoutExhaustingOutputRecovery() {
         Fixture().use { fixture ->
             fixture.routeReady = false
@@ -182,6 +307,31 @@ class PlaybackSessionTest {
         fixture.close()
     }
 
+    @Test fun retirementReleasesOutputEvenIfItsDiagnosticObserverThrows() {
+        Fixture().use { fixture ->
+            fixture.feed(0)
+            fixture.session.tick(60 * MS)
+            fixture.queue.budget.stats.observer =
+                object : AudioDiagnosticsObserver {
+                    override fun onEvent(
+                        kind: AudioDiagnosticEventKind,
+                        value: Long,
+                    ) {
+                        check(kind != AudioDiagnosticEventKind.OUTPUT_RETIRED) { "Synthetic observer failure" }
+                    }
+
+                    override fun onStopped(snapshot: AudioReceiveDiagnostics) = Unit
+                }
+            try {
+                fixture.session.close()
+                assertTrue(fixture.outputs.single().closed)
+                assertTrue(fixture.session.retired)
+            } finally {
+                fixture.queue.budget.stats.observer = null
+            }
+        }
+    }
+
     @Test fun failedReleasePreventsOverlappingOutputCreation() {
         Fixture().use { fixture ->
             fixture.feed(0)
@@ -323,6 +473,134 @@ class PlaybackSessionTest {
         }
     }
 
+    @Test fun slowBluetoothStartWithBudgetResetReusesTheStartedOutputWithoutDrainThrashing() {
+        var now = 0L
+        var sequence = 0
+        val queue = VoiceReceiveQueue({ OpusPacketInfo(960) }, bluetoothExpected = { true })
+        val streams =
+            PlaybackStreams(
+                queue,
+                mutableSetOf(),
+                emptyMap(),
+                ReceivePolicy(delayProfile = ReceiveDelayProfile.STABILITY),
+            ) { Decoder() }
+        val outputs = mutableListOf<FakePlaybackOutput>()
+        val retirements = mutableListOf<Long>()
+        queue.budget.stats.observer =
+            object : AudioDiagnosticsObserver {
+                override fun onEvent(
+                    kind: AudioDiagnosticEventKind,
+                    value: Long,
+                ) {
+                    if (kind == AudioDiagnosticEventKind.OUTPUT_RETIRED) retirements += value
+                }
+
+                override fun onStopped(snapshot: AudioReceiveDiagnostics) = Unit
+            }
+
+        fun offerPacket(atMs: Long) {
+            queue.offer(
+                QueuedFrame(VoiceFrame(1, sequence++, VoiceCodec.OPUS_VOICE, byteArrayOf(1), false), atMs * MS),
+                now = atMs * MS,
+            )
+        }
+
+        PlaybackSession(
+            queue,
+            streams,
+            {
+                FakePlaybackOutput().apply {
+                    routedKind = AudioRouteKind.BLUETOOTH
+                    keepBluetoothMediaWarm = true
+                    prefillFrames = 1920
+                    onStart = {
+                        // Simulate a 140 ms blocking Bluetooth AudioTrack.play() while 8 packets arrive,
+                        // overflowing the 240 ms per-client budget (5 buffered + 8 incoming = 260 ms).
+                        for (atMs in 100L..240L step 20L) {
+                            now = atMs * MS
+                            offerPacket(atMs)
+                        }
+                    }
+                    outputs += this
+                }
+            },
+            clockNanos = { now },
+        ).use { session ->
+            for (atMs in 0L..80L step 20L) {
+                now = atMs * MS
+                offerPacket(atMs)
+                session.tick(now)
+            }
+            now = 90 * MS
+            session.tick(now)
+            assertEquals(1, outputs.size)
+            assertEquals(1L, queue.budget.stats.budgetResets.get())
+
+            // Continue feeding speech while the fresh post-reset generation completes its 90 ms stability delay.
+            for (atMs in 250L..420L step 10L) {
+                now = atMs * MS
+                if (atMs % 20L == 0L) offerPacket(atMs)
+                outputs.single().playbackHead = outputs.single().acceptedFrames
+                session.tick(now)
+            }
+
+            assertEquals(1, outputs.size)
+            assertTrue(retirements.isEmpty())
+            assertFalse(outputs.single().closed)
+            assertEquals(1L, queue.budget.stats.budgetResets.get())
+            assertTrue(outputs.single().accepted.isNotEmpty())
+            assertEquals(PlaybackStatus.PLAYING, session.status)
+        }
+    }
+
+    @Test fun slowStartFollowedBySilenceRetiresUnusedOutputAfterStartupGrace() {
+        var now = 0L
+        var sequence = 0
+        val queue = VoiceReceiveQueue({ OpusPacketInfo(960) }, bluetoothExpected = { true })
+        val streams =
+            PlaybackStreams(
+                queue,
+                mutableSetOf(),
+                emptyMap(),
+                ReceivePolicy(delayProfile = ReceiveDelayProfile.STABILITY),
+            ) { Decoder() }
+        val outputs = mutableListOf<FakePlaybackOutput>()
+
+        PlaybackSession(
+            queue,
+            streams,
+            {
+                FakePlaybackOutput().apply {
+                    routedKind = AudioRouteKind.BLUETOOTH
+                    keepBluetoothMediaWarm = true
+                    onStart = {
+                        now += 140 * MS
+                        queue.budget.invalidate(1)
+                    }
+                    outputs += this
+                }
+            },
+            clockNanos = { now },
+        ).use { session ->
+            queue.offer(QueuedFrame(VoiceFrame(1, sequence++, VoiceCodec.OPUS_VOICE, byteArrayOf(1), false), 0L), now = 0L)
+            now = 90 * MS
+            session.tick(now)
+            assertEquals(1, outputs.size)
+            assertFalse(outputs.single().closed)
+
+            // Still alive before 500 ms after post-start time (230 ms + 499 ms = 729 ms).
+            now = 230 * MS + PlaybackTimeline.STARTUP_NO_PCM_RECOVERY_NANOS - MS
+            session.tick(now)
+            assertFalse(outputs.single().closed)
+
+            // Retires cleanly once the startup grace expires with no further speech.
+            now = 230 * MS + PlaybackTimeline.STARTUP_NO_PCM_RECOVERY_NANOS
+            session.tick(now)
+            assertTrue(outputs.single().closed)
+            assertEquals(PlaybackStatus.BUFFERING, session.status)
+        }
+    }
+
     @Test fun longTicksAlwaysLeaveAWaitInsteadOfSpinningToCatchUp() {
         val pacer = PlaybackPacer()
         var now = 0L
@@ -340,6 +618,7 @@ class PlaybackSessionTest {
         var decoders = 0
         var creations = 0
         var onPrepareRoute: () -> Unit = {}
+        var configureOutput: (FakePlaybackOutput) -> Unit = {}
         var factoryFails = false
         var blockWrites = false
         var mayWrite = true
@@ -359,6 +638,7 @@ class PlaybackSessionTest {
                     FakePlaybackOutput().also {
                         it.routeReady = routeReady
                         if (blockWrites) it.maxWriteSamples = 0
+                        configureOutput(it)
                         outputs += it
                     }
                 },

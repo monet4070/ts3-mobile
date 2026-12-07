@@ -28,6 +28,8 @@ internal class ReceiveStats {
     val outputRecoveryExhausted = counts[AudioReceiveCounter.OUTPUT_EXHAUSTED.ordinal]
     val drainTimeouts = counts[AudioReceiveCounter.DRAIN_TIMEOUTS.ordinal]
     val rebuffers = counts[AudioReceiveCounter.REBUFFERS.ordinal]
+    val expandedSpeechSamples = AtomicLong()
+    val compressedSpeechSamples = AtomicLong()
     val maxInputAgeNanos = AtomicLong()
     val maxTalkerAgeNanos = AtomicLong()
     val maxCombinedWaitNanos = AtomicLong()
@@ -90,7 +92,14 @@ internal class ReceiveStats {
             "pcmDropped=${overflowDroppedPcmSamples.get()} focusDenied=${focusDenials.get()} " +
             "outputFailed=${outputFailures.get()} recovered=${outputRecoveries.get()} exhausted=${outputRecoveryExhausted.get()} " +
             "drainTimeouts=${drainTimeouts.get()} maxInputNs=${maxInputAgeNanos.get()} " +
-            "maxTalkerNs=${maxTalkerAgeNanos.get()} maxCombinedNs=${maxCombinedWaitNanos.get()}"
+            "maxTalkerNs=${maxTalkerAgeNanos.get()} maxCombinedNs=${maxCombinedWaitNanos.get()}" +
+            speechAdjustmentSummary()
+
+    private fun speechAdjustmentSummary(): String {
+        val expanded = expandedSpeechSamples.get()
+        val compressed = compressedSpeechSamples.get()
+        return if (expanded == 0L && compressed == 0L) "" else " speechExpandedSamples=$expanded speechCompressedSamples=$compressed"
+    }
 
     fun maximum(
         counter: AtomicLong,

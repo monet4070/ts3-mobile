@@ -1,5 +1,6 @@
 package io.github.ts3mobile.audio.opus
 
+import io.github.ts3mobile.protocol.VoiceCodec
 import java.util.TreeMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
@@ -15,6 +16,7 @@ internal class TalkerJitterPipeline(
     private val pending = TreeMap<Long, QueuedFrame>()
     private val sequence = PacketSequenceUnwrapper()
     private val delay = AdaptiveJitterDelay(policy)
+    private val speech = if (policy.dynamicSpeechPlayout && policy.adaptive) SpeechPlayoutAdjustment(budget.stats) else null
     private var expected: Long? = null
     private var retiredBefore: Long? = null
     private var firstArrival: Long? = null
@@ -29,7 +31,7 @@ internal class TalkerJitterPipeline(
     private var rebufferedSequence: Long? = null
     private var fadeRemaining = 0
     private var framingConfirmed = policy.confirmedPacketSamples != null
-    var activeTargetMs = policy.delayProfile.initialMs
+    var activeTargetMs = policy.initialDelayMs
         private set
     val nextTargetMs: Int get() = delay.targetMs
     val oldestReadArrival: Long? get() = pcm.oldestReadArrival
@@ -88,6 +90,7 @@ internal class TalkerJitterPipeline(
 
     fun fillPcm(now: Long) {
         lastNow = now
+        speech?.beginTick()
         if (token != null && budget.generation(clientId) != token) {
             reset(clearSequence = true)
             token = null
@@ -121,7 +124,8 @@ internal class TalkerJitterPipeline(
                         (decoded[index].toInt() * (ReceivePolicy.FADE_SAMPLES + 1 - fadeRemaining) / ReceivePolicy.FADE_SAMPLES).toShort()
                     fadeRemaining--
                 }
-                pcm.add(decoded, lease, packet.transferredAt ?: packet.arrivalNanos)
+                val adjustable = speech?.isContinuousSpeech(packet.frame.codec == VoiceCodec.OPUS_VOICE && !info.timingUncertain) == true
+                pcm.add(decoded, lease, packet.transferredAt ?: packet.arrivalNanos, speech = adjustable)
                 lastSamples = decoded.size
                 decodedPacketCount?.incrementAndGet()
                 expected = current + 1
@@ -135,6 +139,7 @@ internal class TalkerJitterPipeline(
                 concealedSamples >= MAX_CONCEALED_SAMPLES
             ) {
                 decoder.reset()
+                speech?.markDiscontinuity()
                 delay.discontinuity()
                 budget.stats.count(AudioReceiveCounter.SEQUENCE_SKIPPED, gap)
                 expected = next.key
@@ -142,9 +147,11 @@ internal class TalkerJitterPipeline(
                 concealedSamples = 0
                 continue
             }
+            if (speech?.waitForPacket(pcm, current, gap, now, policy.delayProfile.maxMs - activeTargetMs) == true) return
             if (pcm.available >= MIX_TICK_SAMPLES) break
-            if (policy.adaptive && pcm.available == 0 && nextTargetMs > activeTargetMs && rebufferedSequence != current) {
-                activeTargetMs = minOf(policy.delayProfile.maxMs, activeTargetMs + ReceivePolicy.TARGET_STEP_MS)
+            val extraDelay = speech?.extraDelayMs ?: 0
+            if (policy.adaptive && pcm.available == 0 && nextTargetMs > activeTargetMs + extraDelay && rebufferedSequence != current) {
+                activeTargetMs = minOf(policy.delayProfile.maxMs - extraDelay, activeTargetMs + ReceivePolicy.TARGET_STEP_MS)
                 holdUntil = now + ReceivePolicy.TARGET_STEP_MS * MILLIS
                 rebufferedSequence = current
                 budget.stats.rebuffers.incrementAndGet()
@@ -155,6 +162,7 @@ internal class TalkerJitterPipeline(
             val lease = budget.conceal(source, concealSize, now)
             if (lease == null) {
                 decoder.reset()
+                speech?.markDiscontinuity()
                 budget.stats.count(AudioReceiveCounter.SEQUENCE_SKIPPED, gap)
                 expected = next.key
                 continue
@@ -182,6 +190,7 @@ internal class TalkerJitterPipeline(
                     if (useFec) {
                         budget.stats.fecFailures.incrementAndGet()
                         decoder.reset()
+                        speech?.markDiscontinuity()
                         expected = next.key
                         missingRun = 0
                         concealedSamples = 0
@@ -191,7 +200,7 @@ internal class TalkerJitterPipeline(
                     }
                     throw failure
                 }
-            pcm.add(concealed, lease, now)
+            pcm.add(concealed, lease, now, concealed = true)
             concealedSamples += concealSize
             missingRun++
             expected = current + 1
@@ -201,7 +210,18 @@ internal class TalkerJitterPipeline(
 
     fun isFinishedTalkspurt(): Boolean = started && pending.isEmpty() && pcm.available == 0
 
-    fun readPcm(maxSamples: Int): ShortArray = pcm.read(maxSamples, lastNow)
+    fun hasMedia(): Boolean = pending.isNotEmpty() || pcm.available > 0
+
+    fun isActiveForPrefill(): Boolean = hasCurrentGeneration && (pcm.available > 0 || (started && pending.isNotEmpty()))
+
+    fun hasPrefillTick(): Boolean = hasCurrentGeneration && pcm.hasDecodedSamples(MIX_TICK_SAMPLES)
+
+    fun readPcm(maxSamples: Int): ShortArray {
+        val adjustment = speech ?: return pcm.read(maxSamples, lastNow)
+        if (!hasCurrentGeneration) return ShortArray(0)
+        val samples = adjustment.read(pcm, maxSamples, lastNow)
+        return if (hasCurrentGeneration) samples else ShortArray(0)
+    }
 
     fun finishTalkspurt() {
         retiredBefore = expected
@@ -218,6 +238,7 @@ internal class TalkerJitterPipeline(
     private fun expireStale(now: Long) {
         val droppedPcm = pcm.dropExpired(now, ReceivePolicy.MAX_TALKER_MEDIA_AGE_NANOS)
         if (droppedPcm > 0) {
+            speech?.markDiscontinuity()
             resetDroppedPcmSamples += droppedPcm
             fadeRemaining = ReceivePolicy.FADE_SAMPLES
         }
@@ -234,6 +255,7 @@ internal class TalkerJitterPipeline(
             }
         }
         if (droppedPending == 0) return
+        speech?.markDiscontinuity()
         if (pending.isEmpty()) {
             if (pcm.available == 0) reset(clearSequence = false)
             return
@@ -257,6 +279,7 @@ internal class TalkerJitterPipeline(
 
     private fun reset(clearSequence: Boolean) {
         decoder.reset()
+        speech?.reset()
         pending.values.forEach { it.lease?.release() }
         pending.clear()
         resetDroppedPcmSamples += pcm.clear()

@@ -347,6 +347,42 @@ class MicrophoneControllerTest {
             assertFalse(fixture.foreground.last())
         }
 
+    @Test fun reconcileContainsFailureToReleaseTheRecorder() =
+        Fixture().use { fixture ->
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.VOLUME_GATE)
+            fixture.capture.beforeStop = { error("fixture capture still held") }
+            fixture.state.value = fixture.state.value.copy(status = ConnectionStatus(ConnectionPhase.RECONNECTING))
+
+            fixture.controller.reconcile()
+
+            assertTrue(fixture.state.value.microphoneError is UserMessage.MicrophoneFailed)
+            assertTrue(fixture.state.value.isCapturing)
+            fixture.state.value = fixture.state.value.copy(status = ConnectionStatus(ConnectionPhase.CONNECTED))
+            fixture.controller.reconcile()
+            assertEquals(1, fixture.capture.starts)
+            assertTrue(fixture.state.value.microphoneError is UserMessage.MicrophoneFailed)
+
+            fixture.capture.beforeStop = {}
+            fixture.controller.reconcile()
+            assertEquals(2, fixture.capture.starts)
+            assertNull(fixture.state.value.microphoneError)
+        }
+
+    @Test fun asynchronousCaptureFailureContainsFailureToReleaseTheRecorder() =
+        Fixture().use { fixture ->
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.VOLUME_GATE)
+            fixture.capture.beforeStop = { error("fixture capture still held") }
+
+            fixture.capture.fail()
+
+            assertTrue(fixture.state.value.microphoneError is UserMessage.MicrophoneFailed)
+            assertTrue(fixture.state.value.isCapturing)
+            assertFalse(fixture.state.value.isTransmitting)
+            fixture.capture.beforeStop = {}
+        }
+
     @Test fun offDuringForegroundPromotionCannotStartCapture() =
         Fixture().use { fixture ->
             fixture.controller.setAppVisible(true)
@@ -354,6 +390,20 @@ class MicrophoneControllerTest {
             fixture.controller.setMode(MicrophoneMode.VOLUME_GATE)
             assertEquals(0, fixture.capture.starts)
             assertFalse(fixture.state.value.isCapturing)
+        }
+
+    @Test fun foregroundDemotionFailureDefersCaptureAndCanRecoverOnResume() =
+        Fixture().use { fixture ->
+            fixture.onDemotion = { throw SecurityException("fixture foreground demotion rejected") }
+            fixture.controller.setMode(MicrophoneMode.VOLUME_GATE)
+            assertEquals(UserMessage.MicrophoneResumeInApp, fixture.state.value.microphoneError)
+            assertEquals(0, fixture.capture.starts)
+
+            fixture.onDemotion = {}
+            fixture.controller.setAppVisible(true)
+
+            assertEquals(1, fixture.capture.starts)
+            assertEquals(null, fixture.state.value.microphoneError)
         }
 
     @Test fun permissionRefreshClearsOnlyPermissionErrorsAndDoesNotActivateIdlePushToTalk() =
@@ -380,6 +430,7 @@ class MicrophoneControllerTest {
         val foreground = mutableListOf<Boolean>()
         var permission = true
         var onPromotion: () -> Unit = {}
+        var onDemotion: () -> Unit = {}
         lateinit var capture: FakeCapture
         val controller =
             MicrophoneController(
@@ -390,7 +441,7 @@ class MicrophoneControllerTest {
                 refreshDiagnostics = {},
                 updateForegroundType = {
                     foreground += it
-                    if (it) onPromotion()
+                    if (it) onPromotion() else onDemotion()
                 },
                 updateNotification = {},
                 conciseMessage = { "capture failure" },
@@ -439,6 +490,7 @@ class MicrophoneControllerTest {
         val startedAgain = CountDownLatch(1)
         var stopEntered: CountDownLatch? = null
         var stopRelease: CountDownLatch? = null
+        var beforeStop: () -> Unit = {}
         var beforeStart: () -> Unit = {}
         var settings = MicrophoneSettings()
         private var gated = false
@@ -473,6 +525,7 @@ class MicrophoneControllerTest {
         }
 
         override fun stop() {
+            beforeStop()
             stopEntered?.countDown()
             stopRelease?.let { check(it.await(5, TimeUnit.SECONDS)) }
             isCapturing = false

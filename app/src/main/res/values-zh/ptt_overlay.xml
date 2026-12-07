@@ -26,9 +26,16 @@
     <string name="ptt_overlay_allowed">已允许 · 在系统设置中管理</string>
     <string name="ptt_overlay_needed">在 TS3 Mobile 之外显示浮窗需要此权限</string>
     <string name="ptt_permission_settings_unavailable">当前设备无法打开浮窗权限设置。</string>
+    <string name="ptt_open_notification_settings">打开通知设置</string>
+    <string name="ptt_app_notifications_blocked">应用通知已关闭。请开启后再显示或召回浮窗。</string>
+    <string name="ptt_connection_notifications_blocked">「TeamSpeak 连接」通知已关闭。请开启此通知类别后再显示或召回浮窗。</string>
+    <string name="ptt_notification_settings_unavailable">当前设备无法打开通知设置。</string>
     <string name="ptt_show_unavailable">无法显示浮窗。请检查连接与麦克风、通知、浮窗权限，并结束正在进行的录音。</string>
     <string name="ptt_overlay_hold_action">按住说话</string>
     <string name="ptt_overlay_hold_test">按住测试</string>
+    <string name="ptt_overlay_tap_restore">点按恢复</string>
+    <string name="ptt_overlay_listen_only_status">仅收听 · 点按恢复发话</string>
+    <string name="ptt_overlay_reconnecting">重连中</string>
     <string name="ptt_overlay_gate_waiting">等待发话</string>
     <string name="ptt_overlay_mic_disabled">麦克风禁用</string>
     <string name="ptt_overlay_gate_short">门控</string>

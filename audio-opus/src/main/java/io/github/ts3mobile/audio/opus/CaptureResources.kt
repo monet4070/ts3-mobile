@@ -16,6 +16,7 @@ internal class CaptureResources private constructor(
     val effects: MicrophoneAudioEffects,
 ) : AutoCloseable {
     private var routingListener: AudioRouting.OnRoutingChangedListener? = null
+    private var recordReleased = false
 
     @Volatile var released = false
         private set
@@ -31,14 +32,20 @@ internal class CaptureResources private constructor(
         check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Unable to start microphone" }
     }
 
-    @Synchronized fun stopRecording() = cleanup("stop microphone") { record.stop() }
+    @Synchronized fun stopRecording() = recordReleased || cleanup("stop microphone") { record.stop() }
+
+    @Synchronized fun setPreferredDevice(device: AudioDeviceInfo?) {
+        if (!recordReleased) {
+            check(record.setPreferredDevice(device)) { "Microphone device preference was rejected" }
+        }
+    }
 
     @Synchronized override fun close() {
         if (released) return
         stopRecording()
         routingListener?.let { listener -> cleanup("remove capture routing listener") { record.removeOnRoutingChangedListener(listener) } }
         routingListener = null
-        val recordReleased = cleanup("release microphone") { record.release() }
+        if (!recordReleased) recordReleased = cleanup("release microphone") { record.release() }
         val effectsReleased = cleanup("release capture effects", effects::close)
         val denoiserReleased = cleanup("release denoiser", denoiser::close)
         val encoderReleased = encoder == null || cleanup("release encoder", encoder::close)
@@ -51,6 +58,7 @@ internal class CaptureResources private constructor(
             preferred: AudioDeviceInfo?,
             settings: MicrophoneSettings,
             encodeAudio: Boolean = true,
+            audioSource: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION,
         ): CaptureResources {
             val rollback = ArrayDeque<AutoCloseable>()
             try {
@@ -60,7 +68,7 @@ internal class CaptureResources private constructor(
                 check(minimum > 0) { "Unable to determine microphone buffer size" }
                 val record =
                     AudioRecord.Builder()
-                        .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                        .setAudioSource(audioSource)
                         .setAudioFormat(
                             AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                                 .setSampleRate(48_000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build(),
@@ -89,3 +97,15 @@ internal class CaptureResources private constructor(
             }.isSuccess
     }
 }
+
+internal fun captureAudioSource(
+    recognitionExperiment: Boolean,
+    bluetoothMediaOutput: Boolean,
+    bluetoothCallInput: Boolean,
+    preferredInputType: Int?,
+): Int =
+    if (recognitionExperiment && bluetoothMediaOutput && !bluetoothCallInput && preferredInputType == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+        MediaRecorder.AudioSource.VOICE_RECOGNITION
+    } else {
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION
+    }

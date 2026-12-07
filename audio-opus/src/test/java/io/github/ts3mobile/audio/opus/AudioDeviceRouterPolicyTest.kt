@@ -67,6 +67,27 @@ class AudioDeviceRouterPolicyTest {
         }
     }
 
+    @Test fun availableCallRouteRecoversAfterAndroidReleasesIdleSco() {
+        val platform = Platform(listOf(bluetooth, bluetoothCall))
+        val transitions = mutableListOf<AudioRoutingState>()
+        AudioDeviceRouter(platform, transitions::add).use { router ->
+            router.start()
+            router.selectRoute(bluetoothCall.id)
+            platform.callActive = false
+            transitions.clear()
+            var recoveryAttempts = 0
+
+            router.prepareForPlayback { recoveryAttempts++ }
+            router.prepareForPlayback { recoveryAttempts++ }
+
+            assertEquals(1, recoveryAttempts)
+            assertEquals(listOf(bluetoothCall.id, bluetoothCall.id), platform.callRequests)
+            assertTrue(platform.callActive)
+            assertEquals(bluetoothCall.id, router.state.selectedRouteId)
+            assertTrue(transitions.none { it.safetyMuted || it.switching })
+        }
+    }
+
     @Test fun removingCallDeviceMutesBeforeReturningToMedia() {
         val platform = Platform(listOf(bluetooth, bluetoothCall))
         AudioDeviceRouter(platform) {}.use { router ->
@@ -182,6 +203,33 @@ class AudioDeviceRouterPolicyTest {
             assertTrue(router.state.safetyMuted)
             assertEquals(AudioRoutingErrorKind.BLUETOOTH_ROUTE_LOST, router.state.error?.kind)
             assertEquals(listOf(bluetooth.id), platform.selections)
+        }
+    }
+
+    @Test fun noisyBroadcastMutesWarmBluetoothOutputWithoutActiveSpeech() {
+        val platform = Platform(listOf(speaker, bluetooth))
+        AudioDeviceRouter(platform, {}, { true }).use { router ->
+            router.start()
+            router.setPlaybackActive(false)
+
+            platform.noisy()
+
+            assertTrue(router.state.safetyMuted)
+            assertEquals(AudioRoutingErrorKind.BLUETOOTH_ROUTE_LOST, router.state.error?.kind)
+        }
+    }
+
+    @Test fun noisyBroadcastMutesProtectedBluetoothOnSystemRoute() {
+        val platform = Platform(listOf(speaker, bluetooth))
+        AudioDeviceRouter(platform, {}, { true }).use { router ->
+            router.start()
+            router.selectRoute(SYSTEM_AUDIO_ROUTE_ID)
+            assertEquals(AudioRouteKind.SYSTEM, router.state.selectedRoute.kind)
+
+            platform.noisy()
+
+            assertTrue(router.state.safetyMuted)
+            assertEquals(AudioRoutingErrorKind.BLUETOOTH_ROUTE_LOST, router.state.error?.kind)
         }
     }
 
@@ -378,6 +426,8 @@ class AudioDeviceRouterPolicyTest {
         }
 
         override fun preferredOutput(routeId: Int): AudioDeviceInfo? = null
+
+        override fun canReuseBluetoothCall(routeId: Int): Boolean = callActive && callRequests.lastOrNull() == routeId
 
         override fun selectBluetoothCall(routeId: Int): Boolean {
             callActive = true

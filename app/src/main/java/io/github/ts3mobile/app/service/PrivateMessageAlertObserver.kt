@@ -12,7 +12,7 @@ internal class PrivateMessageAlertObserver(
     private val scope: CoroutineScope,
     private val chat: StateFlow<ChatState>,
     private val registry: ChatNotificationRegistry,
-    private val showAlert: (token: String, onlyAlertOnce: Boolean) -> Unit,
+    private val showAlert: (token: String, onlyAlertOnce: Boolean) -> Boolean,
     private val clearAlert: () -> Unit,
     private val windowMs: Long = 2_000,
 ) : AutoCloseable {
@@ -68,8 +68,11 @@ internal class PrivateMessageAlertObserver(
                             summarized += pending
                             pending.clear()
                             registry.issue(current, summarized)?.let { token ->
-                                showAlert(token, posted)
-                                posted = true
+                                if (showAlert(token, posted)) {
+                                    posted = true
+                                } else {
+                                    registry.discard(token)
+                                }
                             }
                         }
                     }

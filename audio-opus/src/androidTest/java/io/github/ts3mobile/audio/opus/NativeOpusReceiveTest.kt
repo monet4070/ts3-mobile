@@ -158,6 +158,33 @@ class NativeOpusReceiveTest {
         assertFalse(fecCases().single { !it.enabled }.packets.any { NativeOpusInfo.inspect(it).hasFec })
     }
 
+    @Test fun laterRedundancyOnlyHelpsWhenThePlayoutDeadlineAllowsIt() {
+        val packets = fecCases().single { it.enabled }.packets
+        val lost = (30..100).first { NativeOpusInfo.inspect(packets[it + 1]).hasFec }
+        val arrivals =
+            packets.mapIndexedNotNull { index, packet ->
+                if (index == lost) return@mapIndexedNotNull null
+                val delayMs = if (index == lost + 1) 85L else 0L
+                weakNetworkFrame(index, packet, index * 20L + delayMs)
+            }.sortedBy { it.arrivalNanos }
+        val production = ReceivePolicy(delayProfile = ReceiveDelayProfile.STABILITY)
+        val confirmed = production.copy(confirmedPacketSamples = 960)
+        val baseline = replayWeakNetworkTrace(arrivals, production)
+        val normalDeadline = replayWeakNetworkTrace(arrivals, confirmed)
+        val deeperDeadline = replayWeakNetworkTrace(arrivals, confirmed.copy(adaptive = false), minimumStartMs = 130)
+        val deeperWithoutFec = replayWeakNetworkTrace(arrivals, production.copy(adaptive = false), minimumStartMs = 130)
+        listOf("production" to baseline, "confirmed" to normalDeadline, "deep-fec" to deeperDeadline, "deep-plc" to deeperWithoutFec)
+            .forEach { (name, trial) -> println("WEAK_NET fec-deadline/$name: ${trial.metrics}") }
+        assertEquals(0L, baseline.metrics.fecDecodes)
+        assertEquals(0L, normalDeadline.metrics.fecDecodes)
+        assertEquals(1L, deeperDeadline.metrics.fecDecodes)
+        assertEquals(0L, deeperDeadline.metrics.plcFrames)
+        assertEquals(1L, deeperWithoutFec.metrics.plcFrames)
+        assertEquals(deeperWithoutFec.metrics.normalFrames, deeperDeadline.metrics.normalFrames)
+        assertEquals(deeperWithoutFec.submittedPcm.size, deeperDeadline.submittedPcm.size)
+        assertFalse(deeperWithoutFec.submittedPcm == deeperDeadline.submittedPcm)
+    }
+
     private fun fecCases(): List<FecCase> {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val bytes = assets.open("opus/fec-1.6.1.json").use { it.readBytes() }

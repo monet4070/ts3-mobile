@@ -56,15 +56,15 @@ class ReceiveQueueClockRaceTest {
         val queue = VoiceReceiveQueue({ OpusPacketInfo(960) })
         queue.offer(queued(0, 0))
         queue.offer(queued(1, 50 * MS))
-        queue.offer(queued(2, 80 * MS))
+        queue.offer(queued(2, 140 * MS))
 
-        val first = checkNotNull(queue.poll(70 * MS))
-        val second = checkNotNull(queue.poll(70 * MS))
+        val first = checkNotNull(queue.poll(130 * MS))
+        val second = checkNotNull(queue.poll(130 * MS))
 
         assertEquals(1, first.frame.packetId)
         assertEquals(50 * MS, first.arrivalNanos)
         assertEquals(2, second.frame.packetId)
-        assertEquals(80 * MS, second.arrivalNanos)
+        assertEquals(140 * MS, second.arrivalNanos)
         assertEquals(1L, queue.budget.stats.stalePackets.get())
     }
 

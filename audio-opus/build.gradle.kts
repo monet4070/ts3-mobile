@@ -6,7 +6,9 @@ plugins {
 
 val apmExperimentRoot = providers.gradleProperty("apmExperimentRoot").orNull
 val opusSourceArchive = providers.gradleProperty("opusSourceArchive").orNull
-val bluetoothStandardOutputExperiment = providers.gradleProperty("bluetoothStandardOutputExperiment").orNull?.toBooleanStrict() ?: false
+val bluetoothStandardOutputExperiment = providers.gradleProperty("bluetoothStandardOutputExperiment").orNull?.toBooleanStrict() ?: true
+val dynamicSpeechPlayoutExperiment = providers.gradleProperty("dynamicSpeechPlayoutExperiment").orNull?.toBooleanStrict() ?: false
+val bluetoothMediaRecognitionExperiment = providers.gradleProperty("bluetoothMediaRecognitionExperiment").orNull?.toBooleanStrict() ?: false
 
 android {
     namespace = "io.github.ts3mobile.audio.opus"
@@ -17,6 +19,8 @@ android {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("bool", "bluetooth_standard_output_experiment", bluetoothStandardOutputExperiment.toString())
+        resValue("bool", "dynamic_speech_playout_experiment", "false")
+        resValue("bool", "bluetooth_media_recognition_experiment", "false")
 
         externalNativeBuild {
             cmake {
@@ -27,6 +31,13 @@ android {
             }
         }
         if (apmExperimentRoot != null) testInstrumentationRunnerArguments["apmExperiment"] = "true"
+    }
+
+    buildTypes {
+        debug {
+            resValue("bool", "dynamic_speech_playout_experiment", dynamicSpeechPlayoutExperiment.toString())
+            resValue("bool", "bluetooth_media_recognition_experiment", bluetoothMediaRecognitionExperiment.toString())
+        }
     }
 
     externalNativeBuild {

@@ -7,7 +7,12 @@ package io.github.ts3mobile.app.service
  * them to a closed category without ever storing protocol or network payloads.
  */
 internal object ConnectionLivenessPolicy {
-    const val DEFAULT_NETWORK_LOSS_GRACE_MS = 2_000L
+    /**
+     * Hold a live session across break-before-make handoffs (for example Wi-Fi
+     * teardown before Android brings up cellular data) while leaving room for
+     * [PROBE_TIMEOUT_MS] inside standard server and transport idle timeouts.
+     */
+    const val DEFAULT_NETWORK_LOSS_GRACE_MS = 8_000L
 
     /**
      * Upper bound for the single control round trip that decides whether a

@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.service
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -16,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +83,46 @@ class PrivateMessageNotificationsTest {
             await { manager.activeNotifications.any { it.id == PrivateMessageNotifications.NOTIFICATION_ID } }
             notifications.clear()
             await { manager.activeNotifications.none { it.id == PrivateMessageNotifications.NOTIFICATION_ID } }
+        } finally {
+            notifications.clear()
+        }
+    }
+
+    @Test fun failedReplacementPreservesPostedTokenAndCancelsOnlyTheUnpostedAction() {
+        grantPermission()
+        var rejected: PendingIntent? = null
+        var posted: PendingIntent? = null
+        var fail = false
+        val notifications =
+            PrivateMessageNotifications(context, publish = { _, _, notification ->
+                if (fail) {
+                    rejected = notification.contentIntent
+                    throw SecurityException("fixture permission race")
+                }
+                posted = notification.contentIntent
+            })
+        try {
+            notifications.show(first, false)
+            val original = checkNotNull(posted)
+            fail = true
+            notifications.show(second, true)
+            assertEquals(original, posted)
+            assertThrows(PendingIntent.CanceledException::class.java) { checkNotNull(rejected).send() }
+            val retained =
+                PendingIntent.getActivity(
+                    context,
+                    PrivateMessageNotifications.NOTIFICATION_ID,
+                    PrivateMessageNotificationIntent.create(context, first),
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+            assertEquals(original, retained)
+
+            fail = false
+            notifications.show(second, true)
+            assertThrows(PendingIntent.CanceledException::class.java) { original.send() }
+            val updated = checkNotNull(posted)
+            notifications.clear()
+            assertThrows(PendingIntent.CanceledException::class.java) { updated.send() }
         } finally {
             notifications.clear()
         }

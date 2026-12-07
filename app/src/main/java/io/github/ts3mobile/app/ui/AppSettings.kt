@@ -93,7 +93,14 @@ internal fun AppSettings(
             SettingsDestination.PLAYBACK -> {
                 val preferences = (LocalContext.current.applicationContext as Ts3MobileApplication).playbackPreferences
                 val playbackPreference by preferences.state.collectAsStateWithLifecycle()
-                PlaybackSettingsScreen(playbackPreference, preferences::select, preferences::reload, backToOverview, state)
+                PlaybackSettingsScreen(
+                    state = playbackPreference,
+                    onSelect = preferences::select,
+                    onRetry = preferences::reload,
+                    onBack = backToOverview,
+                    session = state,
+                    onComparisonSelected = preferences::selectComparison,
+                )
             }
             SettingsDestination.CHAT_HISTORY -> {
                 val app = LocalContext.current.applicationContext as Ts3MobileApplication

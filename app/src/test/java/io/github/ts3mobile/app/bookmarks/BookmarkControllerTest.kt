@@ -41,6 +41,7 @@ class BookmarkControllerTest {
             controller.save(saved.copy(name = "Lost"))
             runCurrent()
             assertTrue(controller.state.value.failed)
+            assertFalse(controller.state.value.storageUnreadable)
             assertEquals(saved, controller.state.value.entries.single())
             store.fail = false
             controller.save(saved.copy(name = "New"))
@@ -52,6 +53,22 @@ class BookmarkControllerTest {
             controller.reload()
             runCurrent()
             assertFalse(controller.state.value.failed)
+        }
+
+    @Test fun unreadableArchiveOffersResetAndAcceptsNewBookmarksAfterClearing() =
+        runTest {
+            val store = FakeStore().apply { unreadable = true }
+            val controller = BookmarkController(backgroundScope, store)
+            runCurrent()
+            assertTrue(controller.state.value.storageUnreadable)
+
+            controller.clear()
+            runCurrent()
+
+            assertFalse(controller.state.value.storageUnreadable)
+            controller.save(entry)
+            runCurrent()
+            assertEquals(entry.id, controller.state.value.entries.single().id)
         }
 
     @Test fun queuedSaveChecksConnectionAfterWaitingForTheInitialLoad() =
@@ -80,9 +97,11 @@ class BookmarkControllerTest {
         var entries = emptyList<ServerBookmark>()
         var readGate: CompletableDeferred<Unit>? = null
         var fail = false
+        var unreadable = false
 
         override suspend fun read(): List<ServerBookmark> {
             readGate?.await()
+            if (unreadable) throw UnreadableBookmarkArchive(IllegalArgumentException("fixture archive"))
             if (fail) throw IOException()
             return entries
         }
@@ -96,6 +115,12 @@ class BookmarkControllerTest {
         override suspend fun remove(entry: ServerBookmark): List<ServerBookmark> {
             entries = BookmarkCodec.remove(entries, entry)
             return entries
+        }
+
+        override suspend fun clear() {
+            entries = emptyList()
+            fail = false
+            unreadable = false
         }
     }
 }

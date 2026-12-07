@@ -78,7 +78,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Pending permission flow survives activity recreation; form memory is encrypted separately.
     internal var pendingConnection: ConnectionRequest? by mutableStateOf(null)
+        private set
     internal var notificationPermissionResolved = false
+    internal var notificationPermissionRequested = false
     internal var pendingMicrophoneMode: MicrophoneMode? = null
     private val bookmarkController = BookmarkController(viewModelScope, BookmarkVault(application))
     val bookmarks = bookmarkController.state
@@ -96,6 +98,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeBookmark(entry: ServerBookmark) = bookmarkController.remove(entry)
 
     fun reloadBookmarks() = bookmarkController.reload()
+
+    fun clearDamagedBookmarks() = bookmarkController.clear()
 
     private var bookmarkChannelId: Int? = null
     private var bookmarkChannelPassword = ""
@@ -223,29 +227,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun submitAndRemember(onReady: (ServerConfig) -> Unit) {
-        if (submitting) return
+    internal fun enqueueConnection(request: ConnectionRequest) {
+        if (pendingConnection != null) return
+        notificationPermissionRequested = false
+        notificationPermissionResolved = false
+        pendingConnection = request
+    }
+
+    internal fun consumeConnection(request: ConnectionRequest) {
+        if (pendingConnection === request) pendingConnection = null
+    }
+
+    internal fun startPendingConnection(
+        request: ConnectionRequest,
+        start: (ConnectionRequest) -> Boolean,
+    ): Boolean? {
+        if (pendingConnection !== request) return null
+        return try {
+            start(request)
+        } finally {
+            consumeConnection(request)
+        }
+    }
+
+    fun submitAndRemember() = submitAndRemember(bookmark = null)
+
+    private fun submitAndRemember(bookmark: ServerBookmark?) {
+        if (submitting || pendingConnection != null) return
         val config = submit() ?: return
         submitting = true
         viewModelScope.launch {
             try {
                 settingsLoaded.await()
                 rememberCurrentForm()
-                onReady(config)
+                if (bookmark == null || isCurrentBookmark(bookmark)) {
+                    enqueueConnection(ConnectionRequest(config, fromInvite = false, requireIdle = bookmark != null))
+                }
             } finally {
                 submitting = false
             }
         }
     }
 
-    internal fun connectBookmark(
-        entry: ServerBookmark,
-        onReady: (ServerConfig) -> Unit,
-    ) {
+    internal fun connectBookmark(entry: ServerBookmark) {
         if (submitting || pendingConnection != null) return
         if (!isCurrentBookmark(entry)) return
         applyBookmark(entry)
-        submitAndRemember { config -> if (isCurrentBookmark(entry)) onReady(config) }
+        submitAndRemember(bookmark = entry)
     }
 
     private fun isCurrentBookmark(entry: ServerBookmark): Boolean =

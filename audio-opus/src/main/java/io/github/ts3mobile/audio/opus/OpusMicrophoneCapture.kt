@@ -12,13 +12,12 @@ import android.os.Process
 import io.github.ts3mobile.protocol.TimedEncodedVoiceFrame
 import io.github.ts3mobile.protocol.TimedEncodedVoiceSource
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class OpusMicrophoneCapture private constructor(
     context: Context,
     private val onFailure: (Throwable) -> Unit,
-    private val onStateChanged: (MicrophoneCaptureState) -> Unit,
+    onStateChanged: (MicrophoneCaptureState) -> Unit,
     private val encodeAudio: Boolean,
 ) : MicrophoneCapture, TimedEncodedVoiceSource {
     constructor(
@@ -30,7 +29,10 @@ class OpusMicrophoneCapture private constructor(
     constructor(context: Context, onFailure: (Throwable) -> Unit = {}) : this(context, onFailure, {})
 
     private val applicationContext = context.applicationContext
+    private val bluetoothMediaRecognitionExperiment = context.resources.getBoolean(R.bool.bluetooth_media_recognition_experiment)
     private val lifecycleLock = Any()
+    private val inputPreferenceLock = Any()
+    private val stateDelivery = CaptureStateDelivery(onStateChanged)
     private var options = MicrophoneProcessingOptions()
     private val captureGeneration = AtomicLong(0)
     private val captureOverflow = AtomicLong(0)
@@ -40,7 +42,7 @@ class OpusMicrophoneCapture private constructor(
     override fun observeLevels(): MicrophoneLevelSubscription = levelMeter.subscribe()
 
     @Volatile
-    private var control: CaptureControl? = null
+    private var control: MicrophoneCaptureControl? = null
 
     @Volatile
     private var resources: CaptureResources? = null
@@ -49,6 +51,7 @@ class OpusMicrophoneCapture private constructor(
     private var preferredDevice: AudioDeviceInfo? = null
 
     @Volatile private var bluetoothCallInput = false
+    private var bluetoothMediaOutput = false
 
     @Volatile
     private var worker: Thread? = null
@@ -61,27 +64,27 @@ class OpusMicrophoneCapture private constructor(
     val isInputSilenced: Boolean
         get() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-            return synchronized(lifecycleLock) {
-                if (control?.running?.get() != true) return@synchronized false
-                val active = resources?.takeIf { !it.released } ?: return@synchronized false
-                runCatching { active.record.activeRecordingConfiguration?.isClientSilenced == true }.getOrDefault(false)
-            }
+            if (control?.running?.get() != true) return false
+            val active = resources?.takeIf { !it.released } ?: return false
+            return runCatching { active.record.activeRecordingConfiguration?.isClientSilenced == true }
+                .getOrDefault(false) && resources === active
         }
 
     override fun configure(
         settings: MicrophoneSettings,
         volumeGate: Boolean,
     ) {
-        synchronized(lifecycleLock) {
-            val updated = MicrophoneProcessingOptions(settings, volumeGate)
-            if (updated == options) return
-            options = updated
-            control?.frames?.reset()
-            control?.let { current ->
-                activateLevels(current)
-                publishState(current)
+        val current =
+            synchronized(lifecycleLock) {
+                val updated = MicrophoneProcessingOptions(settings, volumeGate)
+                if (updated == options) return
+                options = updated
+                control?.also {
+                    it.frames.reset()
+                    activateLevels(it)
+                }
             }
-        }
+        current?.let(::publishState)
     }
 
     override fun setPreferredDevice(device: AudioDeviceInfo?) = setInputRoute(device, bluetoothCall = false)
@@ -89,89 +92,104 @@ class OpusMicrophoneCapture private constructor(
     override fun setInputRoute(
         device: AudioDeviceInfo?,
         bluetoothCall: Boolean,
+    ) = setInputRoute(device, bluetoothCall, bluetoothMediaOutput = false)
+
+    fun setInputRoute(
+        device: AudioDeviceInfo?,
+        bluetoothCall: Boolean,
+        bluetoothMediaOutput: Boolean,
     ) {
-        synchronized(lifecycleLock) {
-            val deviceChanged = preferredDevice?.id != device?.id
-            if (!deviceChanged && bluetoothCallInput == bluetoothCall) return
-            bluetoothCallInput = bluetoothCall
-            preferredDevice = device
-            invalidateRouting()
-            if (!deviceChanged) return
-            resources?.record?.let { record ->
-                runCatching {
-                    check(record.setPreferredDevice(device)) { "Microphone device preference was rejected" }
-                }
-                    .onFailure { error ->
-                        System.err.println(
-                            "TS3_AUDIO: failed to route microphone: ${error.sanitizedFailureTypes()}",
-                        )
+        val (current, activeResources) =
+            synchronized(lifecycleLock) {
+                this.bluetoothMediaOutput = bluetoothMediaOutput
+                val deviceChanged = preferredDevice?.id != device?.id
+                if (!deviceChanged && bluetoothCallInput == bluetoothCall) return
+                bluetoothCallInput = bluetoothCall
+                preferredDevice = device
+                val active = control?.also(::resetCaptureRoute)
+                active to resources.takeIf { deviceChanged }
+            }
+        if (activeResources != null) {
+            synchronized(inputPreferenceLock) {
+                if (resources === activeResources && !activeResources.released && preferredDevice?.id == device?.id) {
+                    runCatching {
+                        activeResources.setPreferredDevice(device)
                     }
+                        .onFailure { error ->
+                            System.err.println(
+                                "TS3_AUDIO: failed to route microphone: ${error.sanitizedFailureTypes()}",
+                            )
+                        }
+                }
             }
         }
+        current?.let(::publishState)
     }
 
     override fun invalidateRouting() {
-        synchronized(lifecycleLock) {
-            control?.let { current ->
-                current.frames.reset()
-                current.routeRevision.incrementAndGet()
-                activateLevels(current)
-                current.echoState = EchoCancellationState.PENDING
-                publishState(current)
-            }
-        }
+        val current = synchronized(lifecycleLock) { control?.also(::resetCaptureRoute) }
+        current?.let(::publishState)
+    }
+
+    private fun resetCaptureRoute(current: MicrophoneCaptureControl) {
+        current.invalidateRoute()
+        activateLevels(current)
     }
 
     @SuppressLint("MissingPermission")
     override fun start() {
-        synchronized(lifecycleLock) {
-            if (control?.running?.get() == true) return
-            check(isReleased) { "Previous capture resources have not stopped" }
-            check(
-                applicationContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED,
-            ) { "Microphone permission is not granted" }
+        val current =
+            synchronized(lifecycleLock) {
+                if (control?.running?.get() == true) return
+                check(isReleased) { "Previous capture resources have not stopped" }
+                check(
+                    applicationContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED,
+                ) { "Microphone permission is not granted" }
 
-            val captureResources = CaptureResources.create(preferredDevice, options.settings, encodeAudio)
-            val newControl = CaptureControl(captureGeneration.incrementAndGet())
-            newControl.routingListener =
-                AudioRouting.OnRoutingChangedListener { routing ->
-                    synchronized(lifecycleLock) {
-                        if (control !== newControl || !newControl.running.get()) return@synchronized
+                val source =
+                    captureAudioSource(bluetoothMediaRecognitionExperiment, bluetoothMediaOutput, bluetoothCallInput, preferredDevice?.type)
+                val captureResources = CaptureResources.create(preferredDevice, options.settings, encodeAudio, source)
+                val newControl = MicrophoneCaptureControl(captureGeneration.incrementAndGet())
+                val routingListener =
+                    AudioRouting.OnRoutingChangedListener { routing ->
                         val device = routing.routedDevice
-                        newControl.routedDeviceType = device?.type
-                        val deviceId = device?.id
-                        if (newControl.routedDeviceId != deviceId) {
-                            newControl.routedDeviceId = deviceId
-                            invalidateRouting()
+                        synchronized(lifecycleLock) {
+                            if (control !== newControl || !newControl.running.get()) return@synchronized
+                            observeCaptureRoute(newControl, device)
                         }
+                        publishState(newControl)
                     }
+                control = newControl
+                resources = captureResources
+                try {
+                    captureResources.startRecording()
+                    captureResources.listen(routingListener)
+                    val device =
+                        runCatching { captureResources.record.routedDevice }.onFailure { error ->
+                            System.err.println("TS3_AUDIO: initial microphone route unavailable: ${error.sanitizedFailureTypes()}")
+                        }.getOrNull()
+                    newControl.observeRoute(device?.id, device?.type)
+                } catch (error: RuntimeException) {
+                    newControl.running.set(false)
+                    levelMeter.stop(newControl.generation)
+                    captureResources.close()
+                    if (captureResources.released) {
+                        control = null
+                        resources = null
+                    }
+                    throw error
                 }
-            control = newControl
-            resources = captureResources
-            activateLevels(newControl)
-            try {
-                captureResources.startRecording()
-                captureResources.listen(newControl.routingListener)
-                newControl.routedDeviceType = runCatching { captureResources.record.routedDevice?.type }.getOrNull()
-            } catch (error: RuntimeException) {
-                newControl.running.set(false)
-                levelMeter.stop(newControl.generation)
-                captureResources.close()
-                if (captureResources.released) {
-                    control = null
-                    resources = null
-                }
-                throw error
+                activateLevels(newControl)
+                newControl.echoState = captureResources.effects.echoState
+                worker =
+                    Thread(
+                        { captureLoop(captureResources, newControl) },
+                        "ts3-opus-capture",
+                    ).apply { start() }
+                newControl
             }
-            newControl.echoState = captureResources.effects.echoState
-            publishState(newControl)
-            worker =
-                Thread(
-                    { captureLoop(captureResources, newControl) },
-                    "ts3-opus-capture",
-                ).apply { start() }
-        }
+        publishState(current)
     }
 
     override val isReleased: Boolean get() = resources?.released != false && worker?.isAlive != true
@@ -220,13 +238,13 @@ class OpusMicrophoneCapture private constructor(
 
     override fun close() = stop()
 
-    private fun activateLevels(current: CaptureControl) {
+    private fun activateLevels(current: MicrophoneCaptureControl) {
         levelMeter.activate(current.generation, current.frames.revision(), current.routeRevision.get()) { current.running.get() }
     }
 
     private fun captureLoop(
         captureResources: CaptureResources,
-        captureControl: CaptureControl,
+        captureControl: MicrophoneCaptureControl,
     ) {
         val record = captureResources.record
         val encoder = captureResources.encoder
@@ -263,7 +281,7 @@ class OpusMicrophoneCapture private constructor(
                 if (read < 0) error("AudioRecord read failed: $read")
                 if (read == 0) continue
                 if (revision != captureControl.frames.revision()) continue
-                if (bluetoothCallInput && record.routedDevice?.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) continue
+                if (bluetoothCallInput && !isCurrentScoRead(captureControl, revision, record.routedDevice)) continue
                 val denoiserPcm = assembler.append(inputPcm, read) ?: continue
                 encodedTimestamps.clear()
                 val encoded = pipeline.process(denoiserPcm, current, revision, routeRevision, levelMeter.isObserved(), encodedTimestamps)
@@ -292,9 +310,7 @@ class OpusMicrophoneCapture private constructor(
                 System.err.println(
                     "TS3_AUDIO: microphone capture stopped: ${error.sanitizedFailureTypes()}",
                 )
-                synchronized(lifecycleLock) {
-                    if (control === captureControl && captureControl.running.get()) onFailure(error)
-                }
+                if (synchronized(lifecycleLock) { control === captureControl && captureControl.running.get() }) onFailure(error)
             }
         } finally {
             captureControl.running.set(false)
@@ -307,18 +323,49 @@ class OpusMicrophoneCapture private constructor(
                 )
             }
             captureResources.close()
-            publishState(captureControl)
             synchronized(lifecycleLock) {
-                if (captureResources.released) {
-                    if (control === captureControl) control = null
-                    if (resources === captureResources) resources = null
-                }
                 if (worker === Thread.currentThread()) worker = null
+                if (control === captureControl) {
+                    val terminal = MicrophoneCaptureState(capturing = !captureResources.released, recording = false)
+                    captureControl.lastState = terminal
+                    captureControl.lastPublishedDeviceType = null
+                    stateDelivery.offer(terminal)
+                    if (captureResources.released) {
+                        control = null
+                        resources = null
+                    }
+                }
             }
+            stateDelivery.dispatch()
         }
     }
 
-    private fun publishState(current: CaptureControl) {
+    private fun isCurrentScoRead(
+        current: MicrophoneCaptureControl,
+        revision: Long,
+        device: AudioDeviceInfo?,
+    ): Boolean {
+        if (current.isOnRoute(device?.id, device?.type)) return device?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        synchronized(lifecycleLock) {
+            if (control === current && current.running.get() && current.frames.revision() == revision) {
+                observeCaptureRoute(current, device)
+            }
+        }
+        publishState(current)
+        // A read spanning a device transition cannot seed the next Opus frame.
+        return false
+    }
+
+    private fun observeCaptureRoute(
+        current: MicrophoneCaptureControl,
+        device: AudioDeviceInfo?,
+    ) {
+        if (current.observeRoute(device?.id, device?.type)) {
+            activateLevels(current)
+        }
+    }
+
+    private fun publishState(current: MicrophoneCaptureControl) {
         if (control !== current) return
         val running = current.running.get()
         val capturing = resources?.released == false
@@ -353,26 +400,9 @@ class OpusMicrophoneCapture private constructor(
             }
             current.lastState = snapshot
             current.lastPublishedDeviceType = lockedDeviceType
-            onStateChanged(snapshot)
+            stateDelivery.offer(snapshot)
         }
-    }
-
-    private class CaptureControl(val generation: Long) {
-        val running = AtomicBoolean(true)
-        val frames = CaptureVoiceBuffer()
-        val encoded = AtomicLong(0)
-        val provided = AtomicLong(0)
-        val routeRevision = AtomicLong()
-
-        @Volatile var echoState = EchoCancellationState.PENDING
-
-        @Volatile var lastState: MicrophoneCaptureState? = null
-        lateinit var routingListener: AudioRouting.OnRoutingChangedListener
-        var routedDeviceId: Int? = null
-
-        @Volatile var routedDeviceType: Int? = null
-
-        @Volatile var lastPublishedDeviceType: Int? = null
+        stateDelivery.dispatch()
     }
 
     companion object {

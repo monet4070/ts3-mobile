@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.ui
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -9,9 +10,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import io.github.ts3mobile.app.R
@@ -22,7 +26,7 @@ internal fun ChannelPasswordDialog(
     onDismiss: () -> Unit,
     onJoin: (String) -> Unit,
 ) {
-    var channelPassword by rememberSaveable { mutableStateOf("") }
+    var channelPassword by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = {
@@ -60,6 +64,12 @@ internal fun ChannelPasswordDialog(
                         )
                     }
                 },
+                keyboardOptions =
+                    KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
                 visualTransformation =
                     if (passwordVisible) {
                         VisualTransformation.None

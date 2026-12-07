@@ -42,12 +42,20 @@ original inline observer code; no data migration is required.
 ## Break-before-make handoff
 
 A default-network loss without a policy block can be a short gap between
-bearers. The coordinator keeps the existing listener, snapshot and audio for
-up to two seconds while waiting for a confirmed usable default. If a default
-returns first, it cancels the grace and probes the existing TS3 session, even
-if Android reports the same network generation. A verified round trip retains
-the session; a failed probe or expired grace takes the existing recovery path.
+bearers (for example Wi-Fi teardown before Android brings up cellular data).
+The coordinator keeps the existing listener, snapshot and audio for up to eight
+seconds while waiting for a confirmed usable default. While a session is
+established and open, `StateAwareTeamspeakClientSocket` also treats transient
+UDP datagram routing errors (such as `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`,
+or `EPERM`) as datagram loss / bounded read backoff instead of tearing down the
+underlying ts3j reader or microphone loop; handshake writes, bounded exit
+writes, closed sockets and non-transient I/O errors continue to fail
+immediately. If a usable default returns before the grace window expires, the
+coordinator cancels the grace and probes the existing TS3 session, even if
+Android reports the same network generation. A verified round trip retains the
+session; a failed probe or expired grace takes the existing recovery path.
 Actual transport closure and policy blocking still act immediately. Exit and
 session replacement cancel the grace, and stale jobs cannot end a new session.
-No protocol, dependency, configuration or audio changes are needed. This only
-avoids app-initiated teardown, not packet loss or server-side IP migration.
+No protocol dependency, configuration or audio changes are needed. This avoids
+app-initiated and transient-route teardown, while actual packet delivery and
+server acceptance across IP changes still depend on the server and network.

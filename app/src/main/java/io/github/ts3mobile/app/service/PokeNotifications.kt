@@ -22,6 +22,7 @@ internal class PokeNotifications(
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     },
+    private val publish: (NotificationManager, Int, Notification) -> Unit = NotificationManager::notify,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -34,7 +35,12 @@ internal class PokeNotifications(
     fun show() {
         if (!permissionGranted()) return
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        manager.notify(NOTIFICATION_ID, build())
+        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        try {
+            publish(manager, NOTIFICATION_ID, build())
+        } catch (_: SecurityException) {
+            // Notification permission can change after the preflight checks.
+        }
     }
 
     fun clear() = manager.cancel(NOTIFICATION_ID)

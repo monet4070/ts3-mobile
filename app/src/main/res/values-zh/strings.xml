@@ -4,6 +4,18 @@
     <string name="settings_back">返回</string>
     <string name="settings_voice">语音</string>
     <string name="playback_settings_title">语音播放</string>
+    <string name="playback_comparison_title">弱网音频对照</string>
+    <string name="playback_comparison_lifetime">一次只选一项。更改后请手动断开并重新连接；做对照时建议保持上方的「稳定优先」不变。</string>
+    <string name="playback_comparison_baseline">基线（关闭实验）</string>
+    <string name="playback_comparison_baseline_summary">沿用上方的语音播放档位及原有输出策略。</string>
+    <string name="playback_comparison_dynamic">动态语音缓冲</string>
+    <string name="playback_comparison_dynamic_summary">有语音包可能晚到时短暂拉长语音，网络稳定后逐步回收额外延迟。</string>
+    <string name="playback_comparison_fixed">固定 130 毫秒接收缓冲</string>
+    <string name="playback_comparison_fixed_summary">使用固定接收目标，不受上方档位影响。干净网络下也会多等。</string>
+    <string name="playback_comparison_prefill">输出预填目标 20 毫秒</string>
+    <string name="playback_comparison_prefill_summary">已有解码音频时尝试在输出端保留 20 毫秒余量，不额外填静音。</string>
+    <string name="playback_comparison_bluetooth">普通蓝牙输出</string>
+    <string name="playback_comparison_bluetooth_summary">预期走蓝牙时，向 Android 请求普通而非低延迟输出模式，不改变路由。</string>
     <string name="audio_device_settings_title">输入与输出设备</string>
     <string name="audio_device_input_title">麦克风</string>
     <string name="audio_device_output_title">播放设备</string>
@@ -98,6 +110,7 @@
 
     <!-- 连接状态指示 -->
     <string name="status_disconnected">未连接</string>
+    <string name="status_connection_start_denied">Android 阻止了本次连接。请在应用打开时重新发起连接。</string>
     <string name="status_connecting">连接中</string>
     <string name="status_reconnecting">重连中</string>
     <string name="status_connected">已连接</string>
@@ -230,6 +243,7 @@
     <string name="diagnostics_channel_join_attempts">频道切换尝试</string>
     <string name="diagnostics_channel_join_failures">频道切换失败</string>
     <string name="diagnostics_last_failure">最近失败类型</string>
+    <string name="diagnostics_no_failure">无失败记录</string>
 
     <!-- TailSync default presentation -->
     <string name="section_server_details">服务器信息</string>
@@ -555,6 +569,7 @@
     <string name="diagnostics_audio_sessions">已保留会话</string>
     <string name="diagnostics_audio_samples">已采样记录</string>
     <string name="diagnostics_audio_last_saved">最近写入手机</string>
+    <string name="diagnostics_audio_not_saved">尚未保存</string>
     <string name="diagnostics_audio_storage_error">记录不完整：写入失败 %1$d 次，读取异常 %2$d 条</string>
     <string name="diagnostics_audio_mark">标记刚才断音</string>
     <string name="diagnostics_audio_marks">已保留 %1$d 次断音标记</string>
@@ -619,4 +634,7 @@
     <string name="chat_history_channel">频道 #%1$d</string>
     <string name="chat_history_peer">私聊 · %1$s</string>
     <string name="chat_history_conversation_server">%1$s · 端口 %2$d</string>
+    <string name="bookmark_reset_local_data">清空本地数据</string>
+    <string name="bookmark_reset_hint">清空本机保存的所有服务器收藏。清空后可以重新添加收藏。</string>
+    <string name="bookmark_snapshot_reset_hint">清空本机保存的所有离线频道列表。清空后可以重新保存频道列表。</string>
 </resources>

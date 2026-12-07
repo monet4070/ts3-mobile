@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.bookmarks
 
+import androidx.datastore.core.CorruptionException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,8 @@ internal interface BookmarkStore {
     }
 
     suspend fun remove(entry: ServerBookmark): List<ServerBookmark>
+
+    suspend fun clear()
 }
 
 data class BookmarkState(
@@ -31,6 +34,7 @@ data class BookmarkState(
     val busy: Boolean = false,
     val failed: Boolean = false,
     val contextChanged: Boolean = false,
+    val storageUnreadable: Boolean = false,
 )
 
 internal class BookmarkController(private val scope: CoroutineScope, private val store: BookmarkStore) {
@@ -53,10 +57,16 @@ internal class BookmarkController(private val scope: CoroutineScope, private val
 
     fun remove(entry: ServerBookmark) = operation { store.remove(entry) }
 
+    fun clear() =
+        operation {
+            store.clear()
+            store.read()
+        }
+
     private fun operation(action: suspend () -> List<ServerBookmark>) {
         scope.launch {
             mutex.withLock {
-                mutableState.update { it.copy(busy = true, failed = false, contextChanged = false) }
+                mutableState.update { it.copy(busy = true, failed = false, contextChanged = false, storageUnreadable = false) }
                 try {
                     mutableState.value = BookmarkState(action(), loading = false)
                 } catch (error: Exception) {
@@ -67,6 +77,7 @@ internal class BookmarkController(private val scope: CoroutineScope, private val
                             busy = false,
                             failed = true,
                             contextChanged = error is BookmarkContextChanged,
+                            storageUnreadable = error is UnreadableBookmarkArchive || error is CorruptionException,
                         )
                     }
                 }

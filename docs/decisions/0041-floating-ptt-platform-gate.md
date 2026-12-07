@@ -61,3 +61,20 @@ or mode changes. Any app activity resuming closes the overlay; an already busy i
 is left alone. Auto-show, minimal style and dock position are excluded from backup and transfer.
 `FloatingPttAutoShow` owns root Back wiring and shares the departure eligibility check
 with the settings Activity. Keep capture policy in the controller and leases in `FloatingPttPresses`.
+
+## 1.3.1 Lifecycle Split (2026-12-06)
+
+- Separated overlay display intent (`FloatingPttLifecycle`), foreground microphone eligibility
+  (`ConnectedPttPreparation`), and bounded capture (`FloatingPttPresses`). Idle listening in
+  the same session and channel no longer dismisses the overlay after five minutes or when the
+  launching Activity is destroyed; hard capture caps (60 s press, 5 min continuous/gate) still
+  stop and release the microphone while keeping the overlay visible.
+- Screen-off / keyguard lock hides the overlay and stops capture, restoring visibility on
+  `ACTION_USER_PRESENT` in the same session and channel (or degrading to explicit listen-only /
+  tap-to-restore after 10 minutes locked, platform revocation, or a real reconnect). Unexpected
+  window detachment permits at most one bounded reattach before falling back to notification
+  recall; occlusion callbacks suspend capture while keeping the overlay, though Android may
+  hide overlays behind system UI without emitting a callback.
+- Settings separately inspects app notifications and the **TeamSpeak connection** channel with
+  a direct shortcut to notification settings, and lifecycle transitions log only closed numeric
+  codes (`FLOATING_PTT_EVENT`).

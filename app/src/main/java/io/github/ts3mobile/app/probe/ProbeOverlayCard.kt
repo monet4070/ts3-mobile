@@ -27,6 +27,8 @@ internal data class ProbeOverlayDetails(
     val speakers: List<String> = emptyList(),
     val moreSpeakers: Int = 0,
     val mode: MicrophoneMode? = null,
+    val listenOnly: Boolean = false,
+    val reconnecting: Boolean = false,
 )
 
 internal class ProbeOverlayCard(
@@ -38,6 +40,8 @@ internal class ProbeOverlayCard(
     private val displayChanged: (ProbeOverlayCard) -> Unit,
     selectMode: ((MicrophoneMode) -> Unit)? = null,
     private val minimalStyle: Boolean = false,
+    private val visibilityChanged: ((ProbeOverlayCard, Boolean) -> Unit)? = null,
+    private val onRestoreTalk: (() -> Unit)? = null,
 ) : LinearLayout(context) {
     private val colors =
         tailSyncColors(
@@ -57,8 +61,11 @@ internal class ProbeOverlayCard(
     private val modeControls = selectMode?.let { ProbeModeControls(context, colors, it) }
     private var details: ProbeOverlayDetails? = null
     private var wasVisible = false
+    private var occluded = false
 
     val mode: MicrophoneMode? get() = details?.mode
+    val listenOnly: Boolean get() = details?.listenOnly == true
+    val reconnecting: Boolean get() = details?.reconnecting == true
 
     val microphone = ProbeMicButton(context, colors, holdLabel)
     private val detailedHandle =
@@ -165,13 +172,20 @@ internal class ProbeOverlayCard(
         label: Int,
         activeTone: Boolean,
         transmitting: Boolean = false,
-    ) = microphone.render(mode, label, activeTone, transmitting)
+    ) {
+        val restoreAction = listenOnly && !reconnecting && onRestoreTalk != null
+        microphone.setOnClickListener(if (restoreAction) OnClickListener { onRestoreTalk?.invoke() } else null)
+        microphone.render(mode, label, activeTone, transmitting, listenOnly = listenOnly, reconnecting = reconnecting)
+    }
 
     fun renderDetails(current: ProbeOverlayDetails) {
         val previous = details
         if (current == previous) return
         details = current
-        if (current.mode != previous?.mode) current.mode?.let { modeControls?.setMode(it) }
+        if (current.mode != previous?.mode) modeControls?.setMode(current.mode)
+        if (current.listenOnly != previous?.listenOnly || current.reconnecting != previous.reconnecting) {
+            modeControls?.setInteractive(!current.listenOnly && !current.reconnecting)
+        }
         if (headline.text != current.title) headline.text = current.title
         val count = current.membersLabel.orEmpty()
         if (memberCount.text != count) memberCount.text = count
@@ -229,10 +243,18 @@ internal class ProbeOverlayCard(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) wasVisible = true
-        if (wasVisible && visibility != VISIBLE) {
+        if (visibility == VISIBLE) {
+            val restored = wasVisible && occluded
+            wasVisible = true
+            occluded = false
+            if (restored) visibilityChanged?.let { observer -> post { observer(this, true) } }
+            return
+        }
+        if (wasVisible && !occluded) {
+            occluded = true
             cancelPress()
-            post { lost(this) }
+            val observer = visibilityChanged
+            if (observer != null) post { observer(this, false) } else post { lost(this) }
         }
     }
 

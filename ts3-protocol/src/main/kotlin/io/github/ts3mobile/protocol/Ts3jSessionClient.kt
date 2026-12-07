@@ -434,11 +434,7 @@ class Ts3jSessionClient : Ts3SessionClient {
                 socket?.takeIf { it.isConnected }
             } ?: return false
         return try {
-            // The socket call is blocking, so it runs off the caller's thread and
-            // is bounded by the protocol timeout. Cancellation is rethrown and no
-            // state is written here, so a cancelled probe cannot revive a
-            // replaced or user-disconnected session.
-            withContext(Dispatchers.IO) { current.probeLiveness(timeoutMs) }
+            runInterruptible(Dispatchers.IO) { current.probeLiveness(timeoutMs) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

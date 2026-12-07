@@ -32,11 +32,20 @@ internal fun BookmarkDialogs(
     onReload: () -> Unit,
     connection: BookmarkConnectionContext? = null,
     onSaveFromConnection: (ServerBookmark, BookmarkChannelSelection) -> Unit = { entry, _ -> onSave(entry) },
+    onReset: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<ServerBookmark?>(null) }
     var deleting by remember { mutableStateOf<ServerBookmark?>(null) }
     var initialSelection by remember { mutableStateOf<BookmarkChannelSelection?>(null) }
+    var confirmingReset by remember { mutableStateOf(false) }
+    if (confirmingReset && onReset != null) {
+        ConfirmBookmarkStorageReset(R.string.bookmark_reset_hint, onConfirm = {
+            onReset()
+            confirmingReset = false
+        }, onDismiss = { confirmingReset = false })
+        return
+    }
     editing?.let { original ->
         BookmarkEditor(original, state, onSave, connection, initialSelection, onSaveFromConnection) { editing = null }
         return
@@ -88,6 +97,7 @@ internal fun BookmarkDialogs(
             onDismiss()
         },
         onReload = onReload,
+        onReset = onReset?.let { { confirmingReset = true } },
         onDismiss = onDismiss,
         onSaveCurrent =
             connection?.let { active ->
@@ -101,5 +111,24 @@ internal fun BookmarkDialogs(
                         )
                 }
             },
+    )
+}
+
+@Composable
+internal fun ConfirmBookmarkStorageReset(
+    explanation: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.bookmark_reset_local_data)) },
+        text = { Text(stringResource(explanation)) },
+        confirmButton = {
+            Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(R.string.bookmark_reset_local_data))
+            }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

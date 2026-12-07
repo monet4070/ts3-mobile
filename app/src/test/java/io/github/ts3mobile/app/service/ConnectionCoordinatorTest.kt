@@ -48,6 +48,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 /**
  * Drives the connection state machine through a fake host with no Android
@@ -452,6 +453,82 @@ class ConnectionCoordinatorTest {
         assertTrue(host.session.connectCalls >= 2)
     }
 
+    @Test fun floatingPttKeepsTheOverlayInListenOnlyWhenReconnectPublishesTheSameChannelBeforeConnected() {
+        val lifecycle = beginFloatingPttReconnect(returningChannelId = 42)
+        host.advance()
+
+        assertEquals(42, host.state.value.snapshot.currentChannelId)
+        assertEquals(FloatingPttDecision.Keep, evaluateFloatingPtt(lifecycle))
+        assertEquals(FloatingPttTalkEligibility.LISTEN_ONLY, lifecycle.talkEligibility)
+        assertFalse(lifecycle.canAcceptInput)
+    }
+
+    @Test fun floatingPttStaysInListenOnlyThroughAnAutomaticMoveBackToTheOriginalChannel() {
+        val lifecycle = beginFloatingPttReconnect(returningChannelId = 1)
+        var duringRestore: FloatingPttDecision? = null
+        var targetDuringRestore: FloatingPttTarget? = null
+        host.session.joinAction = { id ->
+            duringRestore = evaluateFloatingPtt(lifecycle)
+            targetDuringRestore = host.state.value.floatingPttTarget()
+            checkNotNull(host.session.listener).onSnapshotChanged(ownChannel(id))
+        }
+        host.advance()
+
+        assertEquals(FloatingPttDecision.Keep, duringRestore)
+        assertNull(targetDuringRestore)
+        assertEquals(listOf(42 to ""), host.session.joinedChannels)
+        assertEquals(42, host.state.value.snapshot.currentChannelId)
+        assertEquals(FloatingPttDecision.Keep, evaluateFloatingPtt(lifecycle))
+        assertEquals(FloatingPttTalkEligibility.LISTEN_ONLY, lifecycle.talkEligibility)
+    }
+
+    @Test fun floatingPttClosesWhenAutomaticMoveBackFailsAndTheChannelReallyChanges() {
+        val lifecycle = beginFloatingPttReconnect(returningChannelId = 1)
+        host.session.joinAction = { throw IOException("fixture refusal") }
+        host.advance()
+
+        assertEquals(1, host.state.value.snapshot.currentChannelId)
+        assertEquals(
+            FloatingPttDecision.Close(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED),
+            evaluateFloatingPtt(lifecycle),
+        )
+        assertFalse(lifecycle.isActive)
+    }
+
+    private fun beginFloatingPttReconnect(returningChannelId: Int): FloatingPttLifecycle {
+        connectEstablished()
+        val listener = checkNotNull(host.session.listener)
+        listener.onSnapshotChanged(ownChannel(42))
+        val lifecycle = FloatingPttLifecycle()
+        assertTrue(lifecycle.arm(checkNotNull(host.state.value.floatingPttTarget())))
+        assertTrue(lifecycle.onShown())
+        host.onFloatingPttInvalidated = lifecycle::close
+        host.network.value = false
+        listener.onStatusChanged(ConnectionStatus(ConnectionPhase.DISCONNECTED, retryable = true))
+        assertEquals(
+            FloatingPttDecision.DowngradeListenOnly(FloatingPttEventReason.ELIGIBILITY_REVOKED),
+            evaluateFloatingPtt(lifecycle),
+        )
+        host.session.connectAction = { checkNotNull(host.session.listener).onSnapshotChanged(ownChannel(returningChannelId)) }
+        host.network.value = true
+        return lifecycle
+    }
+
+    private fun evaluateFloatingPtt(lifecycle: FloatingPttLifecycle): FloatingPttDecision =
+        lifecycle.evaluate(
+            FloatingPttEnvironment(
+                interactive = true,
+                keyguardLocked = false,
+                overlayAllowed = true,
+                notificationsEnabled = true,
+                inCallOrRinging = false,
+                recordAudioGranted = true,
+                foregroundMicActive = true,
+            ),
+            host.state.value.floatingPttSessionStatus(),
+            pressesValid = false,
+        )
+
     @Test
     fun networkLossSurfacesTheWaitingForNetworkMessageWithoutFormattingIt() {
         host.session.emittedStatusOnConnect = ConnectionStatus(ConnectionPhase.CONNECTED)
@@ -500,6 +577,102 @@ class ConnectionCoordinatorTest {
 
         assertEquals(UserMessage.NotConnected, host.state.value.channelError)
         assertNull(host.state.value.switchingChannelId)
+    }
+
+    @Test(timeout = 5_000)
+    fun establishedTransportLossInterruptsAnInFlightChannelMove() {
+        connectEstablished()
+        var interrupted = false
+        host.session.joinAction = {
+            checkNotNull(host.session.listener).onStatusChanged(ConnectionStatus(ConnectionPhase.DISCONNECTED, retryable = true))
+            try {
+                CountDownLatch(1).await()
+            } catch (error: InterruptedException) {
+                interrupted = true
+                throw error
+            }
+        }
+
+        coordinator.joinChannel(42, "")
+        host.advance()
+
+        assertTrue(interrupted)
+        assertEquals(ConnectionPhase.RECONNECTING, host.state.value.status.phase)
+        assertNull(host.state.value.switchingChannelId)
+        assertEquals(1, host.session.closeCalls)
+        assertEquals(1, host.session.connectCalls)
+        host.network.value = true
+        advance(11L)
+        assertEquals(2, host.session.connectCalls)
+    }
+
+    @Test(timeout = 5_000)
+    fun lossDuringAutomaticChannelRestoreCancelsItAndClosesTheSocketBeforeNetworkReturns() {
+        host.session.emittedStatusOnConnect = ConnectionStatus(ConnectionPhase.CONNECTED)
+        host.session.connectAction = { checkNotNull(host.session.listener).onSnapshotChanged(ownChannel(1)) }
+        var interrupted = false
+        host.session.joinAction = {
+            checkNotNull(host.session.listener).onStatusChanged(ConnectionStatus(ConnectionPhase.DISCONNECTED, retryable = true))
+            try {
+                CountDownLatch(1).await()
+            } catch (error: InterruptedException) {
+                interrupted = true
+                throw error
+            }
+        }
+
+        coordinator.beginConnection(CONFIG.copy(defaultChannelId = 7))
+        host.advance()
+
+        assertTrue(interrupted)
+        assertEquals(ConnectionPhase.RECONNECTING, host.state.value.status.phase)
+        assertNull(host.state.value.switchingChannelId)
+        assertEquals(1, host.session.closeCalls)
+        assertEquals(1, host.session.connectCalls)
+        host.session.joinAction = { id -> checkNotNull(host.session.listener).onSnapshotChanged(ownChannel(id)) }
+        host.network.value = true
+        host.advance()
+        assertEquals(2, host.session.connectCalls)
+        assertEquals(7, host.state.value.snapshot.currentChannelId)
+    }
+
+    @Test
+    fun reconnectMutexTimeoutReclaimsAudioWhenTheOldOwnerFinallyUnlocks() {
+        connectEstablished()
+        assertTrue(host.sessionMutex.tryLock())
+        checkNotNull(host.session.listener).onStatusChanged(ConnectionStatus(ConnectionPhase.DISCONNECTED, retryable = true))
+
+        advance(2_100L)
+
+        assertEquals(UserMessage.PreviousSessionBusy, host.state.value.statusMessage)
+        assertEquals(0, host.playbackStops)
+        assertEquals(0, host.routingStops)
+        host.sessionMutex.unlock()
+        host.advance()
+        assertEquals(1, host.playbackStops)
+        assertEquals(1, host.routingStops)
+    }
+
+    @Test(timeout = 5_000)
+    fun manualDisconnectInterruptsTheChannelMoveBeforeSubmittingExit() {
+        connectEstablished()
+        var interrupted = false
+        host.session.joinAction = {
+            coordinator.requestDisconnect()
+            try {
+                CountDownLatch(1).await()
+            } catch (error: InterruptedException) {
+                interrupted = true
+                throw error
+            }
+        }
+
+        coordinator.joinChannel(42, "")
+        host.advance()
+
+        assertTrue(interrupted)
+        assertEquals(1, host.session.boundedDisconnectCalls)
+        assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
     }
 
     @Test
@@ -553,6 +726,29 @@ class ConnectionCoordinatorTest {
         assertEquals(1, host.session.connectCalls)
         assertEquals(1, host.routingStops)
         assertTrue(host.stopSelfRequested)
+    }
+
+    @Test
+    fun playbackReleaseFailureEndsRecoveryAndRetainsTheRouteUntilRetry() {
+        connectEstablished()
+        host.playbackStopAction = { error("fixture playback still held") }
+        host.network.value = false
+        coordinator.onNetworkChanged(false)
+        advancePastDefaultNetworkLossGrace()
+        host.advance()
+
+        assertEquals(ConnectionPhase.ERROR, host.state.value.status.phase)
+        assertEquals("IllegalStateException", host.state.value.status.detail)
+        assertEquals(1, host.session.connectCalls)
+        assertEquals(0, host.routingStops)
+        assertFalse(host.sessionMutex.isLocked)
+
+        host.playbackStopAction = {}
+        host.network.value = true
+        coordinator.onNetworkChanged(true)
+        connectEstablished()
+        assertEquals(2, host.session.connectCalls)
+        assertEquals(1, host.routingStops)
     }
 
     @Test
@@ -672,6 +868,32 @@ class ConnectionCoordinatorTest {
             assertEquals(playbackStops, host.playbackStops)
         }
         assertEquals(2, host.session.livenessCalls)
+        assertTrue(host.connectionFailures.isEmpty())
+    }
+
+    @Test
+    fun aMultiSecondWifiToCellularHandoffGapKeepsTheSameLiveSession() {
+        coordinator.onNetworkChanged(availableNetwork(1))
+        connectEstablished()
+        val listener = checkNotNull(host.session.listener)
+        listener.onSnapshotChanged(SessionSnapshot.Empty.copy(ownClientId = 84))
+
+        host.network.value = false
+        coordinator.onNetworkChanged(DefaultNetworkState(generation = 1))
+        advance(4_000L)
+        assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+        assertEquals(84, host.state.value.snapshot.ownClientId)
+
+        coordinator.onNetworkChanged(DefaultNetworkState(isPending = true, generation = 2))
+        host.network.value = true
+        coordinator.onNetworkChanged(availableNetwork(2))
+        advancePastDefaultNetworkLossGrace()
+
+        assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+        assertEquals(84, host.state.value.snapshot.ownClientId)
+        assertSame(listener, host.session.listener)
+        assertEquals(1, host.session.connectCalls)
+        assertEquals(1, host.session.livenessCalls)
         assertTrue(host.connectionFailures.isEmpty())
     }
 
@@ -920,7 +1142,7 @@ class ConnectionCoordinatorTest {
     }
 
     @Test
-    fun degradedAudioReclaimFailureTransitionsToRetryableErrorAndPreservesPendingCleanup() {
+    fun degradedAudioReclaimKeepsTheRouteUntilPlaybackRetires() {
         connectEstablished()
         assertTrue(host.sessionMutex.tryLock())
 
@@ -941,7 +1163,7 @@ class ConnectionCoordinatorTest {
         assertFalse(host.state.value.status.retryable)
         assertEquals(IdentityUseState.IDLE, identityGate.state.value)
         assertEquals(connectsBeforeRetry, host.session.connectCalls)
-        assertEquals(1, host.routingStops)
+        assertEquals(0, host.routingStops)
         host.runPendingTeardowns()
         assertTrue(host.stopSelfRequested)
 
@@ -950,7 +1172,7 @@ class ConnectionCoordinatorTest {
         val stopsBeforeSecondRetry = host.playbackStops
         connectEstablished()
         assertEquals(stopsBeforeSecondRetry + 1, host.playbackStops)
-        assertEquals(2, host.routingStops)
+        assertEquals(1, host.routingStops)
         assertEquals(connectsBeforeRetry + 1, host.session.connectCalls)
     }
 
@@ -1283,7 +1505,7 @@ class ConnectionCoordinatorTest {
 
         assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
         assertEquals(1, host.session.closeCalls)
-        assertEquals(1, host.timeline.count { it == "stopMicrophone" })
+        assertTrue(host.timeline.count { it == "stopMicrophone" } >= 2)
         assertEquals(1, host.playbackStops)
         assertEquals(1, host.routingStops)
         assertTrue(host.diagnostics.contains(DiagnosticEventKind.EXIT_CLEANUP_FAILED))
@@ -1974,6 +2196,10 @@ class ConnectionCoordinatorTest {
         override fun stopMicrophoneImmediately() {
             microphoneStops++
         }
+
+        var onFloatingPttInvalidated: () -> Unit = {}
+
+        override fun invalidateFloatingPtt() = onFloatingPttInvalidated()
 
         override fun reconcileMicrophone() = Unit
 

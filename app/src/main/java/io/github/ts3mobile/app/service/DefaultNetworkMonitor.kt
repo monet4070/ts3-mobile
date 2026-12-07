@@ -64,11 +64,7 @@ internal class DefaultNetworkMonitor(
             ) {
                 publish {
                     val key = keyFor(network) ?: return@publish tracker.current
-                    tracker.onCapabilitiesChanged(
-                        key,
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                        diagnosticTransport(capabilities),
-                    )
+                    updateCapabilities(key, capabilities)
                 }
             }
 
@@ -120,15 +116,19 @@ internal class DefaultNetworkMonitor(
         currentKey = "network-${++nextKey}"
         val key = checkNotNull(currentKey)
         tracker.onAvailable(key)
-        connectivityManager.getNetworkCapabilities(network)?.let { capabilities ->
-            tracker.onCapabilitiesChanged(
-                key,
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                diagnosticTransport(capabilities),
-            )
-        }
+        connectivityManager.getNetworkCapabilities(network)?.let { updateCapabilities(key, it) }
         return tracker.current
     }
+
+    private fun updateCapabilities(
+        key: String,
+        capabilities: NetworkCapabilities,
+    ) = tracker.onCapabilitiesChanged(
+        key,
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        diagnosticTransport(capabilities),
+        hasWifiTransport = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+    )
 
     private fun keyFor(network: Network): String? = if (network == currentNetwork) currentKey else null
 

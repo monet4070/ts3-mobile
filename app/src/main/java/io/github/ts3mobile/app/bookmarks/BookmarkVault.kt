@@ -8,21 +8,27 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.ts3mobile.app.crypto.AndroidKeystoreKeys
 import io.github.ts3mobile.app.crypto.KeystorePayloadCipher
+import io.github.ts3mobile.app.settings.ConfirmedPreferencesReset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val Context.bookmarksDataStore by preferencesDataStore(name = "ts3_bookmarks")
+private val bookmarkReset = ConfirmedPreferencesReset("bookmarks")
+private val bookmarkKeys = AndroidKeystoreKeys("ts3_mobile_bookmarks_v1")
+private val Context.bookmarksDataStore by preferencesDataStore(name = "ts3_bookmarks", corruptionHandler = bookmarkReset.handler)
 
 /** One independent ciphertext snapshot. Failed decryption never overwrites the file. */
 internal class BookmarkVault(
     private val store: DataStore<Preferences>,
     private val cipher: KeystorePayloadCipher,
+    private val reset: ConfirmedPreferencesReset = bookmarkReset,
+    private val deleteKey: () -> Unit = {},
 ) : BookmarkStore {
     constructor(
         context: Context,
         store: DataStore<Preferences> = context.applicationContext.bookmarksDataStore,
-    ) : this(store, KeystorePayloadCipher(AndroidKeystoreKeys("ts3_mobile_bookmarks_v1")))
+    ) : this(store, KeystorePayloadCipher(bookmarkKeys), deleteKey = bookmarkKeys::delete)
 
     private val payloadKey = stringPreferencesKey("encrypted_bookmarks")
 
@@ -39,6 +45,11 @@ internal class BookmarkVault(
     }
 
     override suspend fun remove(entry: ServerBookmark) = mutate { BookmarkCodec.remove(it, entry) }
+
+    override suspend fun clear() =
+        withContext(Dispatchers.IO + NonCancellable) {
+            reset.clear(store, payloadKey, deleteKey) { payload -> canClearBookmarkArchive(payload) { decrypt(it) } }
+        }
 
     private suspend fun mutate(transform: (List<ServerBookmark>) -> List<ServerBookmark>): List<ServerBookmark> =
         withContext(Dispatchers.IO) {
@@ -59,16 +70,8 @@ internal class BookmarkVault(
         }
     }
 
-    private fun decrypt(payload: String?): List<ServerBookmark> {
-        if (payload == null) return emptyList()
-        require(payload.length <= MAX_PAYLOAD_CHARS)
-        val archive = cipher.decrypt(payload)
-        return try {
-            BookmarkCodec.decode(archive)
-        } finally {
-            archive.fill(0)
-        }
-    }
+    private fun decrypt(payload: String?): List<ServerBookmark> =
+        payload?.let { decodeBookmarkArchive(it, MAX_PAYLOAD_CHARS, cipher, BookmarkCodec::decode) }.orEmpty()
 
     private companion object {
         const val MAX_PAYLOAD_CHARS = 512 * 1024

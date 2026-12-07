@@ -4,9 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import io.github.ts3mobile.audio.opus.PlaybackStatus
+import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +27,7 @@ internal class BackgroundRuntimeController(
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<TeamSpeakServiceState>,
     private val networkAvailable: StateFlow<Boolean>,
+    private val defaultNetwork: StateFlow<DefaultNetworkState>,
     private val sessionGeneration: SessionGeneration,
     private val recordEvent: (DiagnosticEventKind, Long) -> Unit,
 ) : AutoCloseable {
@@ -44,6 +49,8 @@ internal class BackgroundRuntimeController(
                 },
             clockMs = SystemClock::elapsedRealtime,
             isSessionActive = { !sessionGeneration.isDisconnectRequested },
+            wifiLock = createWifiLock(context),
+            onWifiLockError = ::reportWifiLockError,
             onHeldChanged = { held ->
                 recordEvent(
                     if (held) DiagnosticEventKind.CPU_LOCK_ACQUIRED else DiagnosticEventKind.CPU_LOCK_RELEASED,
@@ -81,12 +88,15 @@ internal class BackgroundRuntimeController(
         observeJob =
             scope.launch {
                 combine(
-                    state.map { it.status.phase to it.backgroundRuntime.keepCpuAwake }.distinctUntilChanged(),
+                    state.map { Triple(it.status.phase, it.backgroundRuntime.keepCpuAwake, it.playbackStatus == PlaybackStatus.PLAYING) }
+                        .distinctUntilChanged(),
                     networkAvailable,
-                ) { (phase, enabled), available -> Triple(phase, enabled, available) }
+                    defaultNetwork.map { it.isWifiAvailable }.distinctUntilChanged(),
+                ) { playback, available, wifiConnected -> Triple(playback, available, wifiConnected) }
                     .distinctUntilChanged()
-                    .collect { (phase, enabled, available) ->
-                        powerController.update(enabled, phase, available && !sessionGeneration.isDisconnectRequested)
+                    .collect { (playback, available, wifiConnected) ->
+                        val (phase, enabled, speechActive) = playback
+                        powerController.update(enabled, phase, available, speechActive, wifiConnected)
                     }
             }
     }
@@ -139,5 +149,29 @@ internal class BackgroundRuntimeController(
 
     companion object {
         private const val KEEP_AWAKE_KEY = "keep_cpu_awake"
+
+        private fun createWifiLock(context: Context): SessionWifiLock? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+            val manager = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
+            val lock =
+                try {
+                    manager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "ts3-mobile:voice-playback")
+                        .apply { setReferenceCounted(false) }
+                } catch (error: RuntimeException) {
+                    reportWifiLockError(error)
+                    return null
+                }
+            return object : SessionWifiLock {
+                override val isHeld get() = lock.isHeld
+
+                override fun acquire() = lock.acquire()
+
+                override fun release() = lock.release()
+            }
+        }
+
+        private fun reportWifiLockError(error: RuntimeException) {
+            System.err.println("TS3_AUDIO: Wi-Fi playback lock failed: ${error.sanitizedFailureTypes()}")
+        }
     }
 }

@@ -11,6 +11,23 @@ import org.junit.Test
  */
 class DefaultNetworkStateTrackerTest {
     @Test
+    fun vpnWifiEligibilityTracksTheReportedUnderlyingTransportAndCurrentNetwork() {
+        val tracker = DefaultNetworkStateTracker()
+        tracker.onAvailable("vpn-1")
+        val wifi = tracker.onCapabilitiesChanged("vpn-1", true, DiagnosticNetwork.VPN, hasWifiTransport = true)
+        assertEquals(DiagnosticNetwork.VPN, wifi.transport)
+        assertTrue(wifi.isWifiAvailable)
+        assertFalse(tracker.onBlockedStatusChanged("vpn-1", true).isWifiAvailable)
+        assertTrue(tracker.onBlockedStatusChanged("vpn-1", false).isWifiAvailable)
+
+        val cellular = tracker.onCapabilitiesChanged("vpn-1", true, DiagnosticNetwork.VPN, hasWifiTransport = false)
+        assertEquals(wifi.generation, cellular.generation)
+        assertFalse(cellular.isWifiAvailable)
+        assertFalse(tracker.onAvailable("vpn-2").isWifiAvailable)
+        assertFalse(tracker.onCapabilitiesChanged("vpn-1", true, DiagnosticNetwork.VPN, hasWifiTransport = true).isWifiAvailable)
+    }
+
+    @Test
     fun aFreshlyAdoptedNetworkIsPendingAndNotUsable() {
         val tracker = DefaultNetworkStateTracker()
 

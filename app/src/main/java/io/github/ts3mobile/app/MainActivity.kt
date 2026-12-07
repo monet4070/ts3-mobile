@@ -11,11 +11,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ApplicationDocumentTheme(documentSaves) {
+                LaunchedEffect(viewModel.pendingConnection) { launchPendingConnectionIfVisible() }
                 val fallbackState = remember { MutableStateFlow(TeamSpeakServiceState()) }
                 val serviceState by (serviceBinder?.state ?: fallbackState)
                     .collectAsStateWithLifecycle()
@@ -138,7 +141,7 @@ class MainActivity : ComponentActivity() {
                     onHistorySelected = viewModel::applyHistoryEntry,
                     onHistoryRemoved = viewModel::removeHistoryEntry,
                     onConnect = {
-                        viewModel.submitAndRemember(::requestConnection)
+                        viewModel.submitAndRemember()
                     },
                     onDisconnect = {
                         TeamSpeakService.disconnect(this)
@@ -192,10 +195,11 @@ class MainActivity : ComponentActivity() {
                     onBookmarkSelect = viewModel::applyBookmark,
                     onBookmarkConnect = { entry ->
                         if (serviceBinder?.state?.value?.status?.phase?.allowsOfflineActions == true) {
-                            viewModel.connectBookmark(entry) { requestConnection(it, requireIdle = true) }
+                            viewModel.connectBookmark(entry)
                         }
                     },
                     onBookmarkReload = viewModel::reloadBookmarks,
+                    onBookmarkReset = viewModel::clearDamagedBookmarks,
                     onAwayChanged = { away, message -> serviceBinder?.setAway(away, message) },
                     onPresenceRetry = { serviceBinder?.retryPresence() },
                     onResolveUserChannel = { id, uid -> serviceBinder?.resolveUserChannel(id, uid) },
@@ -346,31 +350,39 @@ class MainActivity : ComponentActivity() {
         fromInvite: Boolean = false,
         requireIdle: Boolean = fromInvite,
     ) {
-        if (viewModel.pendingConnection != null) return
-        if (requireIdle && (!activityVisible || serviceBinder?.state?.value?.status?.phase?.allowsOfflineActions != true)) return
+        viewModel.enqueueConnection(ConnectionRequest(config, fromInvite, requireIdle))
+    }
+
+    private fun launchPendingConnectionIfVisible() {
+        if (!activityVisible) return
+        val request = viewModel.pendingConnection ?: return
+        if (request.requireIdle) {
+            val phase = serviceBinder?.state?.value?.status?.phase ?: return
+            if (!phase.allowsOfflineActions) {
+                viewModel.consumeConnection(request)
+                return
+            }
+        }
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !viewModel.notificationPermissionResolved &&
             ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            viewModel.pendingConnection = ConnectionRequest(config, fromInvite, requireIdle)
-            viewModel.notificationPermissionResolved = false
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            TeamSpeakService.connect(this, config, fromInvite, requireIdle)
+            if (!viewModel.notificationPermissionRequested) {
+                viewModel.notificationPermissionRequested = true
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            return
         }
-    }
-
-    private fun launchPendingConnectionIfVisible() {
-        if (!activityVisible || !viewModel.notificationPermissionResolved) return
-        val request = viewModel.pendingConnection ?: return
-        val phase = serviceBinder?.state?.value?.status?.phase
-        if (request.requireIdle && phase == null) return
-        viewModel.pendingConnection = null
-        if (!request.requireIdle || phase?.allowsOfflineActions == true) {
-            TeamSpeakService.connect(this, request.config, request.fromInvite, request.requireIdle)
+        val started =
+            viewModel.startPendingConnection(request) {
+                TeamSpeakService.tryConnect(this, it.config, it.fromInvite, it.requireIdle)
+            }
+        if (started == false) {
+            Toast.makeText(this, R.string.status_connection_start_denied, Toast.LENGTH_LONG).show()
         }
     }
 

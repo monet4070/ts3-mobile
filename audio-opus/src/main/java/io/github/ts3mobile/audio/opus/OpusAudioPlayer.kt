@@ -3,10 +3,10 @@ package io.github.ts3mobile.audio.opus
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.os.Looper
+import android.os.Process
 import io.github.ts3mobile.protocol.VoiceFrame
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class OpusAudioPlayer internal constructor(
@@ -32,12 +32,13 @@ class OpusAudioPlayer internal constructor(
         prepareOutputRoute: () -> Unit,
     ) : this(context, null, onRouteChanged, onStatusChanged, onUnsafeRoute = onUnsafeRoute, prepareOutputRoute = prepareOutputRoute)
 
-    private val inputQueue = VoiceReceiveQueue()
+    private val routeGuard = BluetoothPlaybackGuard()
+    private val inputQueue = VoiceReceiveQueue(bluetoothExpected = routeGuard::expectsBluetooth)
     private val receiveDiagnostics = PlaybackDiagnostics(inputQueue.budget.stats)
     private val participantGains = ConcurrentHashMap<Int, Float>()
     private val userMuted = AtomicBoolean(false)
-    private val routeGuard = BluetoothPlaybackGuard()
     private val standardBluetoothExperiment = context.resources.getBoolean(R.bool.bluetooth_standard_output_experiment)
+    private val dynamicSpeechPlayoutExperiment = context.resources.getBoolean(R.bool.dynamic_speech_playout_experiment)
 
     @Volatile private var routeSwitching = false
     private val lifecycleLock = Any()
@@ -48,6 +49,9 @@ class OpusAudioPlayer internal constructor(
         private set
 
     @Volatile private var control: PlaybackControl? = null
+    val isReleased: Boolean get() = control == null
+
+    fun hasProtectedBluetoothOutput(): Boolean = control?.session?.output != null && routeGuard.expectsBluetooth()
 
     @Volatile private var preferredDevice: AudioDeviceInfo? = null
     private var selectedRouteId = SYSTEM_AUDIO_ROUTE_ID
@@ -56,7 +60,12 @@ class OpusAudioPlayer internal constructor(
 
     fun start() = start(ReceiveDelayProfile.BALANCED)
 
-    fun start(profile: ReceiveDelayProfile) {
+    fun start(profile: ReceiveDelayProfile) = start(profile, comparison = null)
+
+    fun start(
+        profile: ReceiveDelayProfile,
+        comparison: PlaybackComparison?,
+    ) {
         synchronized(lifecycleLock) {
             if (closed) return
             if (control?.running?.get() == true) return
@@ -65,27 +74,25 @@ class OpusAudioPlayer internal constructor(
             admission.invalidateAll()
             inputQueue.clear()
             receiveDiagnostics.begin(profile)
-            val active = PlaybackControl(profile)
+            comparison?.let { inputQueue.budget.stats.observer?.onEvent(AudioDiagnosticEventKind.PLAYBACK_COMPARISON, it.diagnosticCode) }
+            val active = PlaybackControl(profile, comparison)
             control = active
             publishStatus(PlaybackStatus.BUFFERING)
             if (!active.running.get()) return
-            worker =
-                Thread({ playbackLoop(active) }, "ts3-opus-playback").apply {
-                    priority = Thread.MAX_PRIORITY
-                    start()
-                }
+            worker = Thread({ playbackLoop(active) }, "ts3-opus-playback").apply { start() }
         }
     }
 
     fun setReceiveDelayProfile(profile: ReceiveDelayProfile) {
-        synchronized(lifecycleLock) {
-            val active = control ?: return
-            if (!active.running.get() || active.requestedProfile == profile) return
-            active.session.output?.muteImmediately()
-            admission.invalidateAll()
-            active.requestedProfile = profile
-            active.invalidate(profile)
-        }
+        val outputToMute =
+            synchronized(lifecycleLock) {
+                val active = control ?: return
+                if (!active.running.get() || active.requestedProfile == profile) return
+                admission.invalidateAll()
+                active.requestedProfile = profile
+                active.invalidate(profile)
+            }
+        outputToMute?.muteImmediately()
     }
 
     /** One diagnostics collector owns interval peaks; no payload or device identifier is exposed. */
@@ -111,21 +118,20 @@ class OpusAudioPlayer internal constructor(
                 if (active !== expectedControl || !admission.accepts(ticket)) return@synchronized
                 if (!active.running.get() || userMuted.get() || routeSwitching || status == PlaybackStatus.FAILED) return@synchronized
                 if ((participantGains[frame.clientId] ?: 1f) <= 0f) return@synchronized
-                inputQueue.offer(queued, System.nanoTime())
+                if (inputQueue.offer(queued, System.nanoTime())) active.wake.signal()
             }
         }
     }
 
     fun setMuted(muted: Boolean) {
-        synchronized(lifecycleLock) {
-            userMuted.set(muted)
-            if (!muted) routeGuard.acknowledgeSafetyMute()
-            admission.invalidateAll()
-            control?.let { active ->
-                active.session.output?.muteImmediately()
-                active.invalidate()
+        val outputToMute =
+            synchronized(lifecycleLock) {
+                userMuted.set(muted)
+                if (!muted) routeGuard.acknowledgeSafetyMute()
+                admission.invalidateAll()
+                control?.invalidate()
             }
-        }
+        outputToMute?.muteImmediately()
     }
 
     fun replaceParticipantGains(gains: Map<Int, Float>) {
@@ -143,12 +149,19 @@ class OpusAudioPlayer internal constructor(
                 inputQueue.budget.stats.count(AudioReceiveCounter.PARTICIPANT_INVALIDATIONS)
                 admission.invalidateParticipants(affected)
                 affected.forEach(inputQueue::removeClient)
-                control?.invalidation?.invalidateParticipants(affected)
+                control?.let { active ->
+                    active.invalidation.invalidateParticipants(affected)
+                    active.wake.signal()
+                }
             }
         }
     }
 
     fun setPreferredDevice(device: AudioDeviceInfo?) = setPreferredDevice(device, SYSTEM_AUDIO_ROUTE_ID)
+
+    fun beginBluetoothCallRecovery() {
+        if (routeGuard.expectsBluetoothCall()) routeGuard.beginBluetoothAttempt()
+    }
 
     fun setPreferredDevice(
         device: AudioDeviceInfo?,
@@ -159,26 +172,25 @@ class OpusAudioPlayer internal constructor(
         routing: AudioRoutingState,
         device: AudioDeviceInfo?,
     ) {
-        synchronized(lifecycleLock) {
-            val requireBluetooth =
-                routing.selectedRoute.kind == AudioRouteKind.BLUETOOTH ||
-                    device?.let { AudioRouteDevices.routeKindForDeviceType(it.type) } == AudioRouteKind.BLUETOOTH
-            val guardChanged = routeGuard.select(routing.selectedRouteId, requireBluetooth, routing.selectedRoute.bluetoothCall)
-            if (requireBluetooth && routing.switching && !routeSwitching) routeGuard.beginBluetoothAttempt()
-            if (preferredDevice?.id == device?.id && selectedRouteId == routing.selectedRouteId &&
-                !guardChanged && routeSwitching == routing.switching
-            ) {
-                return
+        val outputToMute =
+            synchronized(lifecycleLock) {
+                val requireBluetooth =
+                    routing.selectedRoute.kind == AudioRouteKind.BLUETOOTH ||
+                        device?.let { AudioRouteDevices.routeKindForDeviceType(it.type) } == AudioRouteKind.BLUETOOTH
+                val guardChanged = routeGuard.select(routing.selectedRouteId, requireBluetooth, routing.selectedRoute.bluetoothCall)
+                if (requireBluetooth && routing.switching && !routeSwitching) routeGuard.beginBluetoothAttempt()
+                if (preferredDevice?.id == device?.id && selectedRouteId == routing.selectedRouteId &&
+                    !guardChanged && routeSwitching == routing.switching
+                ) {
+                    return
+                }
+                preferredDevice = device
+                selectedRouteId = routing.selectedRouteId
+                routeSwitching = routing.switching
+                admission.invalidateAll()
+                control?.invalidate()
             }
-            preferredDevice = device
-            selectedRouteId = routing.selectedRouteId
-            routeSwitching = routing.switching
-            admission.invalidateAll()
-            control?.let { active ->
-                active.session.output?.muteImmediately()
-                active.invalidate()
-            }
-        }
+        outputToMute?.muteImmediately()
     }
 
     fun stop() = stop(terminal = false)
@@ -211,57 +223,72 @@ class OpusAudioPlayer internal constructor(
 
     override fun close() = stop(terminal = true)
 
+    /** Seals the player and notifies the route owner once the previous output has been released. */
+    fun closeAfterRelease(onReleased: () -> Unit) {
+        val active =
+            synchronized(lifecycleLock) {
+                closed = true
+                control?.also {
+                    check(it.onReleased == null) { "Playback release is already being observed" }
+                    it.onReleased = onReleased
+                }
+            }
+        if (active == null) onReleased() else stop(terminal = true)
+    }
+
     private fun onOutputRouteChanged(output: AndroidPlaybackOutput) {
-        var changed = false
-        synchronized(lifecycleLock) {
-            val active = control ?: return
-            if (active.session.output === output && active.running.get()) {
+        val outputToMute =
+            synchronized(lifecycleLock) {
+                val active = control ?: return
+                if (active.session.output !== output || !active.running.get()) return
+                inputQueue.budget.stats.count(AudioReceiveCounter.ROUTE_CALLBACKS)
                 admission.invalidateAll()
                 active.invalidate()
-                inputQueue.budget.stats.count(AudioReceiveCounter.ROUTE_CALLBACKS)
-                changed = true
             }
-        }
-        if (changed) onRouteChanged()
+        outputToMute?.muteImmediately()
+        onRouteChanged()
     }
 
     private fun onUnsafeOutputRoute(output: AndroidPlaybackOutput) {
-        synchronized(lifecycleLock) {
-            val active = control ?: return
-            if (active.session.output !== output || !active.running.get() || userMuted.get()) return
-            userMuted.set(true)
-            output.muteImmediately()
-            admission.invalidateAll()
-            active.invalidate()
-        }
+        val outputToMute =
+            synchronized(lifecycleLock) {
+                val active = control ?: return
+                if (active.session.output !== output || !active.running.get() || userMuted.get()) return
+                userMuted.set(true)
+                admission.invalidateAll()
+                active.invalidate()
+            }
+        outputToMute?.muteImmediately()
         onUnsafeRoute()
     }
 
     private fun playbackLoop(active: PlaybackControl) {
-        val pacer = PlaybackPacer()
         var failed = false
-        var previousTick: Long? = null
         try {
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            } catch (error: SecurityException) {
+                System.err.println("TS3_AUDIO: playback priority unavailable: ${error.sanitizedFailureTypes()}")
+            }
             System.err.println("TS3_AUDIO: playback codec=${NativeOpusInfo.version}")
-            while (active.running.get()) {
-                TimeUnit.NANOSECONDS.sleep(pacer.waitNanos(System.nanoTime()))
-                val tick = System.nanoTime()
-                previousTick?.let { previous ->
-                    val gap = (tick - previous).coerceAtLeast(0)
-                    inputQueue.budget.stats.peak(AudioReceivePeak.WORKER_GAP_NS, gap)
-                    if (gap > 30_000_000L) inputQueue.budget.stats.count(AudioReceiveCounter.WORKER_GAPS_OVER_30_MS)
-                }
-                previousTick = tick
+            runPlaybackTicks(
+                active.wake,
+                inputQueue.budget.stats,
+                running = active.running::get,
+                idle = {
+                    active.invalidation.permitsWrite(active.writingRevision) &&
+                        (userMuted.get() || routeSwitching || active.session.isIdleForWait)
+                },
+            ) { now ->
                 active.invalidation.take()?.let { command ->
                     if (command.global) {
-                        active.session.invalidateOutput(System.nanoTime(), command.profile)
+                        active.session.invalidateOutput(now, command.profile)
                     } else {
-                        active.session.invalidateParticipants(command.clients, System.nanoTime())
+                        active.session.invalidateParticipants(command.clients, now)
                     }
                     active.writingRevision = command.revision
                 }
                 if (active.running.get() && !userMuted.get() && !routeSwitching) active.session.tick(System.nanoTime())
-                pacer.completed(System.nanoTime())
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -276,32 +303,46 @@ class OpusAudioPlayer internal constructor(
         }
     }
 
-    private inner class PlaybackControl(initialProfile: ReceiveDelayProfile) {
+    private inner class PlaybackControl(initialProfile: ReceiveDelayProfile, comparison: PlaybackComparison?) {
         val running = AtomicBoolean(true)
         val invalidation = PlaybackInvalidation()
+        val wake = PlaybackWakeSignal()
+        var onReleased: (() -> Unit)? = null
+        private val useStandardBluetooth = comparison?.let { it == PlaybackComparison.STANDARD_BLUETOOTH } ?: standardBluetoothExperiment
         var writingRevision = 0L
         var requestedProfile = initialProfile
 
-        fun invalidate(profile: ReceiveDelayProfile? = null) {
+        fun invalidate(profile: ReceiveDelayProfile? = null): PlaybackOutput? {
+            val previousOutput = session.output
             inputQueue.budget.stats.count(AudioReceiveCounter.GLOBAL_INVALIDATIONS)
             invalidation.invalidateAll(profile) { inputQueue.clear() }
+            wake.signal()
+            return previousOutput
         }
 
         val session =
             PlaybackSession(
                 inputQueue,
-                PlaybackStreams(inputQueue, mutableSetOf(), participantGains, ReceivePolicy(delayProfile = initialProfile)),
+                PlaybackStreams(
+                    inputQueue,
+                    mutableSetOf(),
+                    participantGains,
+                    comparison?.receivePolicy(initialProfile)
+                        ?: ReceivePolicy(delayProfile = initialProfile, dynamicSpeechPlayout = dynamicSpeechPlayoutExperiment),
+                ),
                 {
                     outputFactory?.invoke()
                         ?: AndroidPlaybackOutput(
                             preferredDevice, ::onOutputRouteChanged, routeGuard, ::onUnsafeOutputRoute, inputQueue.budget.stats,
-                            standardBluetoothExperiment = standardBluetoothExperiment,
+                            standardBluetoothExperiment = useStandardBluetooth,
                         )
                 },
                 reference = reference,
                 onStatus = ::publishStatus,
                 canWrite = { running.get() && !userMuted.get() && !routeSwitching && invalidation.permitsWrite(writingRevision) },
                 prepareOutputRoute = prepareOutputRoute,
+                prefillOutput = comparison == PlaybackComparison.PREFILL_20,
+                clockNanos = System::nanoTime,
             )
     }
 
@@ -312,12 +353,23 @@ class OpusAudioPlayer internal constructor(
         active.running.set(false)
         try {
             active.session.close()
+            if (!active.session.retired && synchronized(lifecycleLock) { active.onReleased != null }) active.session.close()
         } finally {
-            receiveDiagnostics.end()
-            synchronized(lifecycleLock) {
-                if (control === active && failed) publishStatus(PlaybackStatus.FAILED)
-                if (control === active && active.session.retired) control = null
-                if (worker === Thread.currentThread()) worker = null
+            try {
+                receiveDiagnostics.end()
+            } finally {
+                val onReleased =
+                    synchronized(lifecycleLock) {
+                        if (control === active && failed) publishStatus(PlaybackStatus.FAILED)
+                        if (worker === Thread.currentThread()) worker = null
+                        if (control !== active || !active.session.retired) {
+                            null
+                        } else {
+                            control = null
+                            active.onReleased
+                        }
+                    }
+                onReleased?.invoke()
             }
         }
     }

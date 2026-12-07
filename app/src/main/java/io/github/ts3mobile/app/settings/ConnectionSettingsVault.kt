@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 // The delegate owns one serialized DataStore per process; all form fields are ciphertext.
-private val Context.connectionSettingsDataStore by preferencesDataStore(name = "ts3_connection_settings")
+private val Context.connectionSettingsDataStore by preferencesDataStore(
+    name = "ts3_connection_settings",
+    corruptionHandler = resetCorruptPreferences("connection form"),
+)
 
 class ConnectionSettingsVault internal constructor(
     private val store: DataStore<Preferences>,

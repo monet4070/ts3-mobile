@@ -60,6 +60,8 @@ enum class AudioDiagnosticEventKind {
     RECEIVE_DELAY_PROFILE,
     ACTUAL_OUTPUT_DEVICE,
     FIRST_WRITE_TO_HEAD_US,
+    PLAYBACK_COMPARISON,
+    OUTPUT_PREFILL_REACHED,
 }
 
 internal enum class OutputRetirement(val code: Long) {
@@ -68,6 +70,7 @@ internal enum class OutputRetirement(val code: Long) {
     OUTPUT_FAILURE(3),
     INVALIDATED(4),
     STOPPED(5),
+    BLUETOOTH_UPGRADE(6),
 }
 
 /** Counters are cumulative within a playback generation; peaks cover the interval since the last take. */

@@ -7,9 +7,16 @@ import io.github.ts3mobile.protocol.sanitizedFailureTypes
 class AudioDeviceRouter internal constructor(
     private val platform: AudioRoutePlatform,
     private val onRoutingChanged: (AudioRoutingState) -> Unit,
+    private val hasProtectedPlayback: () -> Boolean,
 ) : AutoCloseable {
+    internal constructor(platform: AudioRoutePlatform, onRoutingChanged: (AudioRoutingState) -> Unit) :
+        this(platform, onRoutingChanged, { false })
+
     constructor(context: Context, onRoutingChanged: (AudioRoutingState) -> Unit) :
         this(AndroidAudioRoutePlatform(context), onRoutingChanged)
+
+    constructor(context: Context, onRoutingChanged: (AudioRoutingState) -> Unit, hasProtectedPlayback: () -> Boolean) :
+        this(AndroidAudioRoutePlatform(context), onRoutingChanged, hasProtectedPlayback)
 
     private val lifecycleLock = Any()
     private var started = false
@@ -104,14 +111,26 @@ class AudioDeviceRouter internal constructor(
         playbackActive = active
     }
 
-    fun prepareForPlayback() =
+    fun prepareForPlayback() = prepareForPlayback {}
+
+    fun prepareForPlayback(onBluetoothCallRecovery: () -> Unit) =
         synchronized(lifecycleLock) {
-            if (started && !state.safetyMuted && !platform.isAvailable(state.selectedRouteId)) refreshDevices()
+            if (!started || state.safetyMuted) return
+            val route = state.selectedRoute
+            if (!platform.isAvailable(route.id)) {
+                refreshDevices()
+            } else if (route.bluetoothCall && !platform.canReuseBluetoothCall(route.id)) {
+                // No output exists yet. Renew the route attempt without revoking the incoming talkspurt.
+                onBluetoothCallRecovery()
+                switchRoute(route.id, state, error = null, recoveringCall = true)
+            }
         }
 
     private fun onBecomingNoisy() =
         synchronized(lifecycleLock) {
-            if (started && playbackActive && !state.safetyMuted && state.selectedRoute.kind == AudioRouteKind.BLUETOOTH) {
+            if (started && !state.safetyMuted &&
+                (playbackActive && state.selectedRoute.kind == AudioRouteKind.BLUETOOTH || hasProtectedPlayback())
+            ) {
                 onBluetoothRouteLost()
             }
         }
@@ -241,9 +260,10 @@ class AudioDeviceRouter internal constructor(
         routeId: Int,
         base: AudioRoutingState,
         error: AudioRoutingError?,
+        recoveringCall: Boolean = false,
     ) {
         val bluetoothCall = base.routes.any { it.id == routeId && it.bluetoothCall }
-        publish(base.copy(selectedRouteId = routeId, switching = true, error = error))
+        if (!recoveringCall) publish(base.copy(selectedRouteId = routeId, switching = true, error = error))
         val failure =
             try {
                 val accepted =
