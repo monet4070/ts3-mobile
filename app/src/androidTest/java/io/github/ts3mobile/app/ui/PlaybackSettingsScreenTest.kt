@@ -14,8 +14,10 @@ import io.github.ts3mobile.app.service.ActualAudioDevices
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.settings.PlaybackPreferenceState
 import io.github.ts3mobile.audio.opus.ActualAudioDevice
+import io.github.ts3mobile.audio.opus.PlaybackComparison
 import io.github.ts3mobile.audio.opus.PlaybackStatus
 import io.github.ts3mobile.audio.opus.ReceiveDelayProfile
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -30,6 +32,21 @@ class PlaybackSettingsScreenTest {
         rule.onNodeWithText(rule.activity.getString(R.string.playback_settings_lifetime)).assertIsDisplayed()
         rule.onNodeWithText(rule.activity.getString(R.string.playback_profile_balanced)).assertIsSelected()
         rule.onNodeWithText(rule.activity.getString(R.string.playback_profile_stability)).performClick().assertIsSelected()
+    }
+
+    @Test fun comparisonChoicesAreExclusiveAndHiddenWithoutAnEnabledPreference() {
+        val state = mutableStateOf(PlaybackPreferenceState(profile = ReceiveDelayProfile.STABILITY))
+        rule.setContent {
+            PlaybackSettingsScreen(state.value, {}, {}, {}, onComparisonSelected = { state.value = state.value.copy(comparison = it) })
+        }
+
+        fun label(id: Int) = rule.activity.getString(id)
+        rule.onNodeWithText(label(R.string.playback_comparison_title)).assertDoesNotExist()
+        rule.runOnIdle { state.value = state.value.copy(comparison = PlaybackComparison.BASELINE) }
+        rule.onNodeWithText(label(R.string.playback_comparison_baseline)).performScrollTo().assertIsSelected()
+        rule.onNodeWithText(label(R.string.playback_comparison_prefill)).performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithText(label(R.string.playback_comparison_fixed)).performScrollTo().performClick().assertIsSelected()
+        assertEquals(PlaybackComparison.FIXED_130, rule.runOnIdle { state.value.comparison })
     }
 
     @Test fun voiceSettingsOpensThePlaybackScreenWhileConnected() {

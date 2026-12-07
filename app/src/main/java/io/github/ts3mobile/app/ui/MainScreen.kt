@@ -90,6 +90,7 @@ fun MainScreen(
     onBookmarkSelect: (ServerBookmark) -> Unit = {},
     onBookmarkConnect: (ServerBookmark) -> Unit = {},
     onBookmarkReload: () -> Unit = {},
+    onBookmarkReset: (() -> Unit)? = null,
     onAwayChanged: (Boolean, String) -> Unit = { _, _ -> },
     onPresenceRetry: () -> Unit = {},
     onResolveUserChannel: (Int, String) -> Int? = { _, _ -> null },
@@ -200,6 +201,7 @@ fun MainScreen(
                 onBookmarkReload,
                 serviceState.bookmarkContext(),
                 onBookmarkSaveFromConnection,
+                onReset = onBookmarkReset,
                 onDismiss = closeBookmarks,
             )
         }

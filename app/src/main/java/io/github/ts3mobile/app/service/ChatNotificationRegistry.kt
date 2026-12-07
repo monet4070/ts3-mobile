@@ -42,6 +42,10 @@ internal class ChatNotificationRegistry(
 
     @Synchronized fun clear() = entries.clear()
 
+    @Synchronized fun discard(token: String) {
+        entries.remove(token)
+    }
+
     private fun prune(state: ChatState) {
         val now = clockMs()
         entries.entries.removeAll { (_, entry) -> entry.expiresAt <= now || !entry.destination.matches(state) }

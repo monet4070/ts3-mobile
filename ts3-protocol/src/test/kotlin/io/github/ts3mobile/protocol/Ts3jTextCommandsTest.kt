@@ -7,6 +7,10 @@ import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.protocol.client.ClientConnectionState
 import com.github.manevolent.ts3j.protocol.packet.PacketBody
 import com.github.manevolent.ts3j.protocol.packet.PacketBody2Command
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -212,6 +216,93 @@ class Ts3jTextCommandsTest {
         assertFalse(target.toString().contains("private-uid"))
     }
 
+    @Test(timeout = 5_000)
+    fun probeCanConfirmLivenessWhileTextAwaitsItsReply() {
+        val textOnWire = CountDownLatch(1)
+        socket.onWrite = { textOnWire.countDown() }
+        val text = AtomicReference<TextSendOutcome>()
+        val live = AtomicReference<Boolean>()
+        val sender =
+            Thread {
+                text.set(adapter.sendTextMessage(TextTarget.Channel(3), "fixture", 2_000) { true })
+            }.apply { start() }
+        assertTrue(textOnWire.await(1, SECONDS))
+        val probing = Thread { live.set(adapter.probeLiveness(2_000)) }.apply { start() }
+        assertTrue(socket.probeEnqueued.await(1, SECONDS))
+        assertNull(text.get())
+
+        reply(0)
+        reply(0)
+        sender.join(2_000)
+        probing.join(2_000)
+
+        assertEquals(TextSendOutcome.Accepted, text.get())
+        assertEquals(true, live.get())
+        assertEquals(listOf("sendtextmessage", "clientinfo"), socket.writes.map { it.substringBefore(' ') })
+    }
+
+    @Test(timeout = 5_000)
+    fun coroutineTimeoutInterruptsTheAdapterCommandAndTheNextProbeWaitsForItsSlot() {
+        val interrupted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val first = AtomicBoolean(true)
+        socket.beforeCommand = {
+            if (first.getAndSet(false)) {
+                try {
+                    release.await()
+                } catch (_: InterruptedException) {
+                    interrupted.countDown()
+                    check(release.await(2, SECONDS))
+                    throw InterruptedException()
+                }
+            }
+        }
+        socket.onWrite = { reply(0) }
+        try {
+            assertNull(
+                runBlocking {
+                    withTimeoutOrNull(250) { runInterruptible(Dispatchers.IO) { adapter.probeLiveness(5_000) } }
+                },
+            )
+            assertTrue(interrupted.await(1, SECONDS))
+            val live = AtomicReference<Boolean>()
+            val retry = Thread { live.set(adapter.probeLiveness(2_000)) }.apply { start() }
+            retry.join(100)
+            assertTrue(retry.isAlive)
+            release.countDown()
+            retry.join(2_000)
+            assertEquals(true, live.get())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test(timeout = 5_000)
+    fun probeDeadlineInterruptsBlockedCommandSubmission() {
+        val entered = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        socket.beforeCommand = { name ->
+            if (name == "clientinfo") {
+                entered.countDown()
+                try {
+                    release.await()
+                } catch (error: InterruptedException) {
+                    interrupted.countDown()
+                    throw error
+                }
+            }
+        }
+
+        try {
+            assertFalse(adapter.probeLiveness(250))
+            assertEquals(0L, entered.count)
+            assertTrue(interrupted.await(2, SECONDS))
+        } finally {
+            release.countDown()
+        }
+    }
+
     private fun reply(code: Int) {
         socket.process(socket, SingleCommand.parse(ProtocolRole.SERVER, "error id=$code msg=private-error"))
     }
@@ -219,10 +310,14 @@ class Ts3jTextCommandsTest {
     private class CapturingSocket : StateAwareTeamspeakClientSocket() {
         val writes = CopyOnWriteArrayList<String>()
         val moveEnqueued = CountDownLatch(1)
+        val probeEnqueued = CountDownLatch(1)
+        var beforeCommand: (String) -> Unit = {}
 
         override fun executeCommand(command: Command): CommandResponse<Iterable<SingleCommand>> {
+            beforeCommand(command.name)
             val response = super.executeCommand(command)
             if (command.name == "clientmove") moveEnqueued.countDown()
+            if (command.name == "clientinfo") probeEnqueued.countDown()
             return response
         }
 

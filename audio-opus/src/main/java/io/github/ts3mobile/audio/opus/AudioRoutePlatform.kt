@@ -20,6 +20,8 @@ internal interface AudioRoutePlatform {
 
     fun isAvailable(routeId: Int): Boolean
 
+    fun canReuseBluetoothCall(routeId: Int): Boolean
+
     fun selectBluetoothCall(routeId: Int): Boolean
 
     fun clearBluetoothCall()
@@ -37,7 +39,7 @@ internal interface AudioRoutePlatform {
 internal class AndroidAudioRoutePlatform(context: Context) : AudioRoutePlatform {
     private val context = context.applicationContext
     private val manager = this.context.getSystemService(AudioManager::class.java)
-    private val bluetoothCall = BluetoothCallRoute(manager)
+    private val bluetoothCall = AndroidBluetoothCallPlatform(this.context, manager)
     private val handler = Handler(Looper.getMainLooper())
     private val bluetoothMonitor = BluetoothRouteMonitor(this.context, handler)
     private var registered = false
@@ -105,9 +107,12 @@ internal class AndroidAudioRoutePlatform(context: Context) : AudioRoutePlatform 
     override fun isAvailable(routeId: Int): Boolean =
         routeId == SYSTEM_AUDIO_ROUTE_ID || preferredOutput(routeId) != null || bluetoothCall.outputs().any { it.id == routeId }
 
-    override fun selectBluetoothCall(routeId: Int): Boolean = bluetoothCall.select(routeId)
+    override fun selectBluetoothCall(routeId: Int): Boolean =
+        bluetoothCall.outputs().any { it.id == routeId } && bluetoothCall.route.select(routeId)
 
-    override fun clearBluetoothCall() = bluetoothCall.clear()
+    override fun canReuseBluetoothCall(routeId: Int): Boolean = bluetoothCall.route.canReuse(routeId)
+
+    override fun clearBluetoothCall() = bluetoothCall.route.clear()
 
     override fun preferredOutput(routeId: Int): AudioDeviceInfo? = outputs().firstOrNull { it.id == routeId }
 

@@ -2,8 +2,17 @@
 # Do not commit local.properties; it may contain a private SDK installation path.
 sdk.dir=C:\\Android\\Sdk
 
-# Bluetooth playback A/B candidate (Gradle CLI only, omitted = false):
-# ./gradlew -PbluetoothStandardOutputExperiment=true :app:assembleRelease
+# Bluetooth playback A/B rollback (Gradle CLI only, omitted = true):
+# ./gradlew -PbluetoothStandardOutputExperiment=false :app:assembleRelease
+
+# A2DP/LE media + built-in microphone recording source A/B (Debug only, omitted = false):
+# ./gradlew -PaudioComparison=true -PbluetoothMediaRecognitionExperiment=true :app:assembleDebug
+
+# Dynamic speech playout A/B candidate (Gradle CLI only, Debug only, omitted = false):
+# ./gradlew -PdynamicSpeechPlayoutExperiment=true :app:assembleDebug
+
+# Install-alongside audio comparison APK (Gradle CLI only, Debug only):
+# ./gradlew -PaudioComparison=true :app:assembleDebug
 
 # Desktop identity QA probe in a minified build (Gradle CLI only, omitted = false):
 # ./gradlew -PdesktopIdentityImportExperiment=true :app:assembleRelease

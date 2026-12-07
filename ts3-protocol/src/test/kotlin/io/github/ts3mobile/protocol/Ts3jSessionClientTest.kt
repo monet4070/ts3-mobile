@@ -10,7 +10,9 @@ import com.github.manevolent.ts3j.protocol.PacketKind
 import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
 import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
 import com.github.manevolent.ts3j.protocol.packet.statistics.PacketStatistics
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -212,6 +214,43 @@ class Ts3jSessionClientTest {
         assertFalse(runBlocking { client.verifyLiveness(100L) })
         assertEquals(0, socket.livenessProbes)
     }
+
+    @Test(timeout = 5_000)
+    fun cancellingAProbeInterruptsTheUnderlyingIoWait() =
+        runBlocking {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val interrupted = CountDownLatch(1)
+            val socket =
+                FakeSocket().apply {
+                    beforeLiveness = {
+                        entered.countDown()
+                        try {
+                            release.await()
+                        } catch (error: InterruptedException) {
+                            interrupted.countDown()
+                            throw error
+                        }
+                    }
+                }
+            val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+            try {
+                client.connect(testConfig(), Ts3IdentityCodec.generate(), RecordingListener())
+                val attempt =
+                    async(kotlinx.coroutines.Dispatchers.Default) {
+                        withTimeoutOrNull(1_000) { client.verifyLiveness(30_000) }
+                    }
+                try {
+                    assertTrue(entered.await(2, SECONDS))
+                    assertTrue(interrupted.await(2, SECONDS))
+                    assertNull(attempt.await())
+                } finally {
+                    release.countDown()
+                }
+            } finally {
+                client.close()
+            }
+        }
 
     @Test
     fun transportConnectedTracksTheLiveSocketWithoutProbing() {
@@ -890,9 +929,11 @@ class Ts3jSessionClientTest {
 
         var livenessResult = true
         var livenessProbes = 0
+        var beforeLiveness: () -> Unit = {}
 
         override fun probeLiveness(timeoutMs: Long): Boolean {
             livenessProbes++
+            beforeLiveness()
             return livenessResult
         }
 

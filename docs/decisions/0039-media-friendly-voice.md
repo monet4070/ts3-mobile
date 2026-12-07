@@ -59,3 +59,19 @@ preference migration is needed. This replaces the routing and focus policy in [A
   channel. During speech and PTT, verify SCO input and output and confirm remote pickup from
   the headset. Switch back and verify media output and the previous microphone. Disconnect the
   headset and the session separately to verify call release and listening safety.
+
+## 1.3.1 Update (2026-12-06)
+
+- When Bluetooth output is expected, standard builds now default to Android's standard
+  `AudioTrack` performance mode (`PERFORMANCE_MODE_NONE`), 160–240 ms requested capacity, a
+  40 ms startup threshold target, and an 8-second silence-cushion keep-alive between
+  utterances on Bluetooth media (wired/speaker outputs stay low-latency). Early
+  `ACTION_AUDIO_BECOMING_NOISY` protection covers warm keep-alive tracks and Bluetooth
+  detected under the system route.
+- Slow Bluetooth `AudioTrack.start()` calls refresh `PlaybackSession`'s monotonic clock after
+  track start and receive a 500 ms first-speech recovery grace when no speech frames have been
+  submitted yet, preventing drain-thrashing after a startup budget reset.
+- Classic SCO call routing serializes communication-route ownership across service instances,
+  checks live SCO input on every positive read, and defers call-route release until output
+  retirement finishes. The Bluetooth media `VOICE_RECOGNITION` capture experiment remains
+  disabled in release builds.

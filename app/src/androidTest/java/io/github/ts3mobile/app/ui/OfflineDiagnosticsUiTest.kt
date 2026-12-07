@@ -50,6 +50,16 @@ class OfflineDiagnosticsUiTest {
         rule.onNodeWithText("Mark an audio interruption").performScrollTo().assertIsNotEnabled()
     }
 
+    @Test fun chineseDiagnosticsDistinguishNoSavedAudioFromNoFailures() {
+        val fixture = UiFixture()
+        rule.setContent { fixture.Render(locale = "zh-CN") }
+        rule.openAppSettings("更多选项", "设置")
+        rule.onNodeWithText("诊断").performScrollTo().performClick()
+        rule.onNodeWithText("尚未保存").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("无失败记录").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("NONE").assertDoesNotExist()
+    }
+
     @Test fun chineseLargeTextRetainedHistoryShowsStorageFailureAndReachableActions() {
         val fixture = UiFixture()
         fixture.state.value =

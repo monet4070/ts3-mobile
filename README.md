@@ -4,39 +4,35 @@
 [![Latest release](https://img.shields.io/github/v/release/monet4070/ts3-mobile?label=release)](https://github.com/monet4070/ts3-mobile/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.3.0 Release Notes](docs/release/1.3.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
+[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
 
 **Use TeamSpeak 3 on Android: join voice channels, exchange messages, talk over other apps with floating PTT, browse channel files, and save your usual servers.**
 
-> **Current version: 1.3.0 (versionCode 17, Android 8.0+)**
-> Compared with 1.2.0 (code 16), 1.3.0 adds **connected floating PTT**, **separate input and output audio device selection (including LE Audio and explicit Bluetooth call headset mic)**, **read-only channel files and chat attachments**, **opt-in local chat history**, **bookmark credential isolation and offline channel lists**, and **on-demand feature help**, along with **Wi-Fi ↔ mobile data session preservation** and **Bluetooth safeguard hardening**.
-> See the [1.3.0 Release Notes](docs/release/1.3.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), [Installation & Upgrades](docs/INSTALLATION.md#english), and [Verification Status](docs/release/CANDIDATE_STATUS_2026-11-25.md) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
+> **Current version: 1.3.1 (versionCode 18, Android 8.0+)**
+> Compared with 1.3.0 (code 17), 1.3.1 fixes **floating PTT disappearing during long idle listening** (with lock-screen pause/restore and explicit listen-only recovery), defaults Bluetooth listening to Android's **standard output profile with 8-second media keep-alive and slow-start drain protection**, strengthens **Wi-Fi → mobile data handoff survival** (8-second grace plus transient UDP routing error tolerance), and hardens **background speech wake/Wi-Fi locks, SCO routing, session concurrency, and corrupt local archive recovery**.
+> See the [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), [Installation & Upgrades](docs/INSTALLATION.md#english), and [Verification Status](docs/release/CANDIDATE_STATUS_2026-12-06.md) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
 
 ## Contents
 
-[What's new in 1.3.0](#whats-new-in-130-vs-120) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
+[What's new in 1.3.1](#whats-new-in-131-vs-130) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
 
 ---
 
-## What's new in 1.3.0 (vs 1.2.0)
+## What's new in 1.3.1 (vs 1.3.0)
 
-### New features
+### Floating PTT stability & recovery
 
-- **Connected floating PTT:** Open the overlay from Settings or recall it from the active connection notification. Choose **Standard** or **Minimal** overlay styles, expand to see up to three active speakers (`+N` overflow) in one compact row and switch mic modes, and optionally enable **Auto-show when leaving the app** (Home or Back on the main screen on Android 12+). Showing the overlay never starts recording.
-- **Separate input and output audio devices:** Open **Settings → Input and output devices** to choose physical microphones (built-in position labels and duplicate numbering, without raw addresses) separately from playback devices, including independent **Bluetooth LE Audio** input/output when supported and an explicit, non-persisted **Bluetooth call (use headset microphone)** option for classic SCO headsets.
-- **Read-only channel files, chat attachments, and server images:** Browse channel files and explicitly download files or supported same-server chat attachments (up to 20 MiB per file, length-verified before saving via Android's file picker). Tap an available avatar in the Users list or a custom channel icon to preview it.
-- **Opt-in local chat history and BBCode formatting:** Enable **Settings → Local chat history** (off by default) to save eligible new text in a bounded local encrypted archive browsable offline per identity. Chat renders basic TeamSpeak BBCode, keeps raw text when copying, and confirms external link destinations before opening.
-- **Bookmark credential isolation and offline channel lists:** Editing a bookmark's host or port clears saved passwords and the old default channel from the draft (editing only the channel keeps the server password). Save a connected server's channel list for offline default-channel picking, and **Connect now** no longer replaces an active session.
-- **On-demand feature help and actual-device panel:** Open **Settings → Help and about → Feature help** offline with control highlights (never opens automatically on launch). **Settings → Voice playback** defaults to **Stability first** for unset installs (preserving saved profiles) and adds a read-only **Audio devices in use** panel plus redacted timing diagnostics.
-- **Settings and Identity polish:** **Identity and backups** offers direct **Create encrypted backup** and **Restore from backup** actions; standardized switches, readouts, and narrow-screen/large-font reflow across Settings.
+- **Stays visible during long idle listening:** Separated overlay visibility from microphone eligibility and capture caps—staying idle in the same session and channel no longer hides the overlay after 5 minutes or when the launching background Activity is destroyed.
+- **Explicit listen-only recovery & lock-screen handling:** Keeps the 60-second press and 5-minute continuous/gate caps (releasing the mic while leaving the overlay visible). Screen lock hides and pauses capture, then restores on unlock; revocation or real reconnects degrade cleanly to **Listen only · Tap to restore talk** / **Reconnecting** without silent recording.
+- **Notification permission checks:** **Settings → Floating PTT → Permissions** checks app notifications and the **TeamSpeak connection** channel separately with an **Open notification settings** shortcut.
 
-### Fixes and reliability hardening
+### Bluetooth playback, handoff & reliability hardening
 
-- **Wi-Fi ↔ mobile data handoff and clone-limit (`521`) recovery:** Holds the original server session briefly (up to 2 seconds) during unblocked network drops and probes it on the new network to continue without reconnecting when possible. Fixed a ts3j initialization race that masked server rejections (`521`) as retryable interrupts; a confirmed network-switch reconnect hitting `521` now waits 60 seconds and retries once cleanly.
-- **Bluetooth and playback safeguards:** Continuously detects unnotified Bluetooth auto-route fallbacks to apply safety mute, retires idle delayed Bluetooth tracks cleanly, bounds stale-packet eviction to 360 ms, and moves local mic trial cleanup and diagnostics I/O off the main thread.
-- **Session, storage, and export reliability:** Preserves user mic tuning and diagnostics across disconnects, hardens exit/reconnect concurrency and channel-move timeouts, protects local chat history across clock rollbacks, retains verified downloads across screen recreation, preserves existing bookmarks on size-limit errors, isolates diagnostic exports, and adds playback/update DataStores to backup exclusions.
+- **Standard Bluetooth output & slow-start fix:** Bluetooth playback now defaults to Android's standard `AudioTrack` mode (`PERFORMANCE_MODE_NONE`, 160–240 ms buffer, 40 ms startup threshold, 8-second media keep-alive) and fixes slow-start drain-thrashing when Bluetooth A2DP startup exceeds 100 ms. Becoming-noisy safety muting also protects warm keep-alive and system-route Bluetooth tracks.
+- **Stronger Wi-Fi ↔ mobile data handoff:** Extended default-network drop grace to 8 seconds and absorbed transient UDP routing errors (`ENETUNREACH` / `EPERM`, etc.) while connected so Break-Before-Make handoffs do not prematurely abort the live session.
+- **Background power, SCO, concurrency & storage recovery:** Added speech-scoped CPU and Android 10+ low-latency Wi-Fi locks (released during keep-alive/silence), serialized SCO route ownership with live post-read checks, dedicated liveness-probe scheduling, explicit foreground-start retry prompts, and confirmed **Clear local data** recovery for unreadable bookmark/offline-channel archives.
 
-> Full list in [1.3.0 Release Notes](docs/release/1.3.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md).
+> Full list in [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.3.0 feature notes remain in [1.3.0 Release Notes](docs/release/1.3.0/RELEASE_NOTES.md).
 
 ---
 
@@ -161,7 +157,7 @@ While joined to a channel, open **More options → Settings → Floating PTT**, 
 - **Overlay styles:** Choose **Standard overlay** (default; displays one active speaker's nickname when collapsed) or **Minimal overlay** (two-icon collapsed style).
 - **Controls:** Drag the left area to move the overlay, or tap it to expand a compact fixed-height row showing up to three active speakers (`+N` overflow) and microphone mode switches. Only **Hold** mode transmits when pressing the right-hand target; in other modes that target only shows live microphone status.
 - **Auto-show:** Enable **Auto-show when leaving the app** (off by default) to display the overlay when going Home or using Back on the main screen (Android 12+) while joined to a channel with the microphone idle. Showing or recalling the overlay never starts recording or changes active capture.
-- **Safety stops:** Locking the screen, leaving the channel, or returning to the app ends floating capture. An active local microphone test blocks concurrent floating capture.
+- **Safety stops & recovery:** Idle listening keeps the overlay visible in the same session and channel while enforcing the 60-second press and 5-minute continuous/gate caps. Screen lock hides the overlay and stops capture, restoring on unlock (degrading to **Listen only · Tap to restore talk** after 10 minutes locked, revocation, or reconnect). Leaving the channel or returning to the app ends floating capture, and an active local microphone test blocks concurrent floating capture.
 
 ### Adjust input and output
 
@@ -246,8 +242,8 @@ Open **Choose a saved server** on the connection form or **More options → Serv
 ## Away, background and handoff
 
 - **Away status:** Tap the coffee-cup/clock icon → select **Away** with an optional message → **Apply status**. Warm emphasis appears after server confirmation. Away never stops voice capture or listening; use the microphone controls when stepping away.
-- **Wi-Fi ↔ mobile data handoff:** Home, switching apps, and screen lock preserve the active session. During brief default-network drops (up to 2 seconds unless explicitly blocked), TS3 keeps the original session and audio and probes the server on the returning network; if the original session responds, it continues without reconnecting (voice may briefly pause). Otherwise normal recovery runs, including a single 60-second deferred retry when a confirmed network switch hits a clone-limit (`521`) refusal.
-- **Background voice check:** Open **More options → Settings → Background voice check** to review battery optimization status, jump to system settings, and optionally enable **CPU awake** (cannot override all Android/OEM restrictions).
+- **Wi-Fi ↔ mobile data handoff:** Home, switching apps, and screen lock preserve the active session. During brief default-network drops (up to 8 seconds unless explicitly blocked), TS3 keeps the original session and audio while tolerating transient UDP routing errors and probes the server on the returning network; if the original session responds, it continues without reconnecting (voice may briefly pause). Otherwise normal recovery runs, including a single 60-second deferred retry when a confirmed network switch hits a clone-limit (`521`) refusal.
+- **Background voice check:** Incoming speech temporarily keeps the CPU awake during a connection. Open **More options → Settings → Background voice check** to review system battery settings and optionally enable **CPU awake** during quiet periods. Android and device battery policies still apply.
 - **Clean disconnect:** The connection notification offers **Mute listening**, **Resume listening**, **Show PTT**, and **Disconnect**. Always disconnect via the app or notification rather than swiping the task away; if you hit an identity connection-limit refusal, wait at least 60 seconds before manually retrying.
 
 ## Settings and the More menu

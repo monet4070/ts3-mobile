@@ -45,7 +45,7 @@ internal class Ts3jTextCommands(
         canSubmit: () -> Boolean,
         onResponse: (Iterable<SingleCommand>) -> Unit = {
         },
-    ): TextSendOutcome = runner.execute(command, timeoutMs, canSubmit, onResponse)
+    ): TextSendOutcome = runner.execute(command, timeoutMs, canSubmit, onResponse = onResponse)
 }
 
 internal fun channelTextCommand(

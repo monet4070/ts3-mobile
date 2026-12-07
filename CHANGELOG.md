@@ -5,6 +5,33 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
+## 1.3.1 (versionCode 18)
+
+[English Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.3.1/RELEASE_NOTES_ZH.md) ·
+[Verification Status & Release Gates / 验收状态](docs/release/CANDIDATE_STATUS_2026-12-06.md)
+
+### Changed
+
+- **Standard Bluetooth playback by default:** When Bluetooth output is expected, release builds now default to Android's standard `AudioTrack` performance mode (`PERFORMANCE_MODE_NONE`), 160–240 ms requested buffer capacity, a 40 ms startup threshold target, and an 8-second Bluetooth media keep-alive cushion between utterances. Wired/speaker low-latency output and the 240 ms per-speaker receive budget remain unchanged; dynamic speech playout, fixed 130 ms, and `VOICE_RECOGNITION` experiments remain disabled in standard release builds.
+- **Speech-scoped background CPU and Wi-Fi locks:** Renews a timed CPU wake lock during active incoming speech and acquires an Android 10+ low-latency Wi-Fi lock while on Wi-Fi during active speech, releasing both on Bluetooth keep-alive or silence with bounded retry for transient Wi-Fi lock release failures.
+- **Floating PTT permission diagnostics and lifecycle telemetry:** **Settings → Floating PTT → Permissions** checks app notifications and the **TeamSpeak connection** channel separately with a direct **Open notification settings** action; offline diagnostics add closed numeric `FLOATING_PTT_EVENT` reason codes and explicit empty states when no failure or audio save exists.
+- **Password field hygiene:** Channel password dialogs hold input strictly in composition memory; connection, bookmark, invite, and channel password fields disable autocorrect consistently.
+
+### Fixed
+
+- **Floating PTT disappearing during long idle listening:** Separated overlay display intent (`FloatingPttLifecycle`), foreground microphone eligibility (`ConnectedPttPreparation`), and bounded capture (`FloatingPttPresses`). Idle listening in the same session and channel no longer dismisses the overlay after 5 minutes or when the launching background Activity is destroyed. Retained the 60-second press and 5-minute continuous/gate caps while leaving the overlay visible on timeout; added screen-lock pause and unlock restore (degrading to listen-only after 10 minutes locked or after revocation/reconnect), single bounded reattach on unexpected detachment, and explicit **Listen only · Tap to restore talk** / **Reconnecting** states backed by the visible private entry.
+- **Bluetooth slow-start drain-thrashing:** Refreshed `PlaybackSession`'s monotonic clock after blocking `AudioTrack.start()` calls and granted a 500 ms first-speech recovery window when `submittedFrames == 0` so a startup budget reset on slow Bluetooth A2DP starts does not retire and recreate outputs in a loop.
+- **Wi-Fi → mobile data handoff drops:** Extended default-network drop grace from 2 seconds to 8 seconds and updated `StateAwareTeamspeakClientSocket` to absorb transient datagram routing errors (`ENETUNREACH`, `EHOSTUNREACH`, `EPERM`, `ENETDOWN`, etc.) while connected without aborting ts3j reader/microphone loops, while preserving immediate failures for handshake, closed sockets, and non-transient errors.
+- **Bluetooth safety mute, receive queue, and SCO routing:** Extended `ACTION_AUDIO_BECOMING_NOISY` safety muting to warm Bluetooth keep-alive tracks and Bluetooth detected under the system route; adjusted receive input-queue residence to 120 ms (150 ms for Bluetooth) so individual packet expiry releases only that packet's lease; parked idle playback workers with audio thread priority; serialized SCO call-route ownership, validated live SCO input on every positive read, and deferred Android call-route release until track retirement finishes.
+- **Session concurrency, notifications, and corrupt storage recovery:** Dedicated a separate worker slot for read-only liveness probes; cancelled in-flight channel moves/restores on transport loss, exit, or replacement; surfaced an explicit retry prompt when Android declines a foreground connection start; hardened private-message and rejected-start notification cleanup; serialized capture snapshot delivery outside the lifecycle monitor and kept the microphone foreground type until capture teardown finishes; added confirmed **Clear local data** recovery (re-validating ciphertext inside the clear transaction) for permanently unreadable bookmark or offline-channel archives while auto-resetting damaged non-keyed DataStore preferences.
+
+### 中文摘要（1.3.1 对比 1.3.0）
+
+- **浮窗 PTT 稳定常驻与安全降级**：拆分浮窗显示意图、麦克风前台资格与有界采集租约，长时间空闲收听或后台启动页被回收后浮窗不再自动消失；保留 60 秒按住／5 分钟常开与门控采集硬上限，锁屏自动暂停并在解锁后恢复（锁屏超 10 分钟、系统撤权或真重连降级为 **仅收听 · 点按恢复发话**／**重连中**）；设置页新增应用通知与 **TeamSpeak 连接** 通知类别自检及跳转。
+- **蓝牙默认标准音轨与慢起播修复**：蓝牙输出默认采用 Android 标准音轨（`PERFORMANCE_MODE_NONE`）、160–240 ms 缓冲、40 ms 起播目标与 8 秒句间静音垫保活，修复蓝牙 A2DP 慢起播触发预算重置后的连续循环退役，同时加固无回调／保活音轨防外放静音、输入队列单包过期与 SCO 通话路由切换（弱网动态时间拉伸、固定 130 ms 与 `VOICE_RECOGNITION` 实验保持关闭）。
+- **Wi-Fi ↔ 移动数据切网保活增强**：默认网络中断宽限延长至 8 秒，已连接状态下容忍 `ENETUNREACH`／`EPERM` 等瞬时 UDP 路由错误而不打断保活与发麦循环，提高 Break-Before-Make 切网保活成功率。
+- **后台电源、并发与本地存储恢复**：播放期间按需持定时 CPU 锁与 Android 10+ 低延迟 Wi-Fi 锁并在静默／保活时释放；加固只读探活并发、拒连提示、私信通知与停麦清理；损坏的加密收藏／离线频道保留原档并提供二次确认 **清空本地数据**，密码字段统一禁用自动纠错。
+
 ## 1.3.0 (versionCode 17)
 
 [English Release Notes](docs/release/1.3.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.3.0/RELEASE_NOTES_ZH.md) ·

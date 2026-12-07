@@ -50,6 +50,7 @@ internal enum class DiagnosticEventKind {
     PLAYBACK_FAILED,
     HISTORY_WRITE_FAILED,
     NETWORK_HANDOFF_RETRY_DEFERRED,
+    FLOATING_PTT_EVENT,
 }
 
 internal data class DiagnosticEvent(

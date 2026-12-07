@@ -31,6 +31,8 @@ internal class ProbeOverlay(
     private val holdLabel: Int,
     private val selectMode: ((MicrophoneMode) -> Unit)? = null,
     private val minimalStyle: Boolean = false,
+    private val windowVisibilityChanged: ((Boolean) -> Unit)? = null,
+    private val restoreTalk: (() -> Unit)? = null,
 ) {
     private val windowContext by lazy {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -63,6 +65,8 @@ internal class ProbeOverlay(
                     ::displayChanged,
                     selectMode?.let { ::changeMode },
                     minimalStyle,
+                    windowVisibilityChanged?.let { ::visibilityChanged },
+                    restoreTalk,
                 )
             val params = buildLayout()
             attachGestures(view, params)
@@ -109,6 +113,7 @@ internal class ProbeOverlay(
         params: WindowManager.LayoutParams,
     ) {
         view.microphone.setOnTouchListener { target, event ->
+            if (view.reconnecting || view.listenOnly) return@setOnTouchListener false
             if (view.mode != null && view.mode != MicrophoneMode.PUSH_TO_TALK) return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> if (event.pointerCount == 1 && target.isShown && active == null) active = press()
@@ -246,12 +251,24 @@ internal class ProbeOverlay(
         }
     }
 
+    private fun visibilityChanged(
+        view: ProbeOverlayCard,
+        visible: Boolean,
+    ) {
+        if (card === view) {
+            if (!visible) cancel()
+            windowVisibilityChanged?.invoke(visible)
+        }
+    }
+
     private fun lost(view: ProbeOverlayCard) {
         if (card === view) {
             hide()
             windowLost()
         }
     }
+
+    fun cancelActivePress() = cancel()
 
     fun renderLabel(
         label: Int,

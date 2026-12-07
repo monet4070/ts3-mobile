@@ -3,6 +3,7 @@ package io.github.ts3mobile.audio.opus
 internal class VoiceReceiveQueue(
     private val inspect: (ByteArray) -> OpusPacketInfo = NativeOpusInfo::inspect,
     val budget: ReceiveMediaBudget = ReceiveMediaBudget(),
+    private val bluetoothExpected: () -> Boolean = { false },
 ) {
     private val arrivals = linkedMapOf<Int, Long>()
     private val frames = ArrayDeque<QueuedFrame>()
@@ -44,8 +45,9 @@ internal class VoiceReceiveQueue(
             if (gap > 60_000_000L) budget.stats.count(AudioReceiveCounter.ARRIVAL_GAPS_OVER_60_MS)
         }
         if (arrivals.size > ReceivePolicy.MAX_TRACKED_CLIENTS) arrivals.remove(arrivals.keys.first())
-        prune(now)
-        if (isExpired(queued, now)) {
+        val maxAge = maxAgeNanos()
+        prune(now, maxAge)
+        if (now - queued.arrivalNanos > maxAge) {
             budget.stats.stalePackets.incrementAndGet()
             return false
         }
@@ -88,7 +90,7 @@ internal class VoiceReceiveQueue(
         canPoll: () -> Boolean = { true },
     ): QueuedFrame? {
         if (!canPoll()) return null
-        prune(now)
+        prune(now, maxAgeNanos())
         val queued = frames.removeFirstOrNull() ?: return null
         budget.stats.maximum(budget.stats.maxInputAgeNanos, now - queued.arrivalNanos)
         return queued.copy(transferredAt = now)
@@ -110,11 +112,14 @@ internal class VoiceReceiveQueue(
         budget.clear()
     }
 
-    private fun prune(now: Long) {
+    private fun prune(
+        now: Long,
+        maxAge: Long,
+    ) {
         val iterator = frames.iterator()
         while (iterator.hasNext()) {
             val queued = iterator.next()
-            if (isExpired(queued, now)) {
+            if (now - queued.arrivalNanos > maxAge) {
                 iterator.remove()
                 queued.lease?.release()
                 budget.stats.stalePackets.incrementAndGet()
@@ -124,8 +129,5 @@ internal class VoiceReceiveQueue(
         }
     }
 
-    private fun isExpired(
-        queued: QueuedFrame,
-        now: Long,
-    ): Boolean = now - queued.arrivalNanos > ReceivePolicy.INPUT_AGE_NANOS
+    private fun maxAgeNanos(): Long = if (bluetoothExpected()) ReceivePolicy.BLUETOOTH_INPUT_AGE_NANOS else ReceivePolicy.INPUT_AGE_NANOS
 }

@@ -37,6 +37,7 @@ data class TeamSpeakServiceState(
     val statusMessage: UserMessage? = null,
     val bookmarkConnection: BookmarkConnection? = null,
     val actualAudioDevices: ActualAudioDevices = ActualAudioDevices(),
+    val restoringChannelAfterReconnect: Boolean = false,
 )
 
 val TeamSpeakServiceState.hasPlaybackFailure: Boolean

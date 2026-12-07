@@ -27,7 +27,10 @@ data class DefaultNetworkState(
     val networkKey: String? = null,
     val generation: Long = 0L,
     val transport: DiagnosticNetwork = DiagnosticNetwork.UNKNOWN,
+    val hasWifiTransport: Boolean = transport == DiagnosticNetwork.WIFI,
 ) {
+    internal val isWifiAvailable: Boolean get() = isAvailable && hasWifiTransport
+
     companion object {
         val Unknown = DefaultNetworkState()
     }
@@ -49,6 +52,7 @@ internal class DefaultNetworkStateTracker {
     private var internetCapability: Boolean? = null
     private var blocked = false
     private var transport = DiagnosticNetwork.UNKNOWN
+    private var hasWifiTransport = false
 
     val current: DefaultNetworkState
         get() = snapshot()
@@ -61,6 +65,7 @@ internal class DefaultNetworkStateTracker {
             // not usable and not a loss.
             internetCapability = null
             transport = DiagnosticNetwork.UNKNOWN
+            hasWifiTransport = false
             blocked = false
         }
         return snapshot()
@@ -70,10 +75,12 @@ internal class DefaultNetworkStateTracker {
         key: String,
         hasInternet: Boolean,
         transport: DiagnosticNetwork = DiagnosticNetwork.UNKNOWN,
+        hasWifiTransport: Boolean = transport == DiagnosticNetwork.WIFI,
     ): DefaultNetworkState {
         if (key != currentKey) return snapshot()
         internetCapability = hasInternet
         this.transport = transport
+        this.hasWifiTransport = hasWifiTransport
         return snapshot()
     }
 
@@ -101,6 +108,7 @@ internal class DefaultNetworkStateTracker {
         currentKey = null
         internetCapability = null
         transport = DiagnosticNetwork.UNKNOWN
+        hasWifiTransport = false
         blocked = false
     }
 
@@ -114,6 +122,7 @@ internal class DefaultNetworkStateTracker {
             networkKey = key,
             generation = generation,
             transport = transport,
+            hasWifiTransport = hasWifiTransport,
         )
     }
 }

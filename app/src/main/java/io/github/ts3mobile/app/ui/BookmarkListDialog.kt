@@ -36,6 +36,7 @@ internal fun BookmarkListDialog(
     onReload: () -> Unit,
     onDismiss: () -> Unit,
     onSaveCurrent: (() -> Unit)? = null,
+    onReset: (() -> Unit)? = null,
 ) {
     val available = !state.loading && !state.busy
     InputDialog(
@@ -70,6 +71,14 @@ internal fun BookmarkListDialog(
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(stringResource(R.string.bookmark_failed), color = MaterialTheme.colorScheme.onErrorContainer)
                             FeatureAction(UiIcon.Refresh, stringResource(R.string.bookmark_reload), onReload, enabled = available)
+                            if (onReset != null && state.storageUnreadable) {
+                                FeatureAction(
+                                    UiIcon.Trash,
+                                    stringResource(R.string.bookmark_reset_local_data),
+                                    onReset,
+                                    enabled = available,
+                                )
+                            }
                         }
                     }
                 }

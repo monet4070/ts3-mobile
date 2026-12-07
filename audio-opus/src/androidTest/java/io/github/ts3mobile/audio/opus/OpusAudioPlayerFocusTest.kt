@@ -15,9 +15,59 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(AndroidJUnit4::class)
 class OpusAudioPlayerFocusTest {
+    @Test
+    fun frameAdmissionContinuesWhilePreviousOutputIsBeingMuted() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val muteEntered = CountDownLatch(1)
+        val releaseMute = CountDownLatch(1)
+        val head = AtomicLong()
+        val output =
+            object : PlaybackOutput {
+                override val playbackHead get() = head.get()
+
+                override fun muteImmediately() {
+                    muteEntered.countDown()
+                    check(releaseMute.await(5, TimeUnit.SECONDS))
+                }
+
+                override fun start() = Unit
+
+                override fun discard() = Unit
+
+                override fun close() = Unit
+
+                override fun write(
+                    samples: ShortArray,
+                    offset: Int,
+                    count: Int,
+                ): Int {
+                    head.addAndGet(count.toLong())
+                    return count
+                }
+            }
+        val encoded = NativeOpusEncoder().use { it.encode(ShortArray(OPUS_FRAME_SAMPLES)) }
+        OpusAudioPlayer(context, reference = null, outputFactory = { output }).use { player ->
+            player.start()
+            submitBurst(player, encoded)
+            assertTrue(waitUntil { player.status == PlaybackStatus.PLAYING })
+            val changeProfile = FutureTask { player.setReceiveDelayProfile(ReceiveDelayProfile.STABILITY) }
+            Thread(changeProfile, "fixture-change-profile").start()
+            try {
+                assertTrue(muteEntered.await(2, TimeUnit.SECONDS))
+                val submit = FutureTask { player.submit(VoiceFrame(TEST_CLIENT_ID, 6, VoiceCodec.OPUS_VOICE, encoded, false)) }
+                Thread(submit, "fixture-receive-frame").start()
+                submit.get(2, TimeUnit.SECONDS)
+            } finally {
+                releaseMute.countDown()
+                changeProfile.get(5, TimeUnit.SECONDS)
+            }
+        }
+    }
+
     @Test
     fun closeRejectsAStartThatResumesAfterConfigurationWasRead() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

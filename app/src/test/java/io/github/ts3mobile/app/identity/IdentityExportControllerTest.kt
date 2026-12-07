@@ -84,6 +84,25 @@ class IdentityExportControllerTest {
             assertEquals(Ts3IdentityCodec.inspect(material), controller.state.value.exported)
         }
 
+    @Test fun cancellingBeforeThePickerIsClaimedLetsExportStartAgain() =
+        runTest {
+            val controller = controller()
+            controller.refresh()
+            runCurrent()
+            controller.export(password.toCharArray(), password.toCharArray())
+            runCurrent()
+            val old = checkNotNull(controller.state.value.pickerRequest)
+
+            controller.cancel()
+
+            assertFalse(controller.state.value.pickerOutstanding)
+            assertFalse(controller.claimPickerRequest(old))
+            controller.export(password.toCharArray(), password.toCharArray())
+            runCurrent()
+            assertTrue(checkNotNull(controller.state.value.pickerRequest) > old)
+            controller.close()
+        }
+
     @Test fun cancellationKeepsTheOldPickerSlotUntilItsResultAndIgnoresLateSelection() =
         runTest {
             var reads = 0

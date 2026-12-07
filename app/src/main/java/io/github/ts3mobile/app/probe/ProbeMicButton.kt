@@ -51,7 +51,7 @@ internal class ProbeMicButton(
         label.visibility = if (iconOnly) GONE else VISIBLE
         val state = lastRender ?: return
         lastRender = null
-        render(state.mode, state.status, state.recording, state.transmitting)
+        render(state.mode, state.status, state.recording, state.transmitting, state.listenOnly, state.reconnecting)
     }
 
     fun render(
@@ -59,13 +59,18 @@ internal class ProbeMicButton(
         status: Int,
         recording: Boolean,
         transmitting: Boolean,
+        listenOnly: Boolean = false,
+        reconnecting: Boolean = false,
     ) {
-        val state = State(mode, status, recording, transmitting)
+        val state = State(mode, status, recording, transmitting, listenOnly, reconnecting)
         if (lastRender == state) return
         lastRender = state
-        val hold = mode == null || mode == MicrophoneMode.PUSH_TO_TALK
+        val restoreAction = listenOnly && !reconnecting
+        val hold = !listenOnly && !reconnecting && (mode == null || mode == MicrophoneMode.PUSH_TO_TALK)
         val action =
             when {
+                reconnecting -> R.string.ptt_overlay_reconnecting
+                restoreAction -> R.string.ptt_overlay_tap_restore
                 mode == MicrophoneMode.OFF && !recording -> R.string.ptt_overlay_mic_disabled
                 mode == null && status == R.string.ptt_overlay_idle -> R.string.ptt_overlay_hold_test
                 hold && status == R.string.ptt_overlay_idle -> R.string.ptt_overlay_hold_action
@@ -74,6 +79,8 @@ internal class ProbeMicButton(
             }
         val fill =
             when {
+                reconnecting -> colors.surfaceContainerLow
+                restoreAction -> colors.secondaryContainer
                 !hold && iconOnly && transmitting -> colors.errorContainer
                 !hold -> colors.surfaceContainerLow
                 transmitting -> colors.error
@@ -82,6 +89,8 @@ internal class ProbeMicButton(
             }
         val tint =
             when {
+                reconnecting -> colors.onSurfaceVariant
+                restoreAction -> colors.onSecondaryContainer
                 !hold && iconOnly && transmitting -> colors.onErrorContainer
                 !hold && transmitting -> colors.error
                 !hold && recording -> colors.primary
@@ -90,7 +99,8 @@ internal class ProbeMicButton(
                 recording -> colors.onPrimary
                 else -> colors.onPrimaryContainer
             }
-        isEnabled = mode != MicrophoneMode.OFF
+        isEnabled = !reconnecting && (restoreAction || mode != MicrophoneMode.OFF)
+        isClickable = restoreAction
         updateIcon(state)
         icon.setColorFilter(tint.toArgb())
         label.setText(action)
@@ -100,13 +110,28 @@ internal class ProbeMicButton(
                 cornerRadius = context.probeDp(13).toFloat()
                 setColor(fill.toArgb())
             }
-        contentDescription = context.getText(if (hold) holdLabel else R.string.microphone_label)
-        ViewCompat.setStateDescription(this, context.getText(status))
+        contentDescription =
+            context.getText(
+                when {
+                    reconnecting -> R.string.ptt_overlay_reconnecting
+                    restoreAction -> R.string.ptt_overlay_listen_only_status
+                    hold -> holdLabel
+                    else -> R.string.microphone_label
+                },
+            )
+        val stateText =
+            when {
+                reconnecting -> R.string.ptt_overlay_reconnecting
+                restoreAction -> R.string.ptt_overlay_listen_only_status
+                else -> status
+            }
+        ViewCompat.setStateDescription(this, context.getText(stateText))
     }
 
     private fun updateIcon(state: State) {
         val drawable =
             when {
+                state.listenOnly || state.reconnecting -> R.drawable.ic_lucide_mic_off
                 state.transmitting && !iconOnly -> R.drawable.ic_lucide_audio_lines
                 state.recording || state.transmitting -> R.drawable.ic_lucide_mic
                 else -> R.drawable.ic_lucide_mic_off
@@ -116,9 +141,23 @@ internal class ProbeMicButton(
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        val mode = lastRender?.mode
-        info.className = if (mode == null || mode == MicrophoneMode.PUSH_TO_TALK) "android.widget.Button" else "android.widget.TextView"
+        val state = lastRender
+        val button =
+            when {
+                state == null -> true
+                state.reconnecting -> false
+                state.listenOnly -> true
+                else -> state.mode == null || state.mode == MicrophoneMode.PUSH_TO_TALK
+            }
+        info.className = if (button) "android.widget.Button" else "android.widget.TextView"
     }
 
-    private data class State(val mode: MicrophoneMode?, val status: Int, val recording: Boolean, val transmitting: Boolean)
+    private data class State(
+        val mode: MicrophoneMode?,
+        val status: Int,
+        val recording: Boolean,
+        val transmitting: Boolean,
+        val listenOnly: Boolean,
+        val reconnecting: Boolean,
+    )
 }

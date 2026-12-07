@@ -3,8 +3,10 @@ package io.github.ts3mobile.app.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +22,7 @@ import io.github.ts3mobile.app.bookmarks.BookmarkConnection
 import io.github.ts3mobile.app.bookmarks.BookmarkConnectionContext
 import io.github.ts3mobile.app.bookmarks.BookmarkState
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
+import io.github.ts3mobile.app.bookmarks.UnreadableBookmarkArchive
 import io.github.ts3mobile.protocol.Ts3Channel
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -118,8 +121,37 @@ class BookmarkOfflineChannelsTest {
         rule.onNode(hasText("Port") and hasSetTextAction()).performTextReplacement("9988")
         rule.onNodeWithText("Browse saved channels").performScrollTo().performClick()
         previous.complete(BookmarkChannelSnapshot(endpoint, listOf(BookmarkChannelChoice(3, "Previous port (#3)"))))
-        rule.onNodeWithText("No list saved for this server address and port.").assertIsDisplayed()
+        rule.waitUntil(5_000) { rule.onNodeWithText("No list saved for this server address and port.").isDisplayed() }
         rule.onNodeWithTag("bookmark_channel_3").assertDoesNotExist()
+    }
+
+    @Test fun unreadableCacheIsClearedOnlyAfterConfirmation() {
+        var clears = 0
+        val store =
+            object : BookmarkChannelSnapshotStore by FakeSnapshots() {
+                override suspend fun read(endpoint: BookmarkChannelEndpoint): BookmarkChannelSnapshot? {
+                    if (clears == 0) throw UnreadableBookmarkArchive(IllegalArgumentException("fixture ciphertext"))
+                    return null
+                }
+
+                override suspend fun clear() {
+                    clears++
+                }
+            }
+        rule.setContent {
+            BookmarkOfflineChannelPicker(endpoint, store, onChoose = {}, onDismiss = {})
+        }
+        val clear = rule.onNode(hasText("Clear local data") and hasClickAction())
+        clear.performClick()
+        rule.runOnIdle { assertEquals(0, clears) }
+        rule.onNodeWithText("Cancel").performClick()
+        rule.runOnIdle { assertEquals(0, clears) }
+
+        clear.performClick()
+        clear.performClick()
+
+        rule.onNodeWithText("No list saved for this server address and port.").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, clears) }
     }
 
     private class FakeSnapshots(var snapshot: BookmarkChannelSnapshot? = null) : BookmarkChannelSnapshotStore {
@@ -131,6 +163,10 @@ class BookmarkOfflineChannelsTest {
 
         override suspend fun remove(endpoint: BookmarkChannelEndpoint) {
             if (snapshot?.endpoint == endpoint) snapshot = null
+        }
+
+        override suspend fun clear() {
+            snapshot = null
         }
     }
 }

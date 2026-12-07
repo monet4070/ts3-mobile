@@ -1,8 +1,8 @@
 # Troubleshooting
 
-[简体中文](TROUBLESHOOTING_ZH.md) · [User Guide](USER_GUIDE.md) · [Install & Upgrade](INSTALLATION.md#english) · [1.3.0 Release Notes](release/1.3.0/RELEASE_NOTES.md)
+[简体中文](TROUBLESHOOTING_ZH.md) · [User Guide](USER_GUIDE.md) · [Install & Upgrade](INSTALLATION.md#english) · [1.3.1 Release Notes](release/1.3.1/RELEASE_NOTES.md)
 
-This page covers **TS3 Mobile 1.3.0 (versionCode 17)**. Earlier releases (such as 1.2.0) do not include 1.3.0 features like floating PTT, channel files/attachments, local chat history, or on-demand feature help.
+This page covers **TS3 Mobile 1.3.1 (versionCode 18)**. Earlier releases (such as 1.2.0) do not include 1.3.x features like floating PTT, channel files/attachments, local chat history, or on-demand feature help.
 
 ## Installation and connection
 
@@ -15,6 +15,7 @@ This page covers **TS3 Mobile 1.3.0 (versionCode 17)**. Earlier releases (such a
 | Still listed on server after swiping the app away | OEM task killers can bypass exit callbacks; always disconnect via the app or connection notification and allow any stale session to time out |
 | Missing search result | Search covers only the currently loaded server snapshot, subject to server visibility permissions |
 | Bookmark **Connect now** is disabled | In 1.3.0, **Connect now** does not tear down an active session; disconnect first and wait for bookmark reads/writes to settle |
+| Bookmarks or saved offline channels cannot be read | If the read error offers **Clear local data**, review the confirmation. It clears the affected on-device bookmarks or channel cache so you can save again. The two stores and your TeamSpeak identity are separate |
 | Saved bookmark passwords disappeared after editing | Expected 1.3.0 credential isolation: editing a bookmark's host or port clears the old default channel and both passwords from the draft; editing only the default channel clears only its password. Re-enter passwords for the new target, or cancel the edit to keep the original bookmark |
 
 ## Audio, Bluetooth, network handoff, and floating PTT
@@ -27,11 +28,13 @@ This page covers **TS3 Mobile 1.3.0 (versionCode 17)**. Earlier releases (such a
 | Bluetooth headset microphone is not used | In default media mixing mode, **Automatic microphone** prefers the phone mic to preserve Bluetooth media quality. To use a headset mic, open **Settings → Input and output devices**: pick **LE Audio headset microphone** if supported, or manually select **Bluetooth call (use headset microphone)** under Playback device for classic headsets (classic call mode may reduce audio quality and is not persisted across sessions) |
 | Audio quality dropped after choosing Bluetooth call, or it reset on reconnect | Lower audio quality is a standard classic Bluetooth SCO call-mode trade-off; select the regular Bluetooth output to return to media mode. Call selection is intentionally not saved for future sessions |
 | Speaker echo | Prefer headphones, lower speaker volume, and inspect device AEC status under **Settings → Microphone settings** (noise suppression and echo cancellation serve different purposes, and real AEC quality varies by phone) |
-| Brief voice pause when switching Wi-Fi ↔ mobile data | During brief default-network drops (up to 2 seconds), 1.3.0 keeps and probes the original server session to avoid reconnecting; voice may pause briefly, and normal recovery runs if the session cannot be kept |
+| Brief voice pause when switching Wi-Fi ↔ mobile data | During brief default-network drops (up to 8 seconds), TS3 keeps the original server session, tolerates transient UDP routing errors while switching bearers, and probes the server once a usable network returns; voice may pause briefly, and normal recovery runs if the session cannot be kept |
 | Screen-off disconnect | Check **Settings → Background voice check** and OEM battery settings (for example, Unrestricted). Optional CPU-awake helps but cannot guarantee indefinite survival on every ROM |
 | Capture mode resets to Hold after restart | Expected safety behavior: gain, RNNoise, AEC, and gate threshold persist once saved, but capture mode is never persisted—a new service always starts in **Hold** without recording |
 | Floating PTT does not auto-show on leaving the app | Under **Settings → Floating PTT**, grant "Display over other apps" and enable **Auto-show when leaving the app**. Join a channel with the mic idle (Back gesture trigger requires Android 12+), or tap **Show PTT** in the connection notification to recall manually |
-| Floating PTT won't transmit when pressed | Only **Hold** mode transmits on press; in other modes the right tile only displays live status. Stop any active **Test microphone** trial first so input is released |
+| Floating PTT cannot open or the connection notification is missing | In **Settings → Floating PTT → Permissions**, check whether app notifications or the **TeamSpeak connection** channel is off. Use **Open notification settings** to enable the one listed, then return and try again |
+| Floating PTT won't transmit when pressed | Only **Hold** mode transmits on press; in other modes the right tile only displays live status. If the overlay shows **Listen only · Tap to restore talk** (for example after >10 minutes screen-locked, platform revocation, or reconnect), tap to re-arm through the visible entry. Stop any active **Test microphone** trial first so input is released |
+| Floating PTT disappears behind a system dialog | Android can hide the floating window without telling the app. **Continuous** and **Gate** may keep capturing and sending until the five-minute limit. To stop immediately, open TS3 Mobile and turn the microphone **Off** or disconnect. Use **Hold** before opening system dialogs when you want to limit capture to a press |
 
 For listening dropouts or Bluetooth glitches, follow the [offline audio diagnostics steps](USER_GUIDE.md#offline-audio-diagnostics) to mark interruptions and export JSON.
 

@@ -21,9 +21,9 @@ class ReceiveNetworkSimulationTest {
         for (scenario in cases) {
             val observed = run(scenario)
             assertTrue("${scenario.name}: ${observed.decoded}", observed.decoded.all { it > 20_000 })
-            assertTrue(observed.maxInputAge <= 60 * MS)
+            assertTrue(observed.maxInputAge <= 120 * MS)
             assertTrue(observed.maxWait < 500 * MS)
-            if (scenario.pauseMs > 60) assertTrue(observed.stale > 0)
+            if (scenario.pauseMs > 120) assertTrue(observed.stale > 0) else assertEquals(0L, observed.stale)
             println("A4B trace ${scenario.name}: $observed")
         }
     }

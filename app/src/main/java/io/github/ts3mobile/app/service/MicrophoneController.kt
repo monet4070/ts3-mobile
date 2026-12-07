@@ -79,7 +79,14 @@ internal class MicrophoneController(
     fun setInputRoute(
         device: AudioDeviceInfo?,
         bluetoothCall: Boolean,
-    ) = microphone.setInputRoute(device, bluetoothCall)
+        bluetoothMediaOutput: Boolean = false,
+    ) {
+        if (microphone is OpusMicrophoneCapture) {
+            microphone.setInputRoute(device, bluetoothCall, bluetoothMediaOutput)
+        } else {
+            microphone.setInputRoute(device, bluetoothCall)
+        }
+    }
 
     fun invalidateRouting() = microphone.invalidateRouting()
 
@@ -134,7 +141,7 @@ internal class MicrophoneController(
     private fun onCaptureState(capture: MicrophoneCaptureState) {
         lastCaptureState = capture
         synchronized(transmitPublicationLock) { feedback.captureChanged(capture, voiceSource.isEnabled()) }
-        if (!capture.capturing) {
+        if (!capture.capturing && microphone.isReleased) {
             updateForegroundType(false)
             afterRelease.getAndSet(null)?.invoke()
         }
@@ -184,6 +191,10 @@ internal class MicrophoneController(
 
     fun releaseFloatingPtt(token: Long) = floating.release(token, ::requestStop)
 
+    fun expireFloatingPttCaptureIfNeeded(): Boolean = floating.expireCaptureIfNeeded(::requestStop)
+
+    fun suspendFloatingPttCapture(): Boolean = floating.suspendCapture(::requestStop)
+
     fun disarmFloatingPtt() {
         if (floating.disarm()) requestStop()
     }
@@ -210,10 +221,10 @@ internal class MicrophoneController(
         if (closed.get()) return
         scope.launch(captureDispatcher) {
             transmitMutex.withLock {
-                if (stopPending.getAndSet(false)) stopLocked()
+                if (stopPending.getAndSet(false) && !stopSafely()) return@withLock
                 val floatingPress = floating.capture
                 if (!shouldCapture(floatingPress)) {
-                    stopLocked()
+                    stopSafely()
                     return@withLock
                 }
 
@@ -225,13 +236,19 @@ internal class MicrophoneController(
                 if (!hasPermission()) {
                     floating.disarm()
                     pushToTalkPressed.set(false)
-                    stopLocked()
-                    feedback.permissionMissing()
+                    if (stopSafely()) feedback.permissionMissing()
                     return@withLock
                 }
 
                 if (floatingPress == null && !MicrophoneCapturePolicy.canStartCapture(appVisible.get(), microphone.isCapturing)) {
-                    updateForegroundType(false)
+                    try {
+                        updateForegroundType(false)
+                    } catch (error: RuntimeException) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        feedback.failed(error, !microphone.isReleased, deferred = true)
+                        updateNotification()
+                        return@withLock
+                    }
                     pushToTalkPressed.set(false)
                     state.update {
                         it.copy(
@@ -258,7 +275,7 @@ internal class MicrophoneController(
                         return@withLock
                     }
                     if (!shouldCapture(floatingPress)) {
-                        stopLocked()
+                        stopSafely()
                         return@withLock
                     }
                     if (!checkTrialInputReleased()) {
@@ -274,21 +291,20 @@ internal class MicrophoneController(
                     val countFrame: (() -> Unit)? = if (floatingPress != null) ({ floatingFrames.incrementAndGet() }) else null
                     val stillAuthorized = shouldCapture(floatingPress) && !stopPending.get() && checkTrialInputReleased()
                     if (!stillAuthorized || !voiceSource.tryEnable(sendRevision, authorized, countFrame)) {
-                        stopLocked()
-                        if (shouldCapture()) reconcile()
+                        if (stopSafely() && shouldCapture()) reconcile()
                     } else {
-                        onCaptureState(lastCaptureState)
+                        synchronized(transmitPublicationLock) { feedback.captureChanged(lastCaptureState, voiceSource.isEnabled()) }
                         state.update {
                             it.copy(microphoneError = null)
                         }
                         updateNotification()
                     }
                 } catch (error: Throwable) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
                     voiceSource.disable()
                     floating.disarm()
                     pushToTalkPressed.set(false)
-                    stopSafely()
-                    feedback.failed(error, !microphone.isReleased, deferred = !appVisible.get())
+                    if (stopSafely()) feedback.failed(error, !microphone.isReleased, deferred = !appVisible.get())
                 }
             }
         }
@@ -373,14 +389,18 @@ internal class MicrophoneController(
         teardown.stop()
     }
 
-    private fun stopSafely() {
+    private fun stopSafely(): Boolean =
         try {
             stopLocked()
+            true
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             System.err.println("TS3_AUDIO: capture teardown failed: ${error.sanitizedFailureTypes()}")
-            feedback.failed(error, !microphone.isReleased)
+            val inputHeld = !microphone.isReleased
+            if (inputHeld) stopPending.set(true)
+            feedback.failed(error, inputHeld)
+            false
         }
-    }
 
     private fun onMicrophoneFailure(error: Throwable) {
         voiceSource.disable()
@@ -390,7 +410,7 @@ internal class MicrophoneController(
         feedback.failed(error, !microphone.isReleased)
         scope.launch(captureDispatcher) {
             transmitMutex.withLock {
-                if (microphone.generation == failedGeneration) stopLocked()
+                if (microphone.generation == failedGeneration) stopSafely()
             }
         }
     }

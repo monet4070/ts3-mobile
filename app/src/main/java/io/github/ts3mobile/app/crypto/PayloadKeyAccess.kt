@@ -6,6 +6,8 @@ import javax.crypto.SecretKey
 internal interface PayloadKeyAccess {
     fun findExistingKey(): SecretKey?
 
+    fun findKeyForDecryption(): SecretKey? = findExistingKey()
+
     fun getOrCreateKeyForNewData(): SecretKey
 }
 

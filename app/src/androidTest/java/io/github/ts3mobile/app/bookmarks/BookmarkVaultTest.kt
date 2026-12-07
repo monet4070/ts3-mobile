@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.xmlpull.v1.XmlPullParser
@@ -69,11 +70,13 @@ class BookmarkVaultTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val file = File(context.cacheDir, "bookmark-corrupt-${UUID.randomUUID()}.preferences_pb")
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val keys = AndroidKeystoreKeys("ts3_test_corrupt_bookmarks_${UUID.randomUUID()}")
             try {
                 val store = PreferenceDataStoreFactory.create(scope = scope) { file }
                 val key = stringPreferencesKey("encrypted_bookmarks")
                 store.edit { it[key] = "v1:invalid:invalid" }
-                val vault = BookmarkVault(context, store)
+                keys.getOrCreateKeyForNewData()
+                val vault = BookmarkVault(store, KeystorePayloadCipher(keys), deleteKey = keys::delete)
                 var failed = false
                 try {
                     vault.save(
@@ -88,7 +91,17 @@ class BookmarkVaultTest {
                 }
                 assertTrue(failed)
                 assertEquals("v1:invalid:invalid", store.data.first()[key])
+
+                vault.clear()
+
+                assertTrue(vault.read().isEmpty())
+                assertNull(keys.findExistingKey())
+                val replacement = ServerBookmark("replacement", name = "Fixture", host = "voice.example.invalid")
+                val saved = vault.save(replacement)
+                assertEquals(replacement.id, saved.single().id)
+                assertEquals(saved, vault.read())
             } finally {
+                keys.delete()
                 scope.coroutineContext.job.cancelAndJoin()
                 file.delete()
             }

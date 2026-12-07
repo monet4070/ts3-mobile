@@ -150,7 +150,7 @@ internal class SessionExitRunner(
             if (stopCapture) {
                 async {
                     val failure = host.releaseCapture()
-                    onCaptureStopped()
+                    if (failure == null) onCaptureStopped()
                     failure
                 }
             } else {
@@ -160,12 +160,9 @@ internal class SessionExitRunner(
             if (stopPlayback) {
                 async {
                     runInterruptible {
-                        try {
-                            host.stopPlayback()
-                        } finally {
-                            host.clearPlaybackMuted()
-                            if (!isClosing()) host.stopAudioRouting()
-                        }
+                        host.stopPlayback()
+                        host.clearPlaybackMuted()
+                        if (!isClosing()) host.stopAudioRouting()
                     }
                     onPlaybackStopped()
                 }

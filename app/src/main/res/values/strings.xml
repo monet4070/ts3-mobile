@@ -4,6 +4,18 @@
     <string name="settings_back">Back</string>
     <string name="settings_voice">Voice</string>
     <string name="playback_settings_title">Voice playback</string>
+    <string name="playback_comparison_title">Audio comparison</string>
+    <string name="playback_comparison_lifetime">Choose one experiment. To apply it, manually disconnect and reconnect. Keep Stability first selected above for comparable runs.</string>
+    <string name="playback_comparison_baseline">Baseline (experiments off)</string>
+    <string name="playback_comparison_baseline_summary">Use the selected playback profile and normal output behavior.</string>
+    <string name="playback_comparison_dynamic">Dynamic speech buffer</string>
+    <string name="playback_comparison_dynamic_summary">Briefly stretch speech near a late packet, then reduce the extra delay when stable.</string>
+    <string name="playback_comparison_fixed">Fixed 130 ms receive buffer</string>
+    <string name="playback_comparison_fixed_summary">Use a 130 ms receive target instead of the selected profile. Also waits longer on a clean link.</string>
+    <string name="playback_comparison_prefill">20 ms output prefill target</string>
+    <string name="playback_comparison_prefill_summary">When decoded audio is available, aim to keep 20 ms queued at the output. No added silence.</string>
+    <string name="playback_comparison_bluetooth">Standard Bluetooth output</string>
+    <string name="playback_comparison_bluetooth_summary">When Bluetooth is expected, request the standard Android output mode instead of low latency. Does not change the route.</string>
     <string name="audio_device_settings_title">Input and output devices</string>
     <string name="audio_device_input_title">Microphone</string>
     <string name="audio_device_output_title">Playback device</string>
@@ -101,6 +113,7 @@
 
     <!-- Connection phase indicator -->
     <string name="status_disconnected">Disconnected</string>
+    <string name="status_connection_start_denied">Android blocked the connection start. Tap Connect again while the app is open.</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_reconnecting">Reconnecting</string>
     <string name="status_connected">Connected</string>
@@ -239,7 +252,7 @@
     <string name="diagnostics_channel_join_attempts">Channel switch attempts</string>
     <string name="diagnostics_channel_join_failures">Channel switch failures</string>
     <string name="diagnostics_last_failure">Last failure type</string>
-    <string name="diagnostics_none" translatable="false">NONE</string>
+    <string name="diagnostics_no_failure">No failures recorded</string>
 
     <!-- TailSync default presentation -->
     <string name="section_server_details">SERVER DETAILS</string>
@@ -587,6 +600,7 @@
     <string name="diagnostics_audio_sessions">Retained sessions</string>
     <string name="diagnostics_audio_samples">Samples captured</string>
     <string name="diagnostics_audio_last_saved">Last saved on device</string>
+    <string name="diagnostics_audio_not_saved">Not saved yet</string>
     <string name="diagnostics_audio_storage_error">History may be incomplete. Write failures: %1$d; invalid records: %2$d</string>
     <string name="diagnostics_audio_mark">Mark an audio interruption</string>
     <string name="diagnostics_audio_marks">Interruption marks retained: %1$d</string>
@@ -631,4 +645,7 @@
     <string name="notification_mute_playback">Mute listening</string>
     <string name="notification_resume_playback">Resume listening</string>
     <string name="notification_check_route">Check audio route</string>
+    <string name="bookmark_reset_local_data">Clear local data</string>
+    <string name="bookmark_reset_hint">Clear all locally saved server bookmarks so you can save them again.</string>
+    <string name="bookmark_snapshot_reset_hint">Clear all offline channel lists so they can be saved again.</string>
 </resources>

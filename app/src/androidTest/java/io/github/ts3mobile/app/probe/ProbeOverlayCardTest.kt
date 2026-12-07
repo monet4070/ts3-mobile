@@ -286,6 +286,43 @@ class ProbeOverlayCardTest {
         }
     }
 
+    @Test fun listenOnlyAndReconnectingStatesAvoidFalseReadyAndExposeExplicitRestoreAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            var restores = 0
+            val card =
+                ProbeOverlayCard(
+                    context,
+                    R.string.ptt_connected_hold,
+                    {},
+                    {},
+                    {},
+                    {},
+                    selectMode = { error("mode selection must be disabled while listen-only") },
+                    onRestoreTalk = { restores++ },
+                )
+            val base = ProbeOverlayDetails("Lobby", membersLabel = "3 people", mode = null, listenOnly = true, reconnecting = false)
+            card.renderDetails(base)
+            card.render(R.string.ptt_overlay_listen_only_status, activeTone = false)
+            assertTrue(card.microphone.isClickable)
+            assertTrue(card.microphone.isEnabled)
+            assertEquals("android.widget.Button", card.microphone.createAccessibilityNodeInfo().className)
+            assertEquals(context.getString(R.string.ptt_overlay_tap_restore), card.microphone.actionText())
+            assertTrue(card.microphone.performClick())
+            assertEquals(1, restores)
+
+            card.renderDetails(base.copy(reconnecting = true))
+            card.render(R.string.ptt_overlay_reconnecting, activeTone = false)
+            assertFalse(card.microphone.isClickable)
+            assertFalse(card.microphone.isEnabled)
+            assertEquals("android.widget.TextView", card.microphone.createAccessibilityNodeInfo().className)
+            assertEquals(context.getString(R.string.ptt_overlay_reconnecting), card.microphone.actionText())
+            assertFalse(card.microphone.performClick())
+            assertEquals(1, restores)
+        }
+    }
+
     private fun ProbeOverlayCard.captureFixture(filename: String) {
         if (InstrumentationRegistry.getArguments().getString("capturePttFixture") != "true") return
         measureAndLayout()

@@ -231,10 +231,344 @@ class PlaybackTimelineTest {
         output.playbackHead = 2L
         val readyAt = 1120 * MILLIS
         timeline.tick(null, readyAt)
-        timeline.tick(null, readyAt + PlaybackTimeline.WRITE_TIMEOUT_NANOS - TICK)
+        timeline.tick(null, readyAt + 200 * MILLIS)
+        timeline.tick(null, readyAt + PlaybackTimeline.BLUETOOTH_WRITE_TIMEOUT_NANOS - TICK)
         assertThrows(IllegalStateException::class.java) {
-            timeline.tick(null, readyAt + PlaybackTimeline.WRITE_TIMEOUT_NANOS)
+            timeline.tick(null, readyAt + PlaybackTimeline.BLUETOOTH_WRITE_TIMEOUT_NANOS)
         }
+    }
+
+    @Test fun bluetoothWritesCanRecoverFromTwoHundredMillisecondBackpressure() {
+        val output = FakePlaybackOutput().apply { routedKind = AudioRouteKind.BLUETOOTH }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(shortArrayOf(1), 0L)
+        output.playbackHead = 1L
+        output.maxWriteSamples = 0
+        timeline.tick(shortArrayOf(2), TICK, TICK)
+        timeline.tick(null, 200 * MILLIS)
+        output.maxWriteSamples = Int.MAX_VALUE
+        timeline.tick(null, 210 * MILLIS)
+        assertEquals(listOf<Short>(1, 2), output.accepted)
+        assertEquals(0, output.discardCount)
+    }
+
+    @Test fun shortBluetoothUtteranceMeetsStartThresholdAndDrainsWithoutCountingPaddingAsSpeech() {
+        for (speechFrames in listOf(960, 1920)) {
+            val output =
+                FakePlaybackOutput().apply {
+                    routedKind = AudioRouteKind.BLUETOOTH
+                    startThresholdFrames = 1920
+                }
+            val stats = ReceiveStats()
+            val timeline = PlaybackTimeline(output, receiveStats = stats)
+            timeline.start(0L)
+            timeline.tick(ShortArray(speechFrames) { 1 }, 0L)
+            timeline.tick(null, TICK)
+            timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS - MILLIS)
+            assertEquals(speechFrames.toLong(), output.acceptedFrames)
+
+            val drainTick = TICK + PlaybackTimeline.RECOVERY_NANOS
+            timeline.tick(null, drainTick)
+            assertEquals(1920L, output.acceptedFrames)
+            assertTrue(output.accepted.take(speechFrames).all { it.toInt() == 1 })
+            assertTrue(output.accepted.drop(speechFrames).all { it.toInt() == 0 })
+            output.playbackHead = output.acceptedFrames
+            timeline.tick(null, drainTick + TICK)
+            timeline.tick(null, 600 * MILLIS)
+            assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+            assertEquals(0L, timeline.drainTimeoutCount)
+            assertEquals(speechFrames.toLong(), timeline.playedFrames)
+            assertEquals(speechFrames.toLong(), stats.counters()[AudioReceiveCounter.OUTPUT_SAMPLES])
+        }
+    }
+
+    @Test fun delayedSecondOpeningPacketDoesNotInsertSilenceBeforeRecoveryExpires() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                startThresholdFrames = 1920
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 7 }, 0L)
+        timeline.tick(null, TICK)
+        timeline.tick(null, 2 * TICK)
+        assertEquals(960L, output.acceptedFrames)
+        assertEquals(PlaybackTimeline.State.RECOVERING, timeline.state)
+
+        timeline.tick(ShortArray(960) { 9 }, 3 * TICK)
+        assertEquals(PlaybackTimeline.State.PLAYING, timeline.state)
+        assertEquals(1920L, output.acceptedFrames)
+        assertTrue(output.accepted.take(960).all { it.toInt() == 7 })
+        assertTrue(output.accepted.drop(960).all { it.toInt() == 9 })
+    }
+
+    @Test fun bluetoothMediaShortStarvationStaysInRecoveryWithoutInjectingSilence() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 5 }, 0L)
+        output.playbackHead = 960L
+
+        for (elapsedMs in 10L..60L step 10) {
+            timeline.tick(null, elapsedMs * MILLIS)
+            assertEquals(PlaybackTimeline.State.RECOVERING, timeline.state)
+            assertEquals(960L, output.acceptedFrames)
+        }
+
+        timeline.tick(ShortArray(480) { 6 }, 65 * MILLIS)
+        assertEquals(PlaybackTimeline.State.PLAYING, timeline.state)
+        assertEquals(1440L, output.acceptedFrames)
+        assertTrue(output.accepted.none { it.toInt() == 0 })
+    }
+
+    @Test fun bluetoothMediaKeepAliveFeedsFullFortyMillisecondBatches() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 3 }, 0L)
+        output.playbackHead = 960L
+        timeline.tick(null, TICK)
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+        assertEquals(960L + PlaybackTimeline.BLUETOOTH_KEEP_ALIVE_CUSHION_FRAMES, output.acceptedFrames)
+
+        var now = TICK + PlaybackTimeline.RECOVERY_NANOS
+        repeat(5) {
+            val batchFrames = 1920L
+            val headBeforeBatch = output.playbackHead
+            if (output.acceptedFrames - headBeforeBatch >= batchFrames) output.playbackHead += batchFrames
+            assertEquals(headBeforeBatch + batchFrames, output.playbackHead)
+            assertTrue(output.acceptedFrames > output.playbackHead)
+            now += 40 * MILLIS
+            timeline.tick(null, now)
+            assertEquals(PlaybackTimeline.BLUETOOTH_KEEP_ALIVE_CUSHION_FRAMES.toLong(), output.acceptedFrames - output.playbackHead)
+        }
+        assertEquals(960L, timeline.submittedFrames)
+        assertEquals(960L, timeline.playedFrames)
+    }
+
+    @Test fun bluetoothMediaKeepAliveFitsTheEffectiveOutputBuffer() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+                bufferSizeFrames = 1920
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960), 0L)
+        output.playbackHead = 960L
+        timeline.tick(null, TICK)
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+
+        assertEquals(1920L, output.acceptedFrames - output.playbackHead)
+    }
+
+    @Test fun bluetoothMediaKeepAliveTopsUpAcrossPartialWritesAndResumesSpeech() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 4 }, 0L)
+        output.playbackHead = 960L
+        timeline.tick(null, TICK)
+        output.maxWriteSamples = 480
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+        val cushion = PlaybackTimeline.BLUETOOTH_KEEP_ALIVE_CUSHION_FRAMES.toLong()
+        assertEquals(cushion, output.acceptedFrames - output.playbackHead)
+
+        for (tick in 2L..4L) {
+            output.playbackHead += 960
+            assertTrue(output.acceptedFrames > output.playbackHead)
+            timeline.tick(null, tick * TICK + PlaybackTimeline.RECOVERY_NANOS)
+            assertEquals(cushion, output.acceptedFrames - output.playbackHead)
+        }
+
+        output.maxWriteSamples = Int.MAX_VALUE
+        timeline.tick(ShortArray(480) { 8 }, 5 * TICK + PlaybackTimeline.RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.PLAYING, timeline.state)
+        assertEquals(1440L, timeline.submittedFrames)
+    }
+
+    @Test fun shortBluetoothUtteranceSurvivesColdStartupBeforeDraining() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                startThresholdFrames = 1920
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 2 }, 0L)
+        timeline.tick(null, TICK)
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        assertEquals(1920L, output.acceptedFrames)
+
+        for (elapsedMs in 80L..990L step 10) {
+            timeline.tick(null, elapsedMs * MILLIS)
+            assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        }
+        output.playbackHead = 480L
+        timeline.tick(null, 1000 * MILLIS)
+        assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        assertEquals(0L, timeline.drainTimeoutCount)
+
+        output.playbackHead = 1920L
+        timeline.tick(null, 1030 * MILLIS)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+        assertEquals(0L, timeline.drainTimeoutCount)
+        assertEquals(960L, timeline.playedFrames)
+    }
+
+    @Test fun firstBluetoothHeadProgressAfterALateTickStartsAFreshBoundedDrain() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                startThresholdFrames = 1920
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960) { 2 }, 0L)
+        for (time in 10L..100L step 10) timeline.tick(null, time * MILLIS)
+        assertEquals(1920L, output.acceptedFrames)
+
+        output.playbackHead = 480L
+        timeline.tick(null, 280 * MILLIS)
+        assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        assertEquals(0L, timeline.drainTimeoutCount)
+        assertEquals(480L, timeline.playedFrames)
+
+        output.playbackHead = 960L
+        timeline.tick(null, 300 * MILLIS)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+        assertEquals(960L, timeline.playedFrames)
+    }
+
+    @Test fun firstBluetoothHeadProgressDoesNotMakeDrainUnbounded() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                startThresholdFrames = 1920
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960), 0L)
+        timeline.tick(null, TICK)
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+        output.playbackHead = 480L
+        timeline.tick(null, 280 * MILLIS)
+        output.playbackHead = 720L
+        timeline.tick(null, 400 * MILLIS)
+        assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        timeline.tick(null, 410 * MILLIS)
+        assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+        assertEquals(1L, timeline.drainTimeoutCount)
+    }
+
+    @Test fun keepAliveBackpressureAfterAPartialWritePreservesQueuedSilence() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960), 0L)
+        output.playbackHead = 960
+        timeline.tick(null, TICK)
+        output.writeResults.addAll(listOf(480, 0))
+        val keepAliveAt = TICK + PlaybackTimeline.RECOVERY_NANOS
+        timeline.tick(null, keepAliveAt)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+        assertEquals(480L, output.acceptedFrames - output.playbackHead)
+
+        output.maxWriteSamples = 0
+        timeline.tick(null, keepAliveAt + PlaybackTimeline.BLUETOOTH_WRITE_TIMEOUT_NANOS)
+        assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+        assertEquals(1, output.discardCount)
+    }
+
+    @Test fun speechAfterWarmTrackBackpressureGetsItsOwnWriteBudget() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960), 0L)
+        output.playbackHead = 960L
+        timeline.tick(null, TICK)
+        output.writeResults.addAll(listOf(480, 0))
+        val warmAt = TICK + PlaybackTimeline.RECOVERY_NANOS
+        timeline.tick(null, warmAt)
+        assertEquals(PlaybackTimeline.State.KEEP_ALIVE, timeline.state)
+
+        val speechAt = warmAt + PlaybackTimeline.BLUETOOTH_WRITE_TIMEOUT_NANOS
+        output.writeResults.addLast(0)
+        timeline.tick(ShortArray(960) { 3 }, speechAt)
+        timeline.tick(null, speechAt + TICK)
+
+        assertEquals(PlaybackTimeline.State.PLAYING, timeline.state)
+        assertEquals(2400L, output.acceptedFrames)
+        assertEquals(0, output.discardCount)
+    }
+
+    @Test fun drainBudgetStartsWhenDelayedThresholdPaddingFinishes() {
+        val output = FakePlaybackOutput().apply { startThresholdFrames = 4800 }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(ShortArray(960), 0L)
+        timeline.tick(null, TICK)
+        output.writeResults.addAll(listOf(0, 3840))
+        val drainAt = TICK + PlaybackTimeline.RECOVERY_NANOS
+        timeline.tick(null, drainAt)
+        val paddedAt = drainAt + 100 * MILLIS
+        timeline.tick(null, paddedAt)
+        assertEquals(4800L, output.acceptedFrames)
+
+        timeline.tick(null, paddedAt + 100 * MILLIS)
+        assertEquals(PlaybackTimeline.State.DRAINING, timeline.state)
+        output.playbackHead = 4800L
+        timeline.tick(null, paddedAt + 110 * MILLIS)
+        assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+        assertEquals(0L, timeline.drainTimeoutCount)
+    }
+
+    @Test fun idleBluetoothSilenceDoesNotSpendWriteFailureBudget() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val stats = ReceiveStats()
+        val timeline = PlaybackTimeline(output, receiveStats = stats)
+        timeline.start(0L)
+        timeline.tick(shortArrayOf(1), 0L)
+        output.playbackHead = 1L
+        output.maxWriteSamples = 0
+        timeline.tick(null, TICK)
+        timeline.tick(null, TICK + PlaybackTimeline.RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+        assertEquals(1, output.discardCount)
+        assertEquals(0L, stats.counters()[AudioReceiveCounter.ZERO_WRITES] ?: 0)
     }
 
     @Test
@@ -353,6 +687,47 @@ class PlaybackTimelineTest {
         assertEquals(50 * MILLIS, stats.maxCombinedWaitNanos.get())
         timeline.tick(null, 90 * MILLIS)
         assertEquals(80 * MILLIS, stats.maxCombinedWaitNanos.get())
+    }
+
+    @Test fun freshlyStartedTimelineWithoutSpeechWaitsPastInitialDelayBeforeRetiring() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(null, 0L)
+        assertEquals(PlaybackTimeline.State.RECOVERING, timeline.state)
+
+        // Survives a 90 ms stability startup delay without prematurely retiring at 60 ms.
+        timeline.tick(null, 90 * MILLIS)
+        assertEquals(PlaybackTimeline.State.RECOVERING, timeline.state)
+        assertEquals(0, output.discardCount)
+
+        // First PCM arriving within the startup grace resumes normal playback on the same track.
+        timeline.tick(ShortArray(480) { 7 }, 100 * MILLIS)
+        assertEquals(PlaybackTimeline.State.PLAYING, timeline.state)
+        assertEquals(480L, timeline.submittedFrames)
+        assertEquals(0, output.discardCount)
+    }
+
+    @Test fun freshlyStartedTimelineStillRetiresWhenNoSpeechEverArrives() {
+        val output =
+            FakePlaybackOutput().apply {
+                routedKind = AudioRouteKind.BLUETOOTH
+                keepBluetoothMediaWarm = true
+            }
+        val timeline = PlaybackTimeline(output)
+        timeline.start(0L)
+        timeline.tick(null, 0L)
+        timeline.tick(null, PlaybackTimeline.STARTUP_NO_PCM_RECOVERY_NANOS - MILLIS)
+        assertEquals(PlaybackTimeline.State.RECOVERING, timeline.state)
+        assertEquals(0, output.discardCount)
+
+        timeline.tick(null, PlaybackTimeline.STARTUP_NO_PCM_RECOVERY_NANOS)
+        assertEquals(PlaybackTimeline.State.IDLE, timeline.state)
+        assertEquals(1, output.discardCount)
     }
 
     private companion object {

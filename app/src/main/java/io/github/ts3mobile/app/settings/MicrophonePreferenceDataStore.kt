@@ -12,12 +12,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val Context.microphonePreferenceDataStore by preferencesDataStore(name = "ts3_microphone_preferences")
+private val Context.microphonePreferenceDataStore by preferencesDataStore(
+    name = "ts3_microphone_preferences",
+    corruptionHandler = resetCorruptPreferences("microphone"),
+)
 
 internal fun microphonePreferenceStore(context: Context): MicrophonePreferenceStore =
     MicrophonePreferenceDataStore(context.applicationContext.microphonePreferenceDataStore)
 
-/** No corruption handler: unreadable or unknown preferences must remain intact until explicit reset. */
+/** Unsupported values are preserved until explicit reset. Corrupt containers are recreated by DataStore. */
 internal class MicrophonePreferenceDataStore(private val store: DataStore<Preferences>) : MicrophonePreferenceStore {
     override suspend fun read(): MicrophoneSettings = withContext(Dispatchers.IO) { decode(store.data.first()) }
 

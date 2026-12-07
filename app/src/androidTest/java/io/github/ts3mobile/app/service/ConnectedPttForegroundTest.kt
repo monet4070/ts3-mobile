@@ -74,4 +74,53 @@ class ConnectedPttForegroundTest {
             }
         }
     }
+
+    @Test fun downgradingToListenOnlyReleasesMicrophoneTypeWhileKeepingSpeakersAndRecallAction() {
+        assumeTrue(Build.VERSION.SDK_INT >= 34)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        ActivityScenario.launch(FloatingPttActivity::class.java).use {
+            instrumentation.withOfflineConnectedSession { service, binder ->
+                val preparation = checkNotNull(binder.connectedPttPreparation)
+                val notificationManager = context.getSystemService(NotificationManager::class.java)
+                val remote = Ts3Participant(2, 2, "Talker", false, false, false)
+                val frame = VoiceFrame(remote.id, 1, VoiceCodec.OPUS_VOICE, byteArrayOf(1), isWhisper = false)
+                var disarms = 0
+                instrumentation.runOnMainSync {
+                    val local = Ts3Participant(1, 2, "Fixture", false, false, false)
+                    service.mutableState.value =
+                        service.mutableState.value.copy(
+                            snapshot = SessionSnapshot(participants = listOf(local, remote), ownClientId = local.id),
+                        )
+                    assertTrue(preparation.arm { disarms++ })
+                    assertTrue(preparation.isForegroundMicActive)
+                    assertTrue(preparation.downgradeToListenOnly())
+                    assertEquals(0, disarms)
+                    assertTrue(preparation.isActive)
+                    assertFalse(preparation.isValid)
+                    assertFalse(preparation.isForegroundMicActive)
+                    assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, service.foregroundServiceType)
+                    assertEquals(null, preparation.press())
+                    assertFalse(preparation.selectMode(MicrophoneMode.CONTINUOUS))
+                    service.submitVoiceFrame(frame)
+                    assertEquals(setOf(remote.id), preparation.recentSpeakerIds)
+                }
+                try {
+                    val recallLabel = context.getString(R.string.notification_show_floating_ptt)
+                    rule.waitUntil(5_000) {
+                        val active = notificationManager.activeNotifications
+                        val notification = active.firstOrNull { it.id == SessionNotifications.NOTIFICATION_ID }?.notification
+                        notification?.actions.orEmpty().any { it.title.toString() == recallLabel }
+                    }
+                } finally {
+                    instrumentation.runOnMainSync { preparation.disarm(FloatingPttEventReason.USER_CLOSED) }
+                }
+                assertEquals(1, disarms)
+                assertFalse(preparation.isActive)
+                assertTrue(preparation.recentSpeakerIds.isEmpty())
+            }
+        }
+    }
 }

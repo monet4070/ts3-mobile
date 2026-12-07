@@ -20,6 +20,7 @@ import io.github.ts3mobile.protocol.Ts3jSessionClient
 import io.github.ts3mobile.protocol.VoiceFrame
 import io.github.ts3mobile.protocol.connectionFailureCategory
 import io.github.ts3mobile.protocol.isRetryableConnectionFailure
+import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -275,7 +276,7 @@ internal class ConnectionCoordinator(
         identityMaterial = null
         channelRestore.reset()
         config.defaultChannelId?.let { channelRestore.rememberManualJoin(it, config.channelPassword) }
-        activeListener = null
+        listenerRef.getAndSet(null)?.cancelChannelMove()
         cancelConnectionObservers()
         reconnectEngine.cancel()
         connectionJob?.cancel()
@@ -420,7 +421,7 @@ internal class ConnectionCoordinator(
             return
         }
         chat?.clear()
-        activeListener = null
+        listenerRef.getAndSet(null)?.cancelChannelMove()
         connectionJob?.cancel()
         reconnectEngine.cancel()
         cancelConnectionObservers()
@@ -491,7 +492,7 @@ internal class ConnectionCoordinator(
         }
         host.invalidateFloatingPtt()
         syncChatContext(listener)
-        launchIdentityWork(listener.epoch) {
+        launchIdentityWork(listener.epoch, onPrepared = listener::trackChannelMove) {
             try {
                 host.sessionMutex.withLock {
                     if (!isListenerActive(listener) || session !== captured) return@launchIdentityWork
@@ -644,7 +645,7 @@ internal class ConnectionCoordinator(
         ownership.invalidate()
         host.sessionGeneration.invalidate()
         chat?.clear()
-        activeListener = null
+        listenerRef.getAndSet(null)?.cancelChannelMove()
         connectionJob?.cancel()
         reconnectEngine.cancel()
         cancelConnectionObservers()
@@ -676,7 +677,7 @@ internal class ConnectionCoordinator(
         val captured =
             synchronized(exitLock) {
                 if (!isEpochActive(epoch)) return
-                activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+                activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
                 val previous =
                     if (sessionEpoch == epoch) {
                         sessionEpoch = null
@@ -758,7 +759,7 @@ internal class ConnectionCoordinator(
         val priorSession =
             synchronized(exitLock) {
                 if (!isEpochActive(epoch)) return AttemptResult.Stale
-                activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+                activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
                 if (sessionEpoch == null || sessionEpoch == epoch) {
                     sessionEpoch = null
                     session.also { session = null }
@@ -801,7 +802,7 @@ internal class ConnectionCoordinator(
             host.attachMicrophoneTo(newSession)
             runInterruptible { newSession.connect(config, identity, listener) }
             listener.reconnectRefusal?.let { refusal ->
-                listenerRef.compareAndSet(listener, null)
+                listener.retire()
                 takeOwnedSession(epoch)?.close()
                 return reportFailedAttempt(refusal, epoch, reconnecting)
             }
@@ -826,7 +827,7 @@ internal class ConnectionCoordinator(
                 AttemptResult.Success
             } else {
                 val status = host.mutableState.value.status
-                listenerRef.compareAndSet(listener, null)
+                listener.retire()
                 newSession.close()
                 synchronized(exitLock) {
                     if (session === newSession) {
@@ -839,7 +840,7 @@ internal class ConnectionCoordinator(
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             val failedSession = takeOwnedSession(epoch)
-            activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+            activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
             failedSession?.close()
             if (!isEpochActive(epoch)) return AttemptResult.Stale
             if (refusedEpoch == epoch) return AttemptResult.Stale
@@ -877,7 +878,7 @@ internal class ConnectionCoordinator(
 
     private inner class SessionListener(
         val epoch: Long,
-        private val reconnecting: Boolean,
+        val reconnecting: Boolean,
         val historyAccount: ChatHistoryAccount?,
     ) : Ts3SessionListener {
         @Volatile
@@ -888,6 +889,23 @@ internal class ConnectionCoordinator(
         var reconnectRefusal: ConnectionStatus? = null
             private set
         val chatAttempt = nextChatAttempt.incrementAndGet()
+        private val channelMove = AtomicReference<Job?>(null)
+
+        fun retire(): Boolean {
+            if (!listenerRef.compareAndSet(this, null)) return false
+            cancelChannelMove()
+            return true
+        }
+
+        fun trackChannelMove(move: Job) {
+            channelMove.getAndSet(move)?.cancel()
+            move.invokeOnCompletion { channelMove.compareAndSet(move, null) }
+            if (!isListenerActive(this)) move.cancel()
+        }
+
+        fun cancelChannelMove() {
+            channelMove.getAndSet(null)?.cancel()
+        }
 
         override fun onTextMessage(event: Ts3TextEvent) {
             withCurrentListener {
@@ -947,9 +965,10 @@ internal class ConnectionCoordinator(
         override fun onSnapshotChanged(snapshot: SessionSnapshot) {
             if (!isListenerActive(this)) return
             withCurrentListener {
-                val channelChanged = host.mutableState.value.snapshot.currentChannelId != snapshot.currentChannelId
+                val previous = host.mutableState.value
+                val channelChanged = previous.snapshot.currentChannelId != snapshot.currentChannelId
                 host.mutableState.update { it.withObservedChannel(snapshot) }
-                if (channelChanged) host.invalidateFloatingPtt()
+                if (channelChanged && !previous.isRecoveringFloatingPttChannel) host.invalidateFloatingPtt()
                 host.applyParticipantAudioSettings(snapshot)
                 if (connected) syncChatContext(this)
                 if (connected) channelRestore.rememberSnapshot(snapshot.currentChannelId)
@@ -984,21 +1003,25 @@ internal class ConnectionCoordinator(
             listener.establishedNetworkGeneration = monitor.confirmedNetworkGeneration()
             connectedOnce = true
             host.diagnosticsRecorder.recordConnectionSuccess()
+            val channelId = host.mutableState.value.snapshot.currentChannelId
+            channelRestore.endRestore()
+            channelRestore.seedFromCurrentChannel(channelId)
+            val restoreTarget = channelRestore.targetToRestore(channelId)
+            if (restoreTarget != null) channelRestore.beginRestore()
             host.mutableState.update { current ->
                 current.withStatus(ConnectionStatus(ConnectionPhase.CONNECTED)).copy(
-                    switchingChannelId = null,
+                    switchingChannelId = restoreTarget?.channelId,
                     channelError = null,
+                    restoringChannelAfterReconnect = listener.reconnecting && restoreTarget != null,
                 )
             }
             desiredConfig?.let { host.onConnectionSucceeded(it, rememberEndpoint) }
-            channelRestore.endRestore()
-            channelRestore.seedFromCurrentChannel(host.mutableState.value.snapshot.currentChannelId)
             scheduleStableConnectionReset(listener)
             startConnectedWatch(listener)
             host.refreshDiagnostics()
             host.updateNotification()
             host.reconcileMicrophone()
-            restoreLastChannelIfNeeded(listener)
+            restoreTarget?.let { restoreLastChannel(listener, it) }
             syncChatContext(listener)
         }
     }
@@ -1085,7 +1108,7 @@ internal class ConnectionCoordinator(
         host.sessionGeneration.withActive(epoch) {
             if (!canEndSession()) return@withActive
             if (transportSession != null && session !== transportSession) return@withActive
-            if (!listenerRef.compareAndSet(listener, null)) return@withActive
+            if (!listener.retire()) return@withActive
             chat?.pause(epoch, listener.chatAttempt)
             if (!status.retryable) chat?.clear(epoch)
             cancelConnectionObservers()
@@ -1108,18 +1131,33 @@ internal class ConnectionCoordinator(
     }
 
     override suspend fun suspendAudioForReconnect(epoch: Long): Boolean {
+        // Loss has retired the listener. Close its transport before waiting for
+        // audio ownership, so blocking socket work can unwind during that wait.
+        val lost = takeOwnedSession(epoch, requireRetiredListener = true)
+        if (lost != null) {
+            runCatching { lost.close() }.onFailure { error ->
+                System.err.println("TS3_SERVICE: failed to close lost session: ${error.sanitizedFailureTypes()}")
+            }
+        }
         if (!host.sessionMutex.tryLockBounded(sessionMutexTimeoutMs)) {
             if (isEpochActive(epoch)) finishSessionBusyFailure(epoch)
             return false
         }
         val failure =
             try {
-                if (!isEpochActive(epoch)) return false
-                val releaseFailure = host.releaseCapture()
-                if (releaseFailure == null && isEpochActive(epoch)) runInterruptible { host.stopPlayback() }
-                releaseFailure
-            } finally {
-                host.sessionMutex.unlock()
+                try {
+                    if (!isEpochActive(epoch)) return false
+                    val releaseFailure = host.releaseCapture()
+                    if (releaseFailure == null && isEpochActive(epoch)) runInterruptible { host.stopPlayback() }
+                    releaseFailure
+                } finally {
+                    host.sessionMutex.unlock()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: RuntimeException) {
+                finishTerminalFailure(ConnectionStatus(ConnectionPhase.ERROR, host.conciseMessage(error)), epoch)
+                return false
             }
         if (failure != null) finishTerminalFailure(ConnectionStatus(ConnectionPhase.ERROR), epoch, failure)
         return failure == null && isEpochActive(epoch)
@@ -1137,7 +1175,7 @@ internal class ConnectionCoordinator(
         status: ConnectionStatus,
     ) {
         val epoch = listener.epoch
-        if (!isEpochActive(epoch) || !listenerRef.compareAndSet(listener, null)) return
+        if (!isEpochActive(epoch) || !listener.retire()) return
         refusedEpoch = epoch
         chat?.clear(epoch)
         reconnectEngine.cancel()
@@ -1187,7 +1225,7 @@ internal class ConnectionCoordinator(
                 host.sessionGeneration.withActive(epoch) {
                     if (!isEpochActive(epoch)) return@withActive
                     chat?.clear(epoch)
-                    activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+                    activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
                     cancelConnectionObservers()
                     runCatching { host.stopMicrophoneImmediately() }
                     deferredAudioCleanupPending = true
@@ -1220,7 +1258,7 @@ internal class ConnectionCoordinator(
             val ownsCleanup =
                 host.sessionGeneration.withActive(epoch) {
                     chat?.clear(epoch)
-                    activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+                    activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
                     cancelConnectionObservers()
                 }
             if (!ownsCleanup) return
@@ -1291,8 +1329,12 @@ internal class ConnectionCoordinator(
         if (!isEpochActive(epoch)) return
         val updated =
             host.sessionGeneration.withActive(epoch) {
+                if (scheduleDeferredCleanup) {
+                    deferredAudioCleanupPending = true
+                    runCatching { host.stopMicrophoneImmediately() }
+                }
                 chat?.clear(epoch)
-                activeListener?.takeIf { it.epoch == epoch }?.let { listenerRef.compareAndSet(it, null) }
+                activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
                 cancelConnectionObservers()
                 host.mutableState.update { current ->
                     current.withStatus(status, message).copy(
@@ -1320,9 +1362,12 @@ internal class ConnectionCoordinator(
         }
     }
 
-    private fun takeOwnedSession(epoch: Long): Ts3SessionClient? =
+    private fun takeOwnedSession(
+        epoch: Long,
+        requireRetiredListener: Boolean = false,
+    ): Ts3SessionClient? =
         synchronized(exitLock) {
-            if (sessionEpoch == epoch && host.sessionGeneration.isActive(epoch)) {
+            if (sessionEpoch == epoch && host.sessionGeneration.isActive(epoch) && (!requireRetiredListener || activeListener == null)) {
                 sessionEpoch = null
                 session.also { session = null }
             } else {
@@ -1332,12 +1377,9 @@ internal class ConnectionCoordinator(
 
     private suspend fun reclaimAudioResourcesLocked() {
         runInterruptible {
-            try {
-                host.stopPlayback()
-            } finally {
-                host.clearPlaybackMuted()
-                if (!closed) host.stopAudioRouting()
-            }
+            host.stopPlayback()
+            host.clearPlaybackMuted()
+            if (!closed) host.stopAudioRouting()
         }
     }
 
@@ -1369,13 +1411,17 @@ internal class ConnectionCoordinator(
 
     private fun launchIdentityWork(
         epoch: Long,
+        onPrepared: (Job) -> Unit = {},
         block: suspend CoroutineScope.() -> Unit,
     ): Job? {
         val lease = identityLease ?: return null
         if (!isEpochActive(epoch)) return null
         // prepare refuses retired owners atomically. Avoid exitLock here: listener callbacks
         // may already hold the generation boundary, whose lock precedes lease ownership.
-        return lease.prepare(host.serviceScope, block)?.also { it.start() }
+        return lease.prepare(host.serviceScope, block)?.also { job ->
+            onPrepared(job)
+            job.start()
+        }
     }
 
     private fun scheduleStableConnectionReset(listener: SessionListener) {
@@ -1422,14 +1468,13 @@ internal class ConnectionCoordinator(
             session === binding.session && isListenerActive(listener)
     }
 
-    private fun restoreLastChannelIfNeeded(listener: SessionListener) {
+    private fun restoreLastChannel(
+        listener: SessionListener,
+        target: ChannelRestoreTarget,
+    ) {
         val captured = session ?: return
-        val target =
-            channelRestore.targetToRestore(host.mutableState.value.snapshot.currentChannelId)
-                ?: return
-        channelRestore.beginRestore()
-        host.mutableState.update { it.copy(switchingChannelId = target.channelId) }
-        launchIdentityWork(listener.epoch) {
+        launchIdentityWork(listener.epoch, onPrepared = listener::trackChannelMove) {
+            var failure: Throwable? = null
             try {
                 host.sessionMutex.withLock {
                     if (!isListenerActive(listener) || !listener.connected || session !== captured) return@launchIdentityWork
@@ -1439,17 +1484,20 @@ internal class ConnectionCoordinator(
                         }
                     }
                 }
-                withChannelSession(listener, captured) {
-                    host.mutableState.update { it.copy(switchingChannelId = null, channelError = null) }
-                }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                withChannelSession(listener, captured) {
-                    finishChannelMoveFailure(error, target, restoring = true)
-                }
+                failure = error
             } finally {
                 withChannelSession(listener, captured) {
                     channelRestore.endRestore()
+                    val error = failure
+                    if (error == null) {
+                        host.mutableState.update {
+                            it.copy(switchingChannelId = null, channelError = null, restoringChannelAfterReconnect = false)
+                        }
+                    } else {
+                        finishChannelMoveFailure(error, target, restoring = true)
+                    }
                     syncChatContext(listener)
                 }
             }
@@ -1474,7 +1522,7 @@ internal class ConnectionCoordinator(
             host.diagnosticsRecorder.recordChannelJoinFailure()
             host.refreshDiagnostics()
         }
-        host.mutableState.update { it.copy(switchingChannelId = null, channelError = message) }
+        host.mutableState.update { it.copy(switchingChannelId = null, channelError = message, restoringChannelAfterReconnect = false) }
     }
 
     private fun withChannelSession(

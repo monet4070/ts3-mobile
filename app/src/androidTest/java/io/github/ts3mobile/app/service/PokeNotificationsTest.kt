@@ -87,6 +87,25 @@ class PokeNotificationsTest {
         assertNotNull(store.state.value.pokeNotice)
     }
 
+    @Test fun permissionRevocationDuringPublicationDoesNotEscape() {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
+        }
+        var attempted = false
+        val notifications =
+            PokeNotifications(context, permissionGranted = { true }, publish = { _, _, _ ->
+                attempted = true
+                throw SecurityException("fixture permission revoked")
+            })
+        notifications.clear()
+
+        notifications.show()
+
+        assertTrue(attempted)
+        assertTrue(manager.activeNotifications.none { it.id == PokeNotifications.NOTIFICATION_ID })
+    }
+
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(20)

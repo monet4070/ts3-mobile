@@ -1,7 +1,6 @@
 package io.github.ts3mobile.protocol
 
 import com.github.manevolent.ts3j.audio.Microphone
-import com.github.manevolent.ts3j.command.CommandException
 import com.github.manevolent.ts3j.command.SingleCommand
 import com.github.manevolent.ts3j.command.parameter.CommandSingleParameter
 import com.github.manevolent.ts3j.event.TS3Listener
@@ -12,9 +11,7 @@ import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
 import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
 import com.github.manevolent.ts3j.protocol.packet.statistics.PacketStatistics
 import com.github.manevolent.ts3j.protocol.socket.client.LocalTeamspeakClientSocket
-import java.io.IOException
 import java.net.InetSocketAddress
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.ReentrantLock
 
 internal interface Ts3jClientSocket {
@@ -149,6 +146,7 @@ internal class LocalTeamspeakClientSocketAdapter(
     private val submissionLock = ReentrantLock()
     private val commandOperation: (() -> Unit) -> Unit = { block -> withOperation(block) }
     private val textCommands = Ts3jTextCommands(delegate, commandOperation, submissionLock)
+    private val livenessCommands = BoundedSessionCommands(delegate, commandOperation, submissionLock)
     private val channelCommands =
         Ts3jChannelCommands(BoundedSessionCommands(delegate, commandOperation, submissionLock), { clientId }, channelCommandTimeoutMs)
     private val controlCommands = Ts3jControlCommands(textCommands)
@@ -251,34 +249,18 @@ internal class LocalTeamspeakClientSocketAdapter(
 
     override fun subscribeAll(canSubmit: () -> Boolean) = channelCommands.subscribeAll { isConnected && canSubmit() }
 
-    override fun probeLiveness(timeoutMs: Long): Boolean {
-        return withOperation {
-            try {
-                // clientinfo is read-only, so a probe cannot rename or otherwise
-                // mutate the client even when the server enforces a different
-                // nickname than the one requested.
-                val command =
-                    SingleCommand(
-                        "clientinfo",
-                        ProtocolRole.CLIENT,
-                        CommandSingleParameter("clid", clientId.toString()),
-                    )
-                delegate.executeCommand(command).get(timeoutMs)
-                true
-            } catch (_: CommandException) {
-                // The server answered with an error: it is alive, the command was
-                // merely refused.
-                true
-            } catch (_: TimeoutException) {
-                false
-            } catch (_: IOException) {
-                false
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                false
-            }
+    override fun probeLiveness(timeoutMs: Long): Boolean =
+        when (
+            livenessCommands.execute(
+                SingleCommand("clientinfo", ProtocolRole.CLIENT, CommandSingleParameter("clid", clientId.toString())),
+                timeoutMs,
+                canSubmit = { isConnected },
+                waitForWorker = true,
+            )
+        ) {
+            TextSendOutcome.Accepted, is TextSendOutcome.Rejected -> true
+            else -> false
         }
-    }
 
     override val isConnected: Boolean
         get() = (delegate as? StateAwareTeamspeakClientSocket)?.transportConnected ?: delegate.isConnected

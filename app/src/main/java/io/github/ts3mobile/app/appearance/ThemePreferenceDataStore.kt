@@ -7,16 +7,20 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.ts3mobile.app.settings.resetCorruptPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val Context.appearanceDataStore by preferencesDataStore(name = "ts3_appearance")
+private val Context.appearanceDataStore by preferencesDataStore(
+    name = "ts3_appearance",
+    corruptionHandler = resetCorruptPreferences("appearance"),
+)
 
 internal fun themePreferenceStore(context: Context): ThemePreferenceStore =
     ThemePreferenceDataStore(context.applicationContext.appearanceDataStore)
 
-/** Preserve unsupported/corrupt preferences; only explicit reset replaces a logical schema. */
+/** Unsupported values are preserved until explicit reset. Corrupt containers are recreated by DataStore. */
 internal class ThemePreferenceDataStore(private val store: DataStore<Preferences>) : ThemePreferenceStore {
     override suspend fun read(): ThemeMode = withContext(Dispatchers.IO) { decode(store.data.first()) }
 

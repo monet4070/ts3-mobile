@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.probe
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.service.SessionNotificationChannel
 import io.github.ts3mobile.app.service.TeamSpeakService
 import io.github.ts3mobile.app.service.floatingPttTarget
 import io.github.ts3mobile.app.ui.GuideDestinationTip
@@ -32,11 +34,13 @@ import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 internal class FloatingPttActivity : ComponentActivity() {
     private var session by mutableStateOf<TeamSpeakService.SessionBinder?>(null)
     private var overlayAllowed by mutableStateOf(false)
+    private var notificationBlock by mutableStateOf<FloatingPttNotificationBlock?>(null)
     private var autoShow by mutableStateOf(false)
     private var style by mutableStateOf(FloatingPttStyle.STANDARD)
     private var recallPending = false
     private var bound = false
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private val permissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshNotificationStatus() }
     private val connection =
         object : ServiceConnection {
             override fun onServiceConnected(
@@ -44,11 +48,13 @@ internal class FloatingPttActivity : ComponentActivity() {
                 service: IBinder,
             ) {
                 session = service as? TeamSpeakService.SessionBinder
+                refreshNotificationStatus()
                 recallIfReady()
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
                 session = null
+                refreshNotificationStatus()
             }
         }
 
@@ -70,6 +76,8 @@ internal class FloatingPttActivity : ComponentActivity() {
                         onAutoShowChanged = ::changeAutoShow,
                         style = style,
                         onStyleChanged = ::changeStyle,
+                        notificationBlock = notificationBlock,
+                        onNotificationSettings = ::openNotificationSettings,
                     )
                 }
             }
@@ -84,6 +92,7 @@ internal class FloatingPttActivity : ComponentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         overlayAllowed = Settings.canDrawOverlays(this)
+        refreshNotificationStatus()
         autoShow = autoShowFloatingPtt
         style = floatingPttStyle
         recallIfReady()
@@ -131,6 +140,20 @@ internal class FloatingPttActivity : ComponentActivity() {
             )
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, R.string.ptt_permission_settings_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshNotificationStatus() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channelId = session?.notificationChannelId ?: SessionNotificationChannel.preferredId(manager)
+        notificationBlock = manager.floatingPttNotificationBlock(channelId)
+    }
+
+    private fun openNotificationSettings(block: FloatingPttNotificationBlock) {
+        try {
+            startActivity(block.settingsIntent(packageName))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.ptt_notification_settings_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 

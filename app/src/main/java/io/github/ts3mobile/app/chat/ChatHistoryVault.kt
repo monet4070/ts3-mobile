@@ -9,12 +9,16 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.ts3mobile.app.crypto.AndroidKeystoreKeys
 import io.github.ts3mobile.app.crypto.KeystorePayloadCipher
+import io.github.ts3mobile.app.settings.resetCorruptPreferences
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val Context.chatHistoryPreferences by preferencesDataStore(name = "ts3_chat_history")
+private val Context.chatHistoryPreferences by preferencesDataStore(
+    name = "ts3_chat_history",
+    corruptionHandler = resetCorruptPreferences("chat history"),
+)
 
 internal interface ChatHistoryStore {
     suspend fun enabled(): Boolean

@@ -12,20 +12,47 @@ class FloatingPttPressesTest {
     private var target: FloatingPttTarget? = FloatingPttTarget("connection", 9)
     private val presses = FloatingPttPresses({ now }, { target })
 
-    @Test fun idleDeadlineAndHardPressDeadlineNeverRenewThemselves() {
+    @Test fun idleListeningSurvivesFiveThirtyAndSixtyMinutesWithoutCapture() {
         assertTrue(presses.arm())
-        now = 299_999L
+        for (elapsedMs in listOf(300_000L, 1_800_000L, 3_600_000L)) {
+            now = elapsedMs
+            assertTrue(presses.isArmed)
+            assertTrue(presses.isValid)
+            assertNull(presses.capture)
+            assertFalse(presses.expireCaptureIfNeeded { error("idle must not stop capture") })
+        }
+        val press = checkNotNull(presses.begin())
+        assertEquals(press, presses.capture?.token)
+        var stops = 0
+        presses.release(press) { stops++ }
+        assertEquals(1, stops)
+        assertNull(presses.capture)
+        assertTrue(presses.isValid)
+    }
+
+    @Test fun hardPressDeadlineStopsCaptureAndReturnsToIdleWithoutClosingOverlay() {
+        assertTrue(presses.arm())
         val first = checkNotNull(presses.begin())
         assertNull(presses.begin())
-        now += 60_000L
-        assertFalse(presses.isValid)
+        now = 59_999L
+        assertEquals(first, presses.capture?.token)
+        assertFalse(presses.expireCaptureIfNeeded { error("must not expire before 60s") })
+
+        now = 60_000L
         assertNull(presses.capture)
-        presses.release(first) { }
-        assertFalse(presses.isArmed)
-        assertTrue(presses.arm())
-        now += 300_000L
-        assertFalse(presses.isValid)
-        assertNull(presses.begin())
+        assertTrue(presses.isValid)
+        var stops = 0
+        assertTrue(presses.expireCaptureIfNeeded { stops++ })
+        assertEquals(1, stops)
+        assertTrue(presses.isArmed)
+        assertTrue(presses.isValid)
+        assertEquals(MicrophoneMode.PUSH_TO_TALK, presses.mode)
+
+        // Late release for the expired press must not interfere with a new press.
+        val second = checkNotNull(presses.begin())
+        assertNotEquals(first, second)
+        presses.release(first) { error("stale expired token stopped new press") }
+        assertEquals(second, presses.capture?.token)
     }
 
     @Test fun staleUpAndChannelOrConnectionChangesCannotAuthorizeCapture() {
@@ -38,6 +65,7 @@ class FloatingPttPressesTest {
         assertEquals(second, presses.capture?.token)
         target = FloatingPttTarget("connection", 10)
         assertNull(presses.capture)
+        assertFalse(presses.isValid)
         assertTrue(presses.disarm())
         assertTrue(presses.arm())
         target = FloatingPttTarget("replacement", 10)
@@ -47,7 +75,7 @@ class FloatingPttPressesTest {
         assertFalse(presses.arm())
     }
 
-    @Test fun reopeningIsSilentAndExplicitGateSelectionExpiresWithoutAPress() {
+    @Test fun reopeningIsSilentAndContinuousOrGateSelectionExpiresBackToHold() {
         assertTrue(presses.arm(MicrophoneMode.CONTINUOUS))
         assertEquals(MicrophoneMode.PUSH_TO_TALK, presses.mode)
         assertNull(presses.capture)
@@ -60,8 +88,27 @@ class FloatingPttPressesTest {
         assertEquals(capture, presses.capture)
         now++
         assertNull(presses.capture)
-        assertFalse(presses.select(MicrophoneMode.CONTINUOUS) { })
-        assertTrue(presses.disarm())
+        var stops = 0
+        assertTrue(presses.expireCaptureIfNeeded { stops++ })
+        assertEquals(1, stops)
+        assertTrue(presses.isValid)
+        assertEquals(MicrophoneMode.PUSH_TO_TALK, presses.mode)
+        assertNull(presses.capture)
+        assertTrue(presses.disarm().not())
+    }
+
+    @Test fun suspendCaptureStopsActiveOrContinuousMicWhileKeepingOverlayReady() {
+        assertTrue(presses.arm())
+        assertTrue(presses.select(MicrophoneMode.CONTINUOUS) { })
+        assertEquals(MicrophoneMode.CONTINUOUS, presses.mode)
+        var stops = 0
+        assertTrue(presses.suspendCapture { stops++ })
+        assertEquals(1, stops)
+        assertTrue(presses.isValid)
+        assertEquals(MicrophoneMode.PUSH_TO_TALK, presses.mode)
+        assertNull(presses.capture)
+        assertFalse(presses.suspendCapture { stops++ })
+        assertEquals(1, stops)
     }
 
     @Test fun changingCaptureModesRevokesThePreviousTokenAndHoldStillRequiresAPress() {

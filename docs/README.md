@@ -1,7 +1,7 @@
 # 文档中心 / Documentation
 
-当前文档覆盖 **TS3 Mobile 1.3.0（versionCode 17）**，对比 **1.2.0（versionCode 16）** 的更新内容与验收状态见下方入口。
-These docs cover **TS3 Mobile 1.3.0 (versionCode 17)**; see the links below for 1.3.0 changes vs **1.2.0 (versionCode 16)** and verification status.
+当前文档覆盖 **TS3 Mobile 1.3.1（versionCode 18）**，对比 **1.3.0（versionCode 17）** 的更新内容与验收状态见下方入口。
+These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 1.3.1 changes vs **1.3.0 (versionCode 17)** and verification status.
 
 ---
 
@@ -9,8 +9,8 @@ These docs cover **TS3 Mobile 1.3.0 (versionCode 17)**; see the links below for 
 
 | 主题 / Topic | 简体中文 | English |
 | --- | --- | --- |
-| 项目总览与 1.3.0 亮点 / Overview & 1.3.0 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
-| 1.3.0 更新说明 / 1.3.0 release notes | [1.3.0 中文更新说明](release/1.3.0/RELEASE_NOTES_ZH.md) | [1.3.0 English release notes](release/1.3.0/RELEASE_NOTES.md) |
+| 项目总览与 1.3.1 亮点 / Overview & 1.3.1 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
+| 1.3.1 更新说明 / 1.3.1 release notes | [1.3.1 中文更新说明](release/1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 English release notes](release/1.3.1/RELEASE_NOTES.md) |
 | 日常使用指南 / User guide | [使用指南](USER_GUIDE_ZH.md) | [User guide](USER_GUIDE.md) |
 | 安装、校验与保留数据升级 / Install & upgrade | [安装与升级](INSTALLATION.md) | [Installation & upgrades](INSTALLATION.md#english) |
 | 故障排查 / Troubleshooting | [常见问题](TROUBLESHOOTING_ZH.md) | [Troubleshooting](TROUBLESHOOTING.md) |
@@ -26,8 +26,10 @@ These docs cover **TS3 Mobile 1.3.0 (versionCode 17)**; see the links below for 
 
 | 资料 / Document | 说明 / Description |
 | --- | --- |
-| [发布资料总索引 / Releases index](release/README.md) | 1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
-| [1.3.0 验收状态与发版门禁 / 1.3.0 verification status](release/CANDIDATE_STATUS_2026-11-25.md) | 1.3.0 功能边界、CI 与真机验收进展及最终签名包门禁 |
+| [发布资料总索引 / Releases index](release/README.md) | 1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
+| [1.3.1 验证记录与发版门禁 / 1.3.1 verification status](release/CANDIDATE_STATUS_2026-12-06.md) | 1.3.1 自动化与小米 14 实机 QA 结论、以及最终签名包剩余门禁 |
+| [1.3.1 初始计划 / Initial 1.3.1 plan](plans/NEXT_RELEASE_2026-11-29_ZH.md) | 竞品差距、浮窗消失原因、后台语音修复范围与真机发版门禁 |
+| [1.3.0 发布说明与验收 / 1.3.0 release notes & verification](release/1.3.0/RELEASE_NOTES_ZH.md) | 公开 1.3.0 稳定版中文说明 · [English](release/1.3.0/RELEASE_NOTES.md) · [验收记录](release/CANDIDATE_STATUS_2026-11-25.md) |
 | [1.2.0 发布说明 / 1.2.0 release notes](release/1.2.0/RELEASE_NOTES_ZH.md) | 公开 1.2.0 稳定版中文说明 · [English](release/1.2.0/RELEASE_NOTES.md) |
 | [完整更新日志 / Changelog](../CHANGELOG.md) | 按版本记录全部新增、变更与修复 |
 
@@ -50,6 +52,7 @@ These docs cover **TS3 Mobile 1.3.0 (versionCode 17)**; see the links below for 
 
 ### 1.3.0 专项排查与验证记录
 
+- [弱网音频对照包（2026-11-30）](testing/AUDIO_COMPARISON_QA_2026-11-30_ZH.md)：独立安装，实机 A/B 顺序与诊断字段。
 - [Wi-Fi ↔ 蜂窝切网失败排查（2026-11-28）](testing/NETWORK_HANDOFF_2026-11-28_ZH.md)：短时切网保活、握手拒绝 `521` 竞态修复与实机复验判据。
 - [1.3.0 验收交接（2026-11-26）](release/HANDOFF_1.3.0_2026-11-26_ZH.md)：早期原签名包实机基线、DTX/FEC 夹具修复与文件探针收口记录。
 - [第三轮审计修复交接](plans/ROUND_3_REMEDIATION_HANDOFF_ZH.md)：审计编号对应的修复方案、回归测试与剩余验收项。

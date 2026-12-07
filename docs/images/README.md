@@ -17,7 +17,7 @@ Current documentation uses the **1.3.0 (versionCode 17)** localized screenshot s
 - `appearance.png` — 外观主题预览卡片（浅色、深色、跟随系统）
 - `feature-help.png` — 按需功能帮助主题列表
 - `offline-diagnostics.png` — 全屏诊断页（标记断音、复制／保存文件、本地音频记录与连接诊断）
-- `updates.png` — 检查更新页（显示已安装版本 `1.3.0 (17)` 与测试版渠道开关）
+- `updates.png` — 检查更新页（显示已安装版本 `1.3.0 (17)`、渠道最新 `1.3.0 (17)` 卡片与测试版渠道开关；2026-12-06 以同签名 `1.3.0` 正式包在 Android 15 模拟器重截以消除先前 GitHub 限流提示）
 
 截图于 2026-11-28 采自运行签名版 `ts3-mobile-1.3.0-release.apk`（`versionCode 17`）的 Android 15（API 35）独立模拟器，未连接任何 TeamSpeak 服务器、未启动麦克风采集，不包含真实身份、服务器或用户数据。截图仅用于界面说明，不替代[1.3.0 验收状态与发版门禁](../release/CANDIDATE_STATUS_2026-11-25.md)。
 

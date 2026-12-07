@@ -38,6 +38,8 @@ internal fun FloatingPttSettingsScreen(
     onAutoShowChanged: (Boolean) -> Unit,
     style: FloatingPttStyle,
     onStyleChanged: (FloatingPttStyle) -> Unit,
+    notificationBlock: FloatingPttNotificationBlock?,
+    onNotificationSettings: (FloatingPttNotificationBlock) -> Unit,
 ) {
     SettingsPage(R.string.settings_floating_ptt, onBack) {
         SettingsSection(stringResource(R.string.ptt_style_title), UiIcon.FloatingPtt) {
@@ -79,14 +81,30 @@ internal fun FloatingPttSettingsScreen(
             }
         }
         SettingsActionGroup(
-            listOf(
-                SettingsAction(
-                    R.string.ptt_overlay_permission,
-                    UiIcon.Shield,
-                    detail = if (overlayAllowed) R.string.ptt_overlay_allowed else R.string.ptt_overlay_needed,
-                    onClick = onPermissionSettings,
-                ),
-            ),
+            buildList {
+                add(
+                    SettingsAction(
+                        R.string.ptt_overlay_permission,
+                        UiIcon.Shield,
+                        detail = if (overlayAllowed) R.string.ptt_overlay_allowed else R.string.ptt_overlay_needed,
+                        onClick = onPermissionSettings,
+                    ),
+                )
+                if (notificationBlock != null) {
+                    add(
+                        SettingsAction(
+                            R.string.ptt_open_notification_settings,
+                            UiIcon.Settings,
+                            detail =
+                                when (notificationBlock) {
+                                    FloatingPttNotificationBlock.App -> R.string.ptt_app_notifications_blocked
+                                    is FloatingPttNotificationBlock.Channel -> R.string.ptt_connection_notifications_blocked
+                                },
+                            onClick = { onNotificationSettings(notificationBlock) },
+                        ),
+                    )
+                }
+            },
             R.string.ptt_settings_permissions,
         )
     }

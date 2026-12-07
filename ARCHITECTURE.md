@@ -156,10 +156,14 @@ generation. It owns no scope, service state or recovery action. The coordinator
 retains identity-lease job registration, validates facts, atomically claims the
 listener and applies existing terminal/reconnect/exit policy. Clock gaps are
 observations only; voice silence never triggers a probe. A default-network gap
-gets two seconds before recovery; if a usable default returns first, the
+gets eight seconds before recovery, and while established,
+`StateAwareTeamspeakClientSocket` tolerates transient UDP routing errors (such
+as `ENETUNREACH` / `EPERM` during Wi-Fi teardown) without aborting the ts3j
+reader or microphone loops. If a usable default returns first, the
 coordinator probes the existing TS3 transport without exiting or pausing audio.
-An explicit network block or actual transport failure still takes precedence.
-This does not migrate a session across server-visible source IP changes. See
+An explicit network block, closed socket, or actual transport failure still
+takes precedence. Whether the server accepts continuation across source IP
+changes still depends on server and network behavior. See
 [ADR-0034](docs/decisions/0034-session-bound-connection-monitoring.md).
 
 `SessionSnapshotStore` is the protocol adapter's synchronized mutable boundary.
@@ -350,6 +354,11 @@ the existing counters and the persistent event history, including power flags
 and Android 11+ process-exit reason codes. `SessionNotifications` applies
 foreground types and stop immediately; it coalesces ordinary content updates
 and confirms the final revision with bounded content-only retries.
+Every rejected foreground connect either preserves an active foreground session
+or promotes a temporary rejection notification and closes that start. A late offline
+notification mute also closes its service start. Private-message notification
+updates keep the prior action until the replacement is posted, then cancel the
+retired action. Failed posts cancel their unpublished action.
 `BackgroundRuntimeController` connects Android
 power state and an opt-in preference to the JVM-tested `SessionPowerController`;
 timed leases renew for connected sessions, and recovery has a two-minute budget
@@ -360,6 +369,12 @@ The connected-session watch also observes silent transport closure. A per-attemp
 volatile latch publishes ts3j watchdog disconnects; pending server disconnects
 defer to callbacks, preserving terminal kick/ban behavior. Atomic listener claiming
 and session/epoch checks prevent duplicate and stale loss reports.
+Read-only liveness probes have a worker slot separate from chat and control
+commands. The bounded wait covers the probe slot, FIFO submission and response,
+and cancellation interrupts the worker. Transport loss, manual exit and session
+replacement cancel in-flight manual moves and automatic restores. Reconnect
+closes the lost socket before waiting for audio ownership. If the old operation
+keeps the session mutex, recovery fences capture and reclaims resources after release.
 
 `SuccessServerHistoryStore` shares one preferences DataStore between the service
 and the view model. Only an accepted current-session success stores host/port,
@@ -370,7 +385,9 @@ separate from `ConnectionSettingsVault`, which AES-GCM encrypts the last form
 separate Keystore alias. `ConnectionFormMemory` merges delayed loads per field
 without overwriting edits or attaching an old password to a new endpoint.
 `MainViewModel` conflates delayed saves and waits for a save attempt before
-connecting; errors remain visible. A missing snapshot falls back to legacy
+queuing a connection in memory. The resumed activity handles the notification
+permission and starts the foreground service. If Android declines the start,
+the request is consumed and the activity prompts the user to retry. A missing snapshot falls back to legacy
 history without changing identity storage. The snapshot is excluded from backup.
 See [ADR-0007](docs/decisions/0007-background-voice-and-server-history.md) and
 [ADR-0011](docs/decisions/0011-manual-refusal-and-form-memory.md).
@@ -550,6 +567,13 @@ gate's queued tail. It holds nine encoded blocks; overload drops the oldest.
 Each capture owns its buffer/counters and identity-checked callbacks. Configuration
 revisions reject in-flight old frames and reset partial PCM/onset; stop retires the
 buffer permanently. Failure cleanup checks the capture generation before stopping.
+Capture snapshots are queued under the lifecycle monitor and delivered serially
+outside it. Input preference changes are ordered separately and use the same
+resource lock as recorder release.
+SCO checks the live input on every positive read before releasing audio to Opus.
+During an active session, capture teardown failures retain the microphone
+foreground type until release. Session exit retries incomplete native cleanup
+and can finish the service start while cleanup is deferred.
 
 MicrophoneController follows capture for the foreground microphone type, and actual
 buffer/gate sending for UI state. Silent gate listening remains an active microphone
@@ -566,20 +590,33 @@ controllable. OEM processing and real AEC effectiveness remain route/device depe
 [ADR-0018](docs/decisions/0018-staged-audio-quality-upgrade.md) and the
 [audio design plan](docs/plans/AUDIO_QUALITY_UPGRADE_2026-10-24_ZH.md) track staged
 implementation. A0 fingerprints and synthetic fixtures precede A1 continuity.
-`PlaybackStreams` owns per-speaker receive/decode/mix; `PlaybackTimeline` owns
-PLAYING/RECOVERING/DRAINING/IDLE and `AndroidPlaybackOutput` owns Android I/O.
-Per-speaker startup buffering begins at 60 ms and now adapts within 40–120 ms.
-Temporary starvation retains output for 60 ms, or 500 ms while the actual output
-is Bluetooth, without adding silence or inventing trailing PLC. The Bluetooth
-grace avoids repeated SCO setup during short gaps; unavailable routes still stop
-playback immediately. Known-gap PLC is capped at three packets and 60 ms. Natural
-drain waits for accepted sample counts using the unwrapped unsigned playback head;
-remaining duration plus 100 ms bounds waiting, with a 500 ms upper limit and an
-explicit timeout counter. No new fixed lookahead is added.
+`PlaybackStreams` owns per-speaker receive, decode and mix. `PlaybackTimeline` owns
+playback, recovery, drain and Bluetooth media keep-alive. `PlaybackFrameProgress`
+maps the Android playback head to speech samples across padding and quiet periods.
+`PlaybackOutputProfile` and `PlaybackRouteController` handle track sizing and route
+approval around `AndroidPlaybackOutput`'s Android I/O.
+Temporary starvation retains ordinary and standard Bluetooth media output for 60 ms
+and started SCO output for 500 ms before draining. Standard Bluetooth media output
+then stays open for eight seconds with a 50 ms silence cushion capped by the effective
+buffer size. This covers a 40 ms mixer batch and one worker tick. The output retires on
+route loss, expiry or a stalled silence write. Bounded writes fill the cushion across
+partial writes. A zero write ends the current refill attempt while queued audio
+still has time to play. Resumed speech starts a fresh write-stall budget.
+The early becoming-noisy broadcast latches safety mute for a live Bluetooth track,
+including warm media output and Bluetooth detected under the system route.
+Playback diagnostics and reference audio count speech separately.
+The Android Bluetooth call adapter serializes communication-route ownership across
+service instances sharing the application AudioManager. Late cleanup only clears
+the active owner's request. Legacy SCO balances the old start before issuing a new one.
+Known-gap PLC is capped at three packets and 60 ms. Natural drain waits for accepted
+speech using the unwrapped unsigned playback head. When a cold Bluetooth drain
+first observes head progress, it sets a single new deadline from the remaining
+duration plus 100 ms, capped at 500 ms. Completing threshold padding also
+recomputes the budget from the accepted backlog.
 
-Writes are nonblocking, limited to eight attempts per tick, retain partial blocks
-and fail after 100 ms without completing a block. Explicit stop/mute or route invalidation
-or route change serializes invalidation with writes and discards immediately.
+Writes are nonblocking, retain partial blocks and check the timeout on stalls.
+Route changes invalidate the producer's revision before retiring the previous track.
+Track mute and platform audio calls run outside the playback lifecycle monitor.
 The worker advances an absolute 10 ms media deadline across scheduler delays up
 to 50 ms, with a minimum 1 ms wait during catch-up. Longer stalls rebase the
 deadline instead of creating an unbounded catch-up loop. Rebasing every short
@@ -670,23 +707,21 @@ See [A4a execution record](docs/testing/AUDIO_A4A_2026-10-24.md).
 
 ### Bounded receive scheduling
 
-`VoiceReceiveQueue` validates real Opus framing before admission and checks a
-60 ms monotonic residence bound on enqueue and dequeue. Its 256-packet guard
-remains a memory limit. `ReceiveMediaBudget` issues per-client leases that follow
-the original arrival time. A worker's time snapshot may precede a concurrent
-arrival: negative computed ages are fresh, not expired. Admission, pruning and
-readmission share one strictly-over-60-ms expiry predicate, so a newly arrived
-packet cannot invalidate already buffered PCM merely by arriving during a tick.
+`VoiceReceiveQueue` validates real Opus framing before admission. Enqueue and dequeue
+enforce a monotonic residence bound of 120 ms, or 150 ms when Bluetooth is expected.
+Its 256-packet guard remains a memory limit. `ReceiveMediaBudget` issues per-client
+leases that follow the original arrival time. The worker accepts negative computed
+ages when its time snapshot precedes a concurrent arrival. Expiration releases
+the individual input lease and preserves other media from the same talker.
 The leases follow input, pending packets and decoded PCM; moving a packet cannot
 renew its budget.
 Samples release incrementally when read for the mix. Each client is limited to
 240 ms, 96 packets and 120 KiB; global encoded reservation is 512 KiB with at most
 64 tracked clients/decoders. Input payloads are copied after inspection.
-Age/overload invalidation retires only affected leases and clears the old decoder
-state rather than concealing intentionally discarded backlog. Still-fresh queued
-packets retain their original arrival and are readmitted under the new generation.
+Overload may invalidate a talker's generation. Still-fresh packets retain their
+original arrival through transfers and readmission.
 The later per-talker jitter pipeline separately expires pending packets and decoded
-PCM older than 360 ms. This does not replace the 60 ms input queue residence limit.
+PCM older than 360 ms.
 
 `AdaptiveJitterDelay` uses a 64-observation window of continuous, equal-duration,
 non-uncertain arrivals, a high quantile and 10 ms target steps. Stable decreases
@@ -694,7 +729,12 @@ require 128 valid observations; loss/DTX/discontinuity do not train the estimato
 Targets normally apply at the next talkspurt. At an explicit empty-PCM gap,
 an increased target permits one 10 ms rebuffer per missing sequence, bounded at
 120 ms. `ReceivePolicy(adaptive = false)` retains fixed 60 ms comparison/rollback.
-No sample stretching or ordinary-speech duplication is performed.
+Standard builds perform no sample stretching. A Debug-only candidate, enabled
+with `-PdynamicSpeechPlayoutExperiment=true`, applies small waveform-matched
+splices to decoded voice before per-participant mixing. It only expands near an
+observed single-packet gap, uses a fixed 10 ms output tick, and returns extra
+delay gradually when valid speech has buffered. Lease expiry, codec fallback,
+and capture remain unchanged. See the [dynamic playout experiment](docs/testing/DYNAMIC_SPEECH_PLAYOUT_2026-11-30_ZH.md).
 `ReceiveDelayProfile` keeps jitter target bounds together. Voice playback settings
 persist the Balanced (60 ms initial, 40–120 ms) or Stability first (90 ms initial,
 70–160 ms) choice in the application-owned playback DataStore. The service reads it
@@ -703,19 +743,60 @@ old receive queue and resets the streams and output on the existing worker witho
 restarting the transport, capture or routing. Diagnostics record the effective profile
 when playback starts and when the worker applies a switch. Without a saved choice,
 playback uses Stability first; saved selections and DSP bounds are unchanged.
-For device A/B, the opt-in `bluetoothStandardOutputExperiment` build parameter
-requests the ordinary AudioTrack path only when Bluetooth is expected. It does
-not change route admission, buffering parameters, or default builds.
+Bluetooth defaults to the standard AudioTrack performance mode with 160–240 ms
+of requested capacity, or the platform minimum when larger. Initial fill targets
+40 ms using ready decoded PCM. A short talkspurt gets only enough trailing
+silence during drain to cross the effective startup threshold. Android 12+ configures
+and validates that threshold, falling back to the reported platform threshold or
+effective buffer size before triggering output recovery. When both are known, their
+minimum is the effective threshold. Android 8–11 use a smaller
+effective buffer until the head starts moving. The system route can promote a low-latency track after detecting
+Bluetooth. The route controller mutes the old track immediately and the worker
+recreates it without invalidating capture. Bluetooth and system-route writes
+reuse an approval for up to 8 ms, with an immediate check on a route callback
+or generation change. `-PbluetoothStandardOutputExperiment=false` restores the
+original Bluetooth track profile for device comparison.
+
+On Android 8–11, the legacy SCO request flag and sticky connection state gate
+SCO reuse. A pending request gets up to 1.5 seconds to connect, with PCM still
+gated by live route checks. Android 12+ checks the communication device ID.
+Cleanup releases the app's mode and SCO request. The legacy global SCO flag
+is cleared only in communication mode.
 
 An already-routed Bluetooth track that has accepted PCM but has not consumed its
 first frame can wait up to 1.5 s from startup before a stalled write triggers
 recovery. Short utterances also wait for startup before the ordinary drain budget
-begins. The ordinary 100 ms no-progress budget resets on head advance or a
+begins. The no-progress budget is 100 ms on ordinary routes and 500 ms on
+Bluetooth after startup. It resets on head advance or a
 successful write. A late tick makes a bounded non-blocking probe only with fresh
 PCM; the expired unwritten suffix is counted separately and does not reset a
 stall. Route invalidation, safety mute and write errors still take precedence.
 `stop()` retires a worker for reuse; terminal `close()` seals future starts under
-the same lifecycle lock before service teardown continues.
+the same lifecycle lock. Session cleanup clears the Android route after confirmed
+output retirement. If the stop deadline expires, it leaves route cleanup pending.
+Terminal service destruction waits for capture and playback release before dropping
+the route. A failed stop during reconnect goes through terminal cleanup and defers
+the next connection until audio is reclaimed. Retirement reports diagnostics
+after attempting native cleanup.
+
+The Android playback worker requests audio thread priority and parks when it has
+no output or media to process. Frame admission and invalidation wake it and
+rebase the active tick deadline. An idle SCO release can be recovered before
+creating the next protected track when the selected communication device still
+exists. A failed request or a missing headset triggers route safety handling.
+SCO capture uses its live post-read route observation and platform callback to
+invalidate the same capture revision. The invalidation clears partial input,
+processing history and queued send frames. A read spanning the observed transition
+is discarded, and the worker requires a confirmed SCO route before encoding again.
+
+The service renews a timed CPU wake lock during connected receive speech. Android
+10+ also gets a low-latency Wi-Fi lock while the connected default network
+advertises Wi-Fi and speech is playing. A VPN may advertise Wi-Fi in the same
+capabilities snapshot. The service releases these speech leases when playback
+enters Bluetooth media keep-alive and retries a transient Wi-Fi release failure
+while the service owns the lock. With **CPU awake** enabled, the user-selected CPU lease
+continues in connected idle and bounded recovery. Android controls when the Wi-Fi
+lock takes effect, including screen and foreground requirements.
 
 `ReceivePcmBuffer` holds leased complete decodes, preserving short tails and long
 packets. The former integer-only FIFO is retired. Sequence wrap/deduplication and
@@ -752,7 +833,9 @@ ADR-0017 fixes the current scope to recommendations 1/3/4. BookmarkVault has its
 own DataStore ciphertext and Keystore alias. BookmarkCodec bounds and validates
 schema/version/count/fields/IDs, strips passwords unless opted in, and compares
 stable IDs/revisions on save/delete. BookmarkController serializes loading and
-mutations, exposing errors without replacing corrupt storage. Existing form,
+mutations. A corrupt personal archive remains on disk until the user confirms
+clearing it. The clear transaction rechecks the current ciphertext before deleting
+the key or payload and can also recover damaged DataStore preferences. Existing form,
 history and identity formats/keys are unchanged; downgrade simply ignores the
 new file. Form selection replaces endpoint-dependent fields; default-channel
 parameters stay in memory unless explicitly saved in a bookmark. Initial connect
@@ -771,6 +854,16 @@ indexed by normalized address and port rather than bookmark ID. Only an explicit
 save from a matching live session captures bounded channel IDs and paths. Offline
 browsing does no network I/O and submits a manual channel ID, never a live token.
 The lists can be forgotten per endpoint and are excluded from backup and transfer.
+Unreadable channel archives can be cleared separately. A confirmed reset removes
+the corresponding encryption key if the ciphertext still fails validation with a
+permanent error. Temporary Keystore errors are ordinary read failures. On Android
+8–11, an empty key lookup while decrypting existing data is ambiguous and can be
+retried. Damaged Preferences
+containers for microphone settings, appearance, playback, chat history,
+offline channel cache, connection form and update channel are logged and
+recreated with defaults. The channel password dialog holds its input in
+composition memory. Connection, bookmark and invite password fields request
+password input with autocorrect disabled.
 
 SessionControlsController binds the actual Ts3SessionClient per attempt and
 coalesces desired OwnPresence independently of frame/capture activity. AEC/gate
@@ -925,13 +1018,31 @@ ts3j only normalized identity material. See [ADR-0040](docs/decisions/0040-deskt
 ### Floating PTT and Debug qualification
 
 The separate Debug local-only lab never encodes or sends voice. Connected floating PTT
-uses `ConnectedPttPreparation` and `FloatingPttPresses` to hold a short-lived
-foreground type and fence each press by connection and channel. `MicrophoneController`
-still owns acquisition and release, and `MicrophoneVoiceSource` checks ownership
-before and after pulling a frame. Both variants share the overlay; a private settings
-activity owns manual preparation and notification recall. The optional local preference
-also permits preparing on user departure from the main screen or floating PTT settings,
-then showing only after that activity stops. The preference cannot start capture.
+separates overlay display intent (`FloatingPttLifecycle`), microphone foreground
+eligibility (`ConnectedPttPreparation`), and bounded capture (`FloatingPttPresses`,
+fenced by connection and channel). Idle listening in the same session and channel no
+longer removes the overlay after five minutes or when the launching background
+Activity is destroyed; hard capture caps (60 s press, 5 min continuous/gate) stop and
+release the microphone while leaving the overlay visible and idle. A View window
+visibility callback reporting occlusion suspends capture without closing the overlay.
+Android can hide overlay surfaces behind system UI such as permission prompts without
+sending that callback. Continuous and gate modes can keep capturing and sending until
+the capture cap or an explicit stop in that case. Screen-off / lock hides the
+overlay and suspends capture (restoring on `ACTION_USER_PRESENT` while still in the
+same session and channel, or degrading to listen-only after 10 minutes locked or on
+revocation/reconnect), unexpected detachment allows at most one bounded reattach before
+falling back to notification recall, and platform microphone revocation or real
+reconnects degrade the overlay to an explicit listen-only / tap-to-restore state backed
+by the visible private entry. The overlay stays listen-only through automatic channel
+restoration. It closes when the final channel differs from the pre-loss channel.
+Lifecycle transitions record only closed numeric codes
+under `FLOATING_PTT_EVENT`.
+`MicrophoneController` still owns acquisition and release, and `MicrophoneVoiceSource`
+checks ownership before and after pulling a frame. Both variants share the overlay; a
+private settings activity owns manual preparation and notification recall. The optional
+local preference also permits preparing on user departure from the main screen or
+floating PTT settings, then showing only after that activity stops. The preference
+cannot start capture.
 While a connected overlay is armed, `FloatingPttSpeakerActivity` tracks the last
 nonempty channel voice frame per client. The host renders recent IDs against the
 current channel membership rather than treating snapshot talking flags as live.

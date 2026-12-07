@@ -1,7 +1,14 @@
 package io.github.ts3mobile.audio.opus
 
 internal class ReceivePcmBuffer(private val stats: ReceiveStats) {
-    private data class Chunk(val pcm: ShortArray, val lease: ReceiveMediaBudget.Lease, val transferred: Long, var offset: Int = 0)
+    private data class Chunk(
+        val pcm: ShortArray,
+        val lease: ReceiveMediaBudget.Lease,
+        val transferred: Long,
+        val speech: Boolean,
+        val concealed: Boolean,
+        var offset: Int = 0,
+    )
 
     private val chunks = ArrayDeque<Chunk>()
     var available = 0
@@ -13,6 +20,8 @@ internal class ReceivePcmBuffer(private val stats: ReceiveStats) {
         pcm: ShortArray,
         lease: ReceiveMediaBudget.Lease,
         transferred: Long,
+        speech: Boolean = false,
+        concealed: Boolean = false,
     ) {
         require(pcm.size == lease.remaining)
         require(pcm.size <= ReceivePolicy.PCM_FIFO_CAPACITY_SAMPLES)
@@ -23,8 +32,29 @@ internal class ReceivePcmBuffer(private val stats: ReceiveStats) {
             oldest.lease.release()
             stats.overflowDroppedPcmSamples.addAndGet(dropped.toLong())
         }
-        chunks.addLast(Chunk(pcm, lease, transferred))
+        chunks.addLast(Chunk(pcm, lease, transferred, speech, concealed))
         available += pcm.size
+    }
+
+    fun hasDecodedSamples(samples: Int): Boolean {
+        var remaining = samples
+        for (chunk in chunks) {
+            if (chunk.concealed || !chunk.lease.valid) return false
+            remaining -= chunk.pcm.size - chunk.offset
+            if (remaining <= 0) return true
+        }
+        return false
+    }
+
+    fun peekSpeech(output: ShortArray): Int {
+        var copied = 0
+        for (chunk in chunks) {
+            if (!chunk.speech || !chunk.lease.valid || copied == output.size) break
+            val count = minOf(output.size - copied, chunk.pcm.size - chunk.offset)
+            chunk.pcm.copyInto(output, copied, chunk.offset, chunk.offset + count)
+            copied += count
+        }
+        return copied
     }
 
     fun read(

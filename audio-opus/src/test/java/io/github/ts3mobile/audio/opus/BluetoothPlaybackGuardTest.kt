@@ -18,11 +18,11 @@ class BluetoothPlaybackGuardTest {
 
     @Test fun standardOutputExperimentChangesOnlyExpectedBluetooth() {
         guard.select(7, true)
-        assertEquals(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY, playbackPerformanceMode(guard.expectsBluetooth(), false))
-        assertEquals(AudioTrack.PERFORMANCE_MODE_NONE, playbackPerformanceMode(guard.expectsBluetooth(), true))
+        assertEquals(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY, PlaybackOutputProfile.select(guard.expectsBluetooth(), false).performanceMode)
+        assertEquals(AudioTrack.PERFORMANCE_MODE_NONE, PlaybackOutputProfile.select(guard.expectsBluetooth(), true).performanceMode)
         assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, guard.evaluate(AudioRouteKind.SPEAKER))
         guard.select(8, false)
-        assertEquals(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY, playbackPerformanceMode(guard.expectsBluetooth(), true))
+        assertEquals(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY, PlaybackOutputProfile.select(guard.expectsBluetooth(), true).performanceMode)
     }
 
     @Test fun requestedBluetoothBlocksSpeakerAndUnknownRoutesUntilBluetoothIsReady() {

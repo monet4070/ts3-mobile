@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.ts3mobile.app.crypto.AndroidKeystoreKeys
 import io.github.ts3mobile.app.crypto.KeystorePayloadCipher
+import io.github.ts3mobile.app.settings.resetCorruptPreferences
 import io.github.ts3mobile.protocol.boundedText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -18,7 +20,11 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.Locale
 
-private val Context.channelSnapshotDataStore by preferencesDataStore(name = "ts3_bookmark_channels")
+private val Context.channelSnapshotDataStore by preferencesDataStore(
+    name = "ts3_bookmark_channels",
+    corruptionHandler = resetCorruptPreferences("bookmark channel cache"),
+)
+private val snapshotKeys = AndroidKeystoreKeys("ts3_mobile_bookmark_channels_v1")
 
 internal data class BookmarkChannelEndpoint private constructor(val host: String, val port: Int) {
     override fun toString(): String = "BookmarkChannelEndpoint(<redacted>)"
@@ -45,15 +51,19 @@ internal interface BookmarkChannelSnapshotStore {
     suspend fun save(snapshot: BookmarkChannelSnapshot)
 
     suspend fun remove(endpoint: BookmarkChannelEndpoint)
+
+    suspend fun clear()
 }
 
 internal class BookmarkChannelSnapshotVault(
     private val store: DataStore<Preferences>,
     private val cipher: KeystorePayloadCipher,
+    private val deleteKey: () -> Unit = {},
 ) : BookmarkChannelSnapshotStore {
     constructor(context: Context) : this(
         context.applicationContext.channelSnapshotDataStore,
-        KeystorePayloadCipher(AndroidKeystoreKeys("ts3_mobile_bookmark_channels_v1")),
+        KeystorePayloadCipher(snapshotKeys),
+        snapshotKeys::delete,
     )
 
     override suspend fun read(endpoint: BookmarkChannelEndpoint): BookmarkChannelSnapshot? =
@@ -68,6 +78,17 @@ internal class BookmarkChannelSnapshotVault(
         }
 
     override suspend fun remove(endpoint: BookmarkChannelEndpoint) = update { previous -> previous.filterNot { it.endpoint == endpoint } }
+
+    override suspend fun clear() {
+        withContext(Dispatchers.IO + NonCancellable) {
+            store.edit {
+                if (canClearBookmarkArchive(it[PAYLOAD]) { payload -> decode(payload) }) {
+                    deleteKey()
+                    it.remove(PAYLOAD)
+                }
+            }
+        }
+    }
 
     private suspend fun update(transform: (List<BookmarkChannelSnapshot>) -> List<BookmarkChannelSnapshot>) {
         withContext(Dispatchers.IO) {
@@ -88,16 +109,8 @@ internal class BookmarkChannelSnapshotVault(
         }
     }
 
-    private fun decode(payload: String?): List<BookmarkChannelSnapshot> {
-        if (payload == null) return emptyList()
-        require(payload.length <= 512 * 1024)
-        val bytes = cipher.decrypt(payload)
-        return try {
-            BookmarkChannelSnapshotCodec.decode(bytes)
-        } finally {
-            bytes.fill(0)
-        }
-    }
+    private fun decode(payload: String?): List<BookmarkChannelSnapshot> =
+        payload?.let { decodeBookmarkArchive(it, 512 * 1024, cipher, BookmarkChannelSnapshotCodec::decode) }.orEmpty()
 
     private companion object {
         val PAYLOAD = stringPreferencesKey("encrypted_channel_snapshots")
@@ -137,7 +150,7 @@ internal object BookmarkChannelSnapshotCodec {
             require(bytes.size <= 384 * 1024 && input.readInt() == VERSION)
             val count = input.readInt().also { require(it in 0..MAX_ENDPOINTS) }
             List(count) {
-                val endpoint = checkNotNull(BookmarkChannelEndpoint.parse(input.readUTF(), input.readInt()))
+                val endpoint = requireNotNull(BookmarkChannelEndpoint.parse(input.readUTF(), input.readInt()))
                 val size = input.readInt().also { require(it in 1..MAX_CHOICES) }
                 val choices =
                     List(size) {

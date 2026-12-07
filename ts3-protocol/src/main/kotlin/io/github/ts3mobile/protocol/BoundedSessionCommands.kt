@@ -4,8 +4,8 @@ import com.github.manevolent.ts3j.command.CommandException
 import com.github.manevolent.ts3j.command.SingleCommand
 import com.github.manevolent.ts3j.protocol.socket.client.LocalTeamspeakClientSocket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 
@@ -15,17 +15,19 @@ internal class BoundedSessionCommands(
     private val operation: (() -> Unit) -> Unit,
     private val submissionLock: ReentrantLock,
 ) {
-    private val workerActive = AtomicBoolean(false)
+    private val workerSlot = Semaphore(1)
 
     fun execute(
         command: SingleCommand,
         timeoutMs: Long,
         canSubmit: () -> Boolean,
+        waitForWorker: Boolean = false,
         onResponse: (Iterable<SingleCommand>) -> Unit = {},
     ): TextSendOutcome {
         if (timeoutMs <= 0 || !canSubmit()) return TextSendOutcome.NotSent(TextNotSentReason.CONTEXT_CHANGED)
-        if (!workerActive.compareAndSet(false, true)) return TextSendOutcome.NotSent(TextNotSentReason.BUSY)
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        val acquired = if (waitForWorker) workerSlot.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS) else workerSlot.tryAcquire()
+        if (!acquired) return TextSendOutcome.NotSent(TextNotSentReason.BUSY)
         val completed = CountDownLatch(1)
         val submission = AtomicReference(Submission.READY)
         val result = AtomicReference<TextSendOutcome>(TextSendOutcome.Unknown)
@@ -72,12 +74,17 @@ internal class BoundedSessionCommands(
                         },
                     )
                 } finally {
-                    workerActive.set(false)
+                    workerSlot.release()
                     completed.countDown()
                 }
             }, "TS3J/TextCommand").apply { isDaemon = true }
         try {
-            worker.start()
+            try {
+                worker.start()
+            } catch (error: Throwable) {
+                workerSlot.release()
+                throw error
+            }
             val remaining = (deadline - System.nanoTime()).coerceAtLeast(0)
             if (!completed.await(remaining, TimeUnit.NANOSECONDS)) {
                 return if (submission.compareAndSet(Submission.READY, Submission.ABANDONED) || submission.get() == Submission.ABANDONED) {

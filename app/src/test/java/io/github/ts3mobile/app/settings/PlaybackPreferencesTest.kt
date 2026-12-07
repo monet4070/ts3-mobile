@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.settings
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.github.ts3mobile.audio.opus.PlaybackComparison
 import io.github.ts3mobile.audio.opus.ReceiveDelayProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,29 @@ class PlaybackPreferencesTest {
                 assertNull(withTimeout(5000) { preferences.state.first { it.failed } }.profile)
                 preferences.select(ReceiveDelayProfile.STABILITY)
                 assertEquals("NOT_A_PROFILE", store.data.first()[key])
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+            }
+        }
+
+    @Test fun comparisonIsSavedIndependentlyOnlyWhenTheQaGateIsEnabled() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "comparison.preferences_pb") }
+                val qa = PlaybackPreferences(store, scope, comparisonEnabled = true)
+                assertEquals(PlaybackComparison.BASELINE, qa.awaitIdle().comparison)
+                qa.selectComparison(PlaybackComparison.FIXED_130)
+                assertEquals(PlaybackComparison.FIXED_130, qa.awaitIdle().comparison)
+                qa.select(ReceiveDelayProfile.BALANCED)
+                assertEquals(ReceiveDelayProfile.BALANCED, qa.awaitIdle().profile)
+                assertEquals(PlaybackComparison.FIXED_130, qa.readSelection().comparison)
+
+                val standard = PlaybackPreferences(store, scope)
+                assertNull(standard.awaitIdle().comparison)
+                standard.selectComparison(PlaybackComparison.PREFILL_20)
+                assertNull(standard.readSelection().comparison)
+                assertEquals(PlaybackComparison.FIXED_130, qa.readSelection().comparison)
             } finally {
                 scope.coroutineContext.job.cancelAndJoin()
             }

@@ -203,7 +203,13 @@ internal class IdentityExportController(
         job?.cancel()
         pending?.close()
         pending = null
-        mutableState.value = mutableState.value.copy(status = IdentityExportStatus.CANCELLED, pickerRequest = null)
+        if (mutableState.value.pickerRequest != null) picker = null
+        mutableState.value =
+            mutableState.value.copy(
+                status = IdentityExportStatus.CANCELLED,
+                pickerRequest = null,
+                pickerOutstanding = picker != null,
+            )
     }
 
     override fun close() {

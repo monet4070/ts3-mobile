@@ -275,7 +275,12 @@ private fun BookmarkField(
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
         colors = connectionFieldColors(),
-        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, imeAction = ImeAction.Done),
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = if (password) KeyboardType.Password else keyboardType,
+                autoCorrectEnabled = if (password) false else null,
+                imeAction = ImeAction.Done,
+            ),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
     )
 }

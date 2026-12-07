@@ -13,6 +13,8 @@ internal class PlaybackSession(
     private val onStatus: (PlaybackStatus) -> Unit = {},
     private val canWrite: () -> Boolean = { true },
     private val prepareOutputRoute: () -> Unit = {},
+    private val prefillOutput: Boolean = false,
+    private val clockNanos: (() -> Long)? = null,
 ) : AutoCloseable {
     @Volatile var output: PlaybackOutput? = null
         private set
@@ -32,6 +34,8 @@ internal class PlaybackSession(
     private var idleSince: Long? = null
     private var unstartedReadySince: Long? = null
     val retired: Boolean get() = closed && output == null
+    val isIdleForWait: Boolean
+        get() = status == PlaybackStatus.FAILED || (output == null && input.size == 0 && !streams.hasMedia() && retryAt == 0L)
     private val stats = input.budget.stats
 
     fun tick(now: Long) {
@@ -44,8 +48,10 @@ internal class PlaybackSession(
             input.clear(canWrite)
             return
         }
+        retryAt = 0L
         try {
             if (output?.routeReady == false) {
+                if (retireForBluetoothUpgrade()) return
                 unstartedReadySince = null
                 streams.reset()
                 input.clear(canWrite)
@@ -60,15 +66,16 @@ internal class PlaybackSession(
                 streams.advanceSilence(samples)
                 idleSince = now
             }
-            streams.drainAvailable(ReceivePolicy.MAX_INPUT_PACKETS, now, canWrite)
-            streams.prepare(now)
+            var activeNow = now
+            streams.drainAvailable(ReceivePolicy.MAX_INPUT_PACKETS, activeNow, canWrite)
+            streams.prepare(activeNow)
             if (!started) {
-                if (!streams.readyToStart(now)) {
+                if (!streams.readyToStart(activeNow)) {
                     if (output != null) {
-                        val since = unstartedReadySince ?: now.also { unstartedReadySince = it }
-                        if (now - since >= PlaybackPolicy.UNSTARTED_READY_IDLE_NANOS) {
+                        val since = unstartedReadySince ?: activeNow.also { unstartedReadySince = it }
+                        if (activeNow - since >= PlaybackPolicy.UNSTARTED_READY_IDLE_NANOS) {
                             check(retireOutput(OutputRetirement.DRAINED)) { "Previous audio output could not be released" }
-                            idleSince = now
+                            idleSince = activeNow
                         }
                     } else {
                         unstartedReadySince = null
@@ -76,7 +83,7 @@ internal class PlaybackSession(
                     return
                 }
                 unstartedReadySince = null
-                prepareOutputRoute()
+                if (output == null) prepareOutputRoute()
                 if (!canWrite()) return
                 val currentOutput =
                     output ?: observeSlowOutput(AudioDiagnosticEventKind.OUTPUT_CREATE_SLOW_MS, createOutput).also {
@@ -87,20 +94,39 @@ internal class PlaybackSession(
                 if (!canWrite()) return
                 observeSlowOutput(AudioDiagnosticEventKind.OUTPUT_START_SLOW_MS, currentOutput::start)
                 if (!currentOutput.routeReady || !canWrite()) {
+                    if (retireForBluetoothUpgrade()) return
                     streams.reset()
                     input.clear(canWrite)
                     return
                 }
-                val currentTimeline = PlaybackTimeline(currentOutput, reference, stats, canWrite).also { timeline = it }
-                currentTimeline.start(now)
+                // Blocking create/start calls (for example Bluetooth AudioTrack.play) can take
+                // over 100 ms; refresh the timestamp and ingest newly arrived packets before
+                // starting the timeline so startup recovery is not stamped in the past.
+                activeNow = clockNanos?.invoke()?.let { maxOf(activeNow, it) } ?: activeNow
+                streams.drainAvailable(ReceivePolicy.MAX_INPUT_PACKETS, activeNow, canWrite)
+                streams.prepare(activeNow)
+                val currentTimeline =
+                    PlaybackTimeline(currentOutput, reference, stats, canWrite, clockNanos ?: System::nanoTime).also {
+                        timeline = it
+                    }
+                currentTimeline.start(activeNow)
                 started = true
                 idleSince = null
                 status = PlaybackStatus.PLAYING
             }
             val current = checkNotNull(timeline)
             val before = current.submittedFrames
-            val mixed = if (current.acceptsPcm) streams.mix(now) else null
-            current.tick(mixed, now, streams.oldestMixedArrival)
+            val wasKeepingWarm = current.state == PlaybackTimeline.State.KEEP_ALIVE
+            val mixed = if (current.acceptsPcm) streams.mix(activeNow) else null
+            current.tick(mixed, activeNow, streams.oldestMixedArrival)
+            val comparisonPrefill = if (prefillOutput) 2 * TalkerJitterPipeline.MIX_TICK_SAMPLES else 0
+            val prefillTarget = maxOf(checkNotNull(output).prefillFrames, comparisonPrefill)
+            if (mixed?.size == TalkerJitterPipeline.MIX_TICK_SAMPLES) {
+                while (canWrite() && current.needsPrefill(prefillTarget)) {
+                    val extra = streams.mixPrefill() ?: break
+                    current.prefill(extra, activeNow, streams.oldestMixedArrival, prefillTarget)
+                }
+            }
             healthyFrames += current.submittedFrames - before
             if (healthyFrames >= PlaybackPolicy.HEALTHY_FRAMES) {
                 if (outputFailures > 0) stats.outputRecoveries.incrementAndGet()
@@ -109,8 +135,15 @@ internal class PlaybackSession(
             if (current.state == PlaybackTimeline.State.IDLE) {
                 streams.finishTalkspurts()
                 check(retireOutput(OutputRetirement.DRAINED)) { "Previous audio output could not be released" }
-                idleSince = now
+                idleSince = activeNow
                 status = PlaybackStatus.BUFFERING
+            } else if (!wasKeepingWarm && current.state == PlaybackTimeline.State.KEEP_ALIVE) {
+                streams.finishTalkspurts()
+                idleSince = activeNow
+                status = PlaybackStatus.BUFFERING
+            } else if (mixed != null && wasKeepingWarm) {
+                idleSince = null
+                status = PlaybackStatus.PLAYING
             }
         } catch (failure: RuntimeException) {
             stats.outputFailures.incrementAndGet()
@@ -129,6 +162,13 @@ internal class PlaybackSession(
                 System.err.println("TS3_AUDIO: playback output recovery scheduled: ${failure.sanitizedFailureTypes()}")
             }
         }
+    }
+
+    private fun retireForBluetoothUpgrade(): Boolean {
+        if (output?.requiresBluetoothUpgrade != true) return false
+        check(retireOutput(OutputRetirement.BLUETOOTH_UPGRADE)) { "Previous audio output could not be released" }
+        status = PlaybackStatus.BUFFERING
+        return true
     }
 
     fun invalidateOutput(
@@ -182,26 +222,32 @@ internal class PlaybackSession(
         kind: AudioDiagnosticEventKind,
         action: () -> T,
     ): T {
-        val startedAt = System.nanoTime()
+        val readClock = clockNanos ?: System::nanoTime
+        val startedAt = readClock()
         return try {
             action()
         } finally {
-            val durationMs = (System.nanoTime() - startedAt) / 1_000_000L
+            val durationMs = (readClock() - startedAt).coerceAtLeast(0L) / 1_000_000L
             if (durationMs >= PlaybackPolicy.SLOW_OUTPUT_MS) stats.observer?.onEvent(kind, durationMs)
         }
     }
 
     private fun retireOutput(reason: OutputRetirement): Boolean {
-        if (output != null) stats.observer?.onEvent(AudioDiagnosticEventKind.OUTPUT_RETIRED, reason.code)
+        val previous = output
         started = false
         unstartedReadySince = null
         cleanup("discard output") { timeline?.discard() }
         timeline = null
         val released =
-            runCatching { output?.close() }.onFailure { error ->
+            runCatching { previous?.close() }.onFailure { error ->
                 System.err.println("TS3_AUDIO: failed to close output: ${error.sanitizedFailureTypes()}")
             }.isSuccess
         if (released) output = null
+        if (previous != null) {
+            cleanup("report output retirement") {
+                stats.observer?.onEvent(AudioDiagnosticEventKind.OUTPUT_RETIRED, reason.code)
+            }
+        }
         return released
     }
 
@@ -231,6 +277,10 @@ internal object PlaybackPolicy {
 
 internal class PlaybackPacer {
     private var nextTick: Long? = null
+
+    fun reset() {
+        nextTick = null
+    }
 
     fun waitNanos(now: Long): Long =
         nextTick?.let { (it - now).coerceIn(PlaybackPolicy.MIN_WAIT_NANOS, PlaybackPolicy.TICK_NANOS) }

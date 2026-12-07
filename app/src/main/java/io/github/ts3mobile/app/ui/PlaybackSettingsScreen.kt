@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.settings.PlaybackPreferenceState
+import io.github.ts3mobile.audio.opus.PlaybackComparison
 import io.github.ts3mobile.audio.opus.ReceiveDelayProfile
 
 @Composable
@@ -30,6 +31,7 @@ internal fun PlaybackSettingsScreen(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     session: TeamSpeakServiceState = TeamSpeakServiceState(),
+    onComparisonSelected: (PlaybackComparison) -> Unit = {},
 ) {
     SettingsPage(R.string.playback_settings_title, onBack) {
         SettingsSection(stringResource(R.string.playback_profile_title), UiIcon.Headphones) {
@@ -67,6 +69,7 @@ internal fun PlaybackSettingsScreen(
                 state.failed -> FeatureNotice(UiIcon.Info, stringResource(R.string.playback_write_failed), error = true)
             }
         }
+        state.comparison?.let { comparison -> PlaybackComparisonOptions(comparison, !state.busy, onComparisonSelected) }
         ActualAudioDevicesPanel(session)
     }
 }
@@ -79,8 +82,17 @@ private fun PlaybackProfileOption(
     profile: ReceiveDelayProfile,
     onSelect: (ReceiveDelayProfile) -> Unit,
 ) {
-    val selected = state.profile == profile
-    val enabled = state.profile != null && !state.busy
+    PlaybackRadioOption(title, summary, state.profile == profile, state.profile != null && !state.busy) { onSelect(profile) }
+}
+
+@Composable
+internal fun PlaybackRadioOption(
+    title: Int,
+    summary: Int,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -88,7 +100,7 @@ private fun PlaybackProfileOption(
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(profile) }
+                .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

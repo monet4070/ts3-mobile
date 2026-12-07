@@ -13,7 +13,7 @@ internal object SessionNotificationChannel {
         name: String,
     ): String {
         val legacy = manager.getNotificationChannel(LEGACY_ID)
-        if (legacy != null && !hasOriginalDefaults(legacy)) return legacy.id
+        if (preferredId(legacy) == LEGACY_ID) return LEGACY_ID
 
         val channel =
             NotificationChannel(ID, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -29,6 +29,10 @@ internal object SessionNotificationChannel {
         }
         return ID
     }
+
+    fun preferredId(manager: NotificationManager): String = preferredId(manager.getNotificationChannel(LEGACY_ID))
+
+    private fun preferredId(legacy: NotificationChannel?): String = legacy?.takeUnless(::hasOriginalDefaults)?.id ?: ID
 
     fun hasOriginalDefaults(legacy: NotificationChannel): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || legacy.hasUserSetImportance()) return false

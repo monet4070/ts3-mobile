@@ -33,6 +33,8 @@ internal enum class AudioDiagnosticEvent {
     SYSTEM_MICROPHONE_MUTE,
     FIRST_WRITE_TO_HEAD_US,
     PLAYBACK_GENERATIONS_MISSED,
+    PLAYBACK_COMPARISON,
+    OUTPUT_PREFILL_REACHED,
 }
 
 /**
@@ -52,6 +54,8 @@ internal fun audioDiagnosticEvent(kind: AudioDiagnosticEventKind): AudioDiagnost
         AudioDiagnosticEventKind.RECEIVE_DELAY_PROFILE -> AudioDiagnosticEvent.RECEIVE_DELAY_PROFILE
         AudioDiagnosticEventKind.ACTUAL_OUTPUT_DEVICE -> AudioDiagnosticEvent.ACTUAL_OUTPUT_DEVICE
         AudioDiagnosticEventKind.FIRST_WRITE_TO_HEAD_US -> AudioDiagnosticEvent.FIRST_WRITE_TO_HEAD_US
+        AudioDiagnosticEventKind.PLAYBACK_COMPARISON -> AudioDiagnosticEvent.PLAYBACK_COMPARISON
+        AudioDiagnosticEventKind.OUTPUT_PREFILL_REACHED -> AudioDiagnosticEvent.OUTPUT_PREFILL_REACHED
     }
 
 data class AudioDiagnosticStatus(

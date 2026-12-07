@@ -182,6 +182,14 @@ off/on. `PlaybackLifecycleTest` checks main-thread stop and output retirement;
 is covered by `NativeAudioLifecycleTest`.
 JVM fixtures use virtual time, including the ten-minute receive/playback trace.
 
+For a timing or routing fix, add a regression for the failing sequence and
+confirm it fails before the fix. Model platform progress separately from the
+worker clock. Exercise partial and zero reads or writes, progress after a missed
+tick, a callback racing with the current generation, and failure during cleanup
+when they affect the changed path. Assert the accepted samples, final state and
+ownership of the Android resources. Record the emulator and physical-device
+coverage with the exact QA build and playback option.
+
 ### Floating PTT release boundary
 
 Standard Release includes the private connected PTT activity and Android overlay permission,

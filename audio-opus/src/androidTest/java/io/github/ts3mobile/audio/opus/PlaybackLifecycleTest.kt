@@ -65,11 +65,39 @@ class PlaybackLifecycleTest {
             startVoice(player)
             assertTrue(output.entered.await(3, TimeUnit.SECONDS))
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.stop() }
+            assertFalse(player.isReleased)
             assertThrows(IllegalStateException::class.java) { player.start() }
             output.release.countDown()
             assertTrue(output.closed.await(3, TimeUnit.SECONDS))
             player.stop()
             assertEquals(1, output.writes.get())
+        } finally {
+            output.release.countDown()
+            player.close()
+        }
+    }
+
+    @Test fun terminalRouteReleaseIsDeferredUntilTheOutputHasClosed() {
+        val output = Output(block = true)
+        val player = player(output)
+        val released = CountDownLatch(1)
+        val notifications = AtomicInteger()
+        try {
+            startVoice(player)
+            assertTrue(output.entered.await(3, TimeUnit.SECONDS))
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                player.closeAfterRelease {
+                    assertEquals(0L, output.closed.count)
+                    assertTrue(player.isReleased)
+                    notifications.incrementAndGet()
+                    released.countDown()
+                }
+            }
+            assertFalse(player.isReleased)
+            assertEquals(1L, released.count)
+            output.release.countDown()
+            assertTrue(released.await(3, TimeUnit.SECONDS))
+            assertEquals(1, notifications.get())
         } finally {
             output.release.countDown()
             player.close()

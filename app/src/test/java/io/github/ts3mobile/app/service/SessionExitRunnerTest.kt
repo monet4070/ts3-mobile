@@ -8,6 +8,7 @@ import io.github.ts3mobile.protocol.SessionSnapshot
 import io.github.ts3mobile.protocol.Ts3SessionClient
 import io.github.ts3mobile.protocol.Ts3SessionListener
 import io.github.ts3mobile.protocol.VoiceFrame
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -58,17 +59,21 @@ class SessionExitRunnerTest {
         runTest {
             val host = Host(this).apply { failCaptureStop = true }
             val ownership = SessionRequestOwnership()
-            SessionExitRunner(host, ownership, { testScheduler.currentTime }, { false }).run(
+            var reclaimed = false
+            SessionExitRunner(host, ownership, { testScheduler.currentTime }, { false }, onAudioReclaimed = { reclaimed = true }).run(
                 ExitTrigger.TASK_REMOVED,
                 Session(),
                 false,
                 2_000L,
                 ownership.beginExit(),
             ) {}
+            runCurrent()
 
             assertTrue(host.events.contains(DiagnosticEventKind.EXIT_CLEANUP_FAILED))
             assertTrue(host.events.contains(DiagnosticEventKind.EXIT_SERVER_CONFIRMED))
             assertFalse(host.events.contains(DiagnosticEventKind.EXIT_FAILED))
+            assertFalse(reclaimed)
+            assertTrue(host.captureStopCalls >= 2)
         }
 
     @Test
@@ -94,7 +99,11 @@ class SessionExitRunnerTest {
     @Test
     fun audioCleanupTimeoutDoesNotEraseAnAlreadyConfirmedServerExit() =
         runTest {
-            val host = Host(this).apply { captureStopDelayMs = 2_500L }
+            val host =
+                Host(this).apply {
+                    captureStopDelayMs = 2_500L
+                    wrapCancelledCaptureStop = true
+                }
             val ownership = SessionRequestOwnership()
             val session = Session()
             SessionExitRunner(host, ownership, { testScheduler.currentTime }, { false }).run(
@@ -109,6 +118,7 @@ class SessionExitRunnerTest {
             assertEquals(2_000L, session.protocolBudgetMs)
             assertTrue(session.closed)
             assertTrue(host.captureStopped && host.playbackStopped)
+            assertEquals(2, host.captureStopCalls)
             assertTrue(host.events.contains(DiagnosticEventKind.EXIT_SERVER_CONFIRMED))
             assertTrue(host.events.contains(DiagnosticEventKind.EXIT_CLEANUP_OVERRUN))
             assertFalse(host.events.contains(DiagnosticEventKind.EXIT_TIMED_OUT))
@@ -393,6 +403,8 @@ class SessionExitRunnerTest {
         var teardowns = 0
         var captureStopDelayMs = 0L
         var failCaptureStop = false
+        var captureStopCalls = 0
+        var wrapCancelledCaptureStop = false
 
         override fun conciseMessage(error: Throwable) = "failure"
 
@@ -405,8 +417,14 @@ class SessionExitRunnerTest {
         override fun resetMicrophoneForConnection() = Unit
 
         override suspend fun stopMicrophoneCapture() {
+            captureStopCalls++
             check(!failCaptureStop) { "fixture cleanup failure" }
-            delay(captureStopDelayMs)
+            try {
+                delay(captureStopDelayMs)
+            } catch (cancelled: CancellationException) {
+                if (wrapCancelledCaptureStop) throw IllegalStateException("fixture release was interrupted", cancelled)
+                throw cancelled
+            }
             captureStopped = true
         }
 

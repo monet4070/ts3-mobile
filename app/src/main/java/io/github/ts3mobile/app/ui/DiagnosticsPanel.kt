@@ -54,7 +54,7 @@ internal fun DiagnosticsPanel(
                 if (audio.lastPersistedTimeMs > 0) {
                     DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(audio.lastPersistedTimeMs))
                 } else {
-                    stringResource(R.string.diagnostics_none)
+                    stringResource(R.string.diagnostics_audio_not_saved)
                 },
             )
             if (audio.failedWrites > 0 || audio.invalidRecords > 0) {
@@ -85,7 +85,7 @@ internal fun DiagnosticsPanel(
             SettingsReadout(stringResource(R.string.diagnostics_channel_join_failures), diagnostics.channelJoinFailures.toString())
             SettingsReadout(
                 stringResource(R.string.diagnostics_last_failure),
-                diagnostics.lastFailure?.name ?: stringResource(R.string.diagnostics_none),
+                diagnostics.lastFailure?.name ?: stringResource(R.string.diagnostics_no_failure),
             )
         }
     }

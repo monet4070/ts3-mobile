@@ -58,6 +58,26 @@ class BookmarkChannelSnapshotsTest {
             assertEquals(records.last(), vault.read(records.last().endpoint))
         }
 
+    @Test fun pendingCacheResetKeepsASnapshotThatCanBeReadAgain() =
+        runBlocking {
+            val store = MemoryStore()
+            val keys = TestKeys()
+            var deletions = 0
+            val vault = BookmarkChannelSnapshotVault(store, KeystorePayloadCipher(keys)) { deletions++ }
+            val original = snapshot(endpoint("voice.example.invalid", 9987), "Lobby")
+            vault.save(original)
+            val ciphertext = store.data.value
+            keys.available = false
+            assertTrue(runCatching { vault.read(original.endpoint) }.exceptionOrNull() is UnreadableBookmarkArchive)
+
+            keys.available = true
+            vault.clear()
+
+            assertEquals(original, vault.read(original.endpoint))
+            assertEquals(ciphertext, store.data.value)
+            assertEquals(0, deletions)
+        }
+
     @Test fun codecBoundsUnicodeAndRejectsMalformedRecords() {
         val endpoint = endpoint("voice.example.com", 9987)
         val entries = (1..100).map { BookmarkChannelChoice(it, "房😀".repeat(90) + " (#$it)") }
@@ -90,8 +110,9 @@ class BookmarkChannelSnapshotsTest {
 
     private class TestKeys : PayloadKeyAccess {
         private val key = SecretKeySpec(ByteArray(32), "AES")
+        var available = true
 
-        override fun findExistingKey(): SecretKey = key
+        override fun findExistingKey(): SecretKey? = key.takeIf { available }
 
         override fun getOrCreateKeyForNewData(): SecretKey = key
     }

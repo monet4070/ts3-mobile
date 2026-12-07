@@ -68,6 +68,8 @@ internal class PlaybackStreams(
 
     fun readyToStart(now: Long): Boolean = talkers.values.any { it.readyToStart(now) }
 
+    fun hasMedia(): Boolean = talkers.values.any(TalkerJitterPipeline::hasMedia)
+
     fun mix(now: Long): ShortArray? {
         oldestMixedArrival = null
         val inputs = ArrayList<ParticipantGainMixer.Input>(talkers.size)
@@ -88,6 +90,29 @@ internal class PlaybackStreams(
                 iterator.remove()
             }
         }
+        return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES).takeIf { it.isNotEmpty() }
+    }
+
+    fun mixPrefill(): ShortArray? {
+        val active = talkers.entries.filter { (_, talker) -> talker.isActiveForPrefill() }.map { it.key to it.value }
+        if (active.isEmpty() || active.any { (_, talker) -> !talker.hasPrefillTick() }) return null
+        oldestMixedArrival = null
+        val inputs = ArrayList<ParticipantGainMixer.Input>(active.size)
+        for ((clientId, talker) in active) {
+            try {
+                val samples = talker.readPcm(TalkerJitterPipeline.MIX_TICK_SAMPLES)
+                if (talker.hasCurrentGeneration && samples.size == TalkerJitterPipeline.MIX_TICK_SAMPLES) {
+                    talker.oldestReadArrival?.let { arrival -> oldestMixedArrival = minOf(oldestMixedArrival ?: arrival, arrival) }
+                    inputs += ParticipantGainMixer.Input(clientId, samples, participantGains[clientId] ?: 1f)
+                }
+            } catch (error: RuntimeException) {
+                System.err.println("TS3_AUDIO: dropping invalid Opus stream: ${error.sanitizedFailureTypes()}")
+                talker.close()
+                mixer.forget(clientId)
+                talkers.remove(clientId)
+            }
+        }
+        if (inputs.isEmpty()) return null
         return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES).takeIf { it.isNotEmpty() }
     }
 

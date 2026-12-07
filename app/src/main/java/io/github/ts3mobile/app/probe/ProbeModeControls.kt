@@ -40,7 +40,7 @@ internal class ProbeModeControls(
         }
     }
 
-    fun setMode(mode: MicrophoneMode) {
+    fun setMode(mode: MicrophoneMode?) {
         buttons.forEach { (option, button) ->
             val selected = option == mode
             val fill = if (selected) colors.primaryContainer else colors.surfaceContainerHigh
@@ -56,6 +56,11 @@ internal class ProbeModeControls(
             button.background = RippleDrawable(ColorStateList.valueOf(tint.copy(alpha = .12f).toArgb()), shape, null)
             button.setTextColor(tint.toArgb())
         }
+    }
+
+    fun setInteractive(enabled: Boolean) {
+        alpha = if (enabled) 1f else 0.45f
+        buttons.values.forEach { it.isEnabled = enabled }
     }
 
     private val MicrophoneMode.label: Int

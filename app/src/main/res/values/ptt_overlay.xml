@@ -26,9 +26,16 @@
     <string name="ptt_overlay_allowed">Allowed · Manage in Android settings</string>
     <string name="ptt_overlay_needed">Required to show the overlay outside TS3 Mobile</string>
     <string name="ptt_permission_settings_unavailable">Overlay settings are unavailable on this device.</string>
+    <string name="ptt_open_notification_settings">Open notification settings</string>
+    <string name="ptt_app_notifications_blocked">App notifications are off. Enable them to show or recall the overlay.</string>
+    <string name="ptt_connection_notifications_blocked">TeamSpeak connection notifications are off. Enable this channel to show or recall the overlay.</string>
+    <string name="ptt_notification_settings_unavailable">Notification settings are unavailable on this device.</string>
     <string name="ptt_show_unavailable">Can’t show the overlay. Check your connection, mic, notification and overlay permissions, and stop any active recording.</string>
     <string name="ptt_overlay_hold_action">Hold to talk</string>
     <string name="ptt_overlay_hold_test">Hold to test</string>
+    <string name="ptt_overlay_tap_restore">Tap to talk</string>
+    <string name="ptt_overlay_listen_only_status">Listening only · tap to restore mic</string>
+    <string name="ptt_overlay_reconnecting">Reconnecting</string>
     <string name="ptt_overlay_gate_waiting">Listening</string>
     <string name="ptt_overlay_mic_disabled">Mic disabled</string>
     <string name="ptt_overlay_gate_short">Gate</string>

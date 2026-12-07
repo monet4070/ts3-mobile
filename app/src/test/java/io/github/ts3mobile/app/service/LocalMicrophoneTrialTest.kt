@@ -6,6 +6,7 @@ import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -17,8 +18,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LocalMicrophoneTrialTest {
@@ -163,32 +167,33 @@ class LocalMicrophoneTrialTest {
                 inlineScope.cancel()
             }
 
-            repeat(20) {
-                val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-                val gate = CompletableDeferred<Unit>()
-                val raceCapture = TrialSource()
-                val raceTrial =
-                    LocalMicrophoneTrial(
-                        raceScope,
-                        session,
-                        MicrophoneTrial(raceScope, Dispatchers.IO) { raceCapture },
-                        {
-                            gate.await()
-                            true
-                        },
-                    ) { true }
-                try {
-                    raceTrial.setVisible(true)
-                    raceTrial.start(MicrophoneSettings())
-                    val stopDeferred = async(Dispatchers.Default) { raceTrial.stopAndAwait() }
-                    gate.complete(Unit)
-                    assertTrue(withTimeout(3_000) { stopDeferred.await() })
-                    assertTrue(raceTrial.isInputReleased)
-                    assertEquals(MicrophoneTrialPhase.IDLE, raceTrial.state.value.phase)
-                    assertEquals(raceCapture.starts, raceCapture.stops)
-                } finally {
-                    raceScope.cancel()
+            val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val factoryEntered = CompletableDeferred<Unit>()
+            val returnCapture = CountDownLatch(1)
+            val raceCapture = TrialSource()
+            val trial =
+                MicrophoneTrial(raceScope, Dispatchers.IO) {
+                    factoryEntered.complete(Unit)
+                    check(returnCapture.await(3, TimeUnit.SECONDS)) { "Timed out waiting to return capture" }
+                    raceCapture
                 }
+            val raceTrial = LocalMicrophoneTrial(raceScope, session, trial, { true }) { true }
+            try {
+                raceTrial.setVisible(true)
+                raceTrial.start(MicrophoneSettings())
+                withTimeout(3_000) { factoryEntered.await() }
+                val stopDeferred = async(start = CoroutineStart.UNDISPATCHED) { raceTrial.stopAndAwait() }
+                returnCapture.countDown()
+
+                assertTrue(withTimeout(3_000) { stopDeferred.await() })
+                assertTrue(raceTrial.isInputReleased)
+                assertEquals(MicrophoneTrialPhase.IDLE, raceTrial.state.value.phase)
+                assertEquals(0, raceCapture.starts)
+                assertEquals(1, raceCapture.stops)
+                assertFalse(raceCapture.isCapturing)
+            } finally {
+                returnCapture.countDown()
+                raceScope.cancel()
             }
         }
     }
@@ -203,17 +208,20 @@ class LocalMicrophoneTrialTest {
     private class TrialSource : MicrophoneTrialSource {
         var starts = 0
         var stops = 0
-        override val isCapturing get() = starts > stops
+        override var isCapturing = false
+            private set
         override val isSilenced = false
 
         override fun start(settings: MicrophoneSettings) {
             starts++
+            isCapturing = true
         }
 
         override fun reading() = MicrophoneTrialState(MicrophoneTrialPhase.RUNNING)
 
         override fun close() {
             stops++
+            isCapturing = false
         }
     }
 }

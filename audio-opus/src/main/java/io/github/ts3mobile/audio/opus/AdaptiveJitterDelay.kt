@@ -5,7 +5,7 @@ import kotlin.math.ceil
 
 internal class AdaptiveJitterDelay(private val policy: ReceivePolicy) {
     private val profile = policy.delayProfile
-    var targetMs = profile.initialMs
+    var targetMs = policy.initialDelayMs
         private set
     private var previousSequence: Long? = null
     private var previousArrival = 0L

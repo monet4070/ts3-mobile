@@ -12,6 +12,10 @@ import com.github.manevolent.ts3j.protocol.packet.PacketBodyType
 import com.github.manevolent.ts3j.protocol.packet.handler.PacketHandler
 import com.github.manevolent.ts3j.protocol.socket.client.AbstractTeamspeakClientSocket
 import com.github.manevolent.ts3j.protocol.socket.client.LocalTeamspeakClientSocket
+import java.io.EOFException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,8 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The library's own isConnected is deliberately not overridden so internal ts3j
  * flows keep their original behavior.
  */
-internal open class StateAwareTeamspeakClientSocket :
-    LocalTeamspeakClientSocket(),
+internal open class StateAwareTeamspeakClientSocket(
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val sleepMs: (Long) -> Unit = Thread::sleep,
+) : LocalTeamspeakClientSocket(),
     BoundedDisconnectTarget {
     @Volatile
     private var attemptStarted = false
@@ -88,15 +94,68 @@ internal open class StateAwareTeamspeakClientSocket :
     }
 
     final override fun writeNetworkPacket(packet: NetworkPacket) {
-        writeDatagram(packet)
+        val sent =
+            try {
+                writeDatagram(packet)
+                true
+            } catch (error: IOException) {
+                if (shouldTolerateTransientDatagramError(error, sendingExit = Thread.currentThread() === exitSender)) {
+                    false
+                } else {
+                    throw error
+                }
+            }
+        if (!sent) return
         if (packet.header.type == PacketBodyType.VOICE) voiceTiming?.successfulSend(packet)
         if (Thread.currentThread() === exitSender && packet.header.type == PacketBodyType.COMMAND) {
             requestSent?.also { requestSent = null }?.invoke()
         }
     }
 
+    final override fun readNetworkPacket(timeout: Int): NetworkPacket {
+        val startedMs = clockMs()
+        var remainingMs = timeout.toLong().coerceAtLeast(1L)
+        while (true) {
+            try {
+                return readDatagram(remainingMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            } catch (error: IOException) {
+                if (!shouldTolerateTransientDatagramError(error, sendingExit = false)) throw error
+                val leftMs = timeout.toLong() - (clockMs() - startedMs).coerceAtLeast(0L)
+                if (leftMs <= 0L) throw SocketTimeoutException("Transient network error during UDP read")
+                pauseAfterTransientReadError(leftMs.coerceAtMost(TRANSIENT_READ_BACKOFF_MS))
+                if (closed || state != ClientConnectionState.CONNECTED) throw EOFException()
+                val nextRemainingMs = timeout.toLong() - (clockMs() - startedMs).coerceAtLeast(0L)
+                if (nextRemainingMs <= 0L) throw SocketTimeoutException("Transient network error during UDP read")
+                remainingMs = nextRemainingMs
+            }
+        }
+    }
+
     /** Tests substitute only datagram I/O; encoding, command locking and ACK waits remain real. */
     protected open fun writeDatagram(packet: NetworkPacket) = super.writeNetworkPacket(packet)
+
+    /** Tests substitute only datagram I/O; reader timeout and ping loops remain real. */
+    protected open fun readDatagram(timeout: Int): NetworkPacket = super.readNetworkPacket(timeout)
+
+    private fun shouldTolerateTransientDatagramError(
+        error: IOException,
+        sendingExit: Boolean,
+    ): Boolean =
+        !closed &&
+            !sendingExit &&
+            state == ClientConnectionState.CONNECTED &&
+            error.isTransientDatagramError()
+
+    private fun pauseAfterTransientReadError(durationMs: Long) {
+        if (durationMs <= 0L) return
+        try {
+            sleepMs(durationMs)
+        } catch (_: InterruptedException) {
+            if (closed || state != ClientConnectionState.CONNECTED) throw EOFException()
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Interrupted while recovering from transient UDP read error")
+        }
+    }
 
     override fun close() {
         if (!resourcesClosed.compareAndSet(false, true)) return
@@ -139,7 +198,9 @@ internal open class StateAwareTeamspeakClientSocket :
         command: SingleCommand,
     ) {
         if (client === this && command.role == ProtocolRole.SERVER && command.name in ICON_NOTIFICATIONS) {
-            command.parameters.firstOrNull { it.name == "virtualserver_icon_id" }?.let { serverIcon = ServerImage.icon(it.value) }
+            command.parameters.firstOrNull { it.name == "virtualserver_icon_id" }?.let {
+                serverIcon = it.value?.let(ServerImage::icon)
+            }
             if (command.name == "initserver") {
                 serverUid =
                     command.parameters.firstOrNull { it.name == "virtualserver_unique_identifier" }
@@ -225,5 +286,6 @@ internal open class StateAwareTeamspeakClientSocket :
         const val REASON_ID_PARAMETER = "reasonid"
         const val REASON_MESSAGE_PARAMETER = "reasonmsg"
         const val SELF_DISCONNECT_REASON_ID = "8"
+        const val TRANSIENT_READ_BACKOFF_MS = 100L
     }
 }
