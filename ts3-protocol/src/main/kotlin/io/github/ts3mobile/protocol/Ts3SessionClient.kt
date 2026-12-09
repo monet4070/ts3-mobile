@@ -71,7 +71,15 @@ interface Ts3SessionClient : AutoCloseable {
     /** The returned port is valid only for this visit to the connected client's channel. */
     fun channelFiles(channelId: Int): ChannelFiles? = null
 
+    /** The caller supplies the password it used to enter this visit. */
+    fun channelFiles(
+        channelId: Int,
+        channelPassword: String,
+    ): ChannelFiles? = channelFiles(channelId)
+
     fun serverImages(): ServerImages? = null
+
+    fun ownAvatarControl(): OwnAvatarControl? = null
 
     fun attachmentDownload(
         attachment: ChannelAttachment,

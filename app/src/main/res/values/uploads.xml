@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_upload_action">Upload file</string>
+    <string name="channel_upload_name">File name</string>
+    <string name="channel_upload_preparing">Preparing file…</string>
+    <string name="channel_upload_progress">Uploading · %1$d%%</string>
+    <string name="channel_upload_confirming">Waiting for the server to finish…</string>
+    <string name="channel_upload_done">File uploaded</string>
+    <string name="channel_upload_overwrite_title">Replace existing file?</string>
+    <string name="channel_upload_overwrite_body">A file named “%1$s” already exists in this folder. Replacing it will overwrite its contents.</string>
+    <string name="channel_upload_overwrite">Replace</string>
+    <string name="channel_upload_exists">A file or folder with this name already exists.</string>
+    <string name="channel_upload_too_large">The file exceeds the 20 MiB limit or the server’s size limit.</string>
+    <string name="upload_permission_denied">The server did not grant permission for this change.</string>
+    <string name="channel_files_invalid_password">The server requires the current channel password. Rejoin the channel with its password and try again.</string>
+    <string name="upload_quota_exceeded">The server’s file quota or storage limit has been reached.</string>
+    <string name="upload_unavailable">This operation is unavailable.</string>
+    <string name="upload_busy">Another transfer is active. Try again in a moment.</string>
+    <string name="own_avatar_title">My avatar</string>
+    <string name="own_avatar_choose">Choose image</string>
+    <string name="own_avatar_upload">Upload avatar</string>
+    <string name="own_avatar_clear">Remove avatar</string>
+    <string name="own_avatar_clear_confirm">Remove</string>
+    <string name="own_avatar_clear_body">Your avatar will no longer appear on this server.</string>
+    <string name="own_avatar_working">Updating avatar…</string>
+    <string name="own_avatar_invalid_image">Could not read this image. Choose a different image.</string>
+    <string name="own_avatar_too_large">The avatar exceeds the allowed size.</string>
+    <string name="own_avatar_update_failed">The image was sent, but the server did not confirm the avatar change. You can upload it again.</string>
+    <string name="channel_upload_replacement_unconfirmed">The server did not confirm the replacement. Check the folder for the original file or its .ts3m-backup copy.</string>
+</resources>

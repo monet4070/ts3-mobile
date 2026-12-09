@@ -8,6 +8,7 @@ import com.github.manevolent.ts3j.event.TS3Listener
 import com.github.manevolent.ts3j.protocol.PacketKind
 import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
 import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
+import com.github.manevolent.ts3j.util.Ts3Crypt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -363,14 +364,20 @@ class Ts3jSessionClient : Ts3SessionClient {
             ChannelInfoResult(ControlOutcome(ControlStatus.NOT_SENT)),
         ) { client, valid -> client.channelInfo(channelId, timeoutMs, valid) }
 
-    override fun channelFiles(channelId: Int): ChannelFiles? {
+    override fun channelFiles(channelId: Int): ChannelFiles? = channelFiles(channelId, "")
+
+    override fun channelFiles(
+        channelId: Int,
+        channelPassword: String,
+    ): ChannelFiles? {
         val token = generation.currentToken()
         return generation.withCurrent(token) {
             val captured = socket?.takeIf { it.isConnected } ?: return@withCurrent null
             val transport = captured.channelFiles ?: return@withCurrent null
             val clientId = captured.clientId
             val revision = snapshotStore.channelRevision(clientId, channelId) ?: return@withCurrent null
-            BoundChannelFiles(transport, channelId) {
+            val passwordHash = if (channelPassword.isEmpty()) "" else Ts3Crypt.hashPassword(channelPassword)
+            BoundChannelFiles(transport, channelId, supportsUpload = true, passwordHash = passwordHash) {
                 generation.withCurrent(token) {
                     socket === captured && captured.isConnected && snapshotStore.channelRevision(clientId, channelId) == revision
                 } == true
@@ -385,6 +392,30 @@ class Ts3jSessionClient : Ts3SessionClient {
             val transport = captured.channelFiles ?: return@withCurrent null
             BoundServerImages(transport) {
                 generation.withCurrent(token) { socket === captured && captured.isConnected } == true
+            }
+        }
+    }
+
+    override fun ownAvatarControl(): OwnAvatarControl? {
+        val token = generation.currentToken()
+        return generation.withCurrent(token) {
+            val captured = socket?.takeIf { it.isConnected } ?: return@withCurrent null
+            val transport = captured.channelFiles ?: return@withCurrent null
+            val clientId = captured.clientId
+            val uid =
+                snapshotStore.snapshot().participants.firstOrNull { it.id == clientId }?.uniqueIdentifier
+                    ?.takeIf { it.isNotBlank() } ?: return@withCurrent null
+
+            fun current(): Boolean = generation.withCurrent(token) { socket === captured && captured.isConnected } == true
+
+            BoundOwnAvatar(transport, uid, ::current, captured::updateAvatarFlag) { avatar ->
+                val changed =
+                    generation.withCurrent(token) {
+                        if (socket !== captured || !captured.isConnected) return@withCurrent false
+                        snapshotStore.updateParticipant(clientId) { if (it.uniqueIdentifier == uid) it.copy(avatar = avatar) else it }
+                        true
+                    }
+                if (changed == true) publishSnapshot(token, expectedSocket = captured)
             }
         }
     }

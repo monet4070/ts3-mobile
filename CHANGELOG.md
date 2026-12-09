@@ -5,6 +5,33 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
+## 1.4.0 (versionCode 19)
+
+[English Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.4.0/RELEASE_NOTES_ZH.md) ·
+[Verification Status & Release Gates / 验收状态](docs/release/CANDIDATE_STATUS_2026-12-10.md)
+
+### Added & Changed
+
+- **Channel file and avatar uploads:** Upload channel files up to 20 MiB with progress and overwrite confirmation. Replacement verifies a staged upload before moving the original, and file and avatar selection can continue across screen rotation. Open **My avatar** to preview a cropped image, upload it, or clear the current avatar.
+- **Reorganized Settings information architecture & task-first usability ([ADR-0043](docs/decisions/0043-settings-information-architecture.md)):** Streamlined Settings Overview with a conditional permission/keep-alive attention banner, status badges, inline miniature-preview theme cards (responsive to large text), consolidated **Local data**, and an inline **About and updates** card. Upgraded **Microphone settings** into an all-in-one workbench with live inline local mic testing (real-time gate/gain/RNNoise adjustment without a modal dialog), mic mode selector, input device selection, 100% gain reset, and confirmed defaults reset. Reordered **Listening and output** to put output devices with icons first; pinned the **Floating PTT** live preview with hoisted missing-permission prompts; collapsed irrelevant **Sound cues** sections with inline style preview; unified **Background and notifications** behind a health conclusion card; surfaced copyable identity UIDs and live backup-passphrase validation; added searchable direct-jump **Feature help** and collapsible connection counters in **Diagnostics**.
+- **Persistent per-user volume and mute ([ADR-0044](docs/decisions/0044-persistent-participant-audio.md)):** Persists local per-participant volume (0–200%) and mute overrides by opaque stable TeamSpeak UID (up to 200 LRU entries, encrypted using a dedicated Keystore key and excluded from backup and transfer), with an enable toggle and confirmed **Reset saved volumes** action in **Listening and audio devices**.
+- **Priority speaker ducking:** Maps TeamSpeak `client_is_priority_speaker` in `ts3-protocol` and smoothly attenuates non-priority speakers by ~10 dB in `ParticipantGainMixer` while a priority speaker is actively talking (default on, toggleable in **Listening and audio devices**).
+- **Classic English voice cues, earcons, and haptics ([ADR-0045](docs/decisions/0045-earcons-and-haptic-feedback.md)):** Adds **Settings → Voice and audio → Sound cues and haptics** with three feedback modes (**Sound + haptics**, **Haptics only**, **Off**), selectable sound packs (**Classic English voice** using built-in Apache-2.0 Ogg/Opus female announcements + crisp PTT mic clicks, or **Compact short tones**), media-stream playback without audio focus, per-event toggles (PTT, safety mute, connect/reconnect, channel switches & members, pokes) with in-page preview, and a strict privacy gate that suppresses speaker audio whenever playback mute, Bluetooth safety mute, or an unconfirmed Bluetooth route is active.
+- **Floating PTT ergonomics:** Adds optional edge snapping with independent portrait/landscape position memory, idle opacity slider (35%–100%), an expanded one-tap listening mute/unmute button (disabled while Bluetooth safety mute requires route verification), and a unified permissions section.
+- **Tasteful GitHub Star support prompt:** After at least 3 clean voice sessions (10+ minutes total or 5 clean sessions), offers a local-only, fail-closed post-disconnect prompt (capped at 2 reminders total with 14-day snooze and permanent opt-out, zero analytics) plus a quiet Star callout on **Check for updates**.
+- **In-app verified updates & localized release notes ([ADR-0036](docs/decisions/0036-manual-update-checks.md)):** **Check for updates** now downloads compatible official GitHub Release APKs directly inside the app with live progress and cancellation, verifies the `BUILDINFO.json` SHA-256 digest plus package ID, `versionCode`, and signing certificate match, requests Android's unknown-sources permission on demand, and invokes Android's system `PackageInstaller` for confirmation (keeping browser download and release details as fallbacks). Release notes parse bilingual GitHub Release bodies (`<!-- lang:en -->` / `<!-- lang:zh -->` markers or bilingual section headings, with a 16,000-character body limit) so preview and full-note views default to the device language, with an `English` / `简体中文` switcher in the reader when both languages are present.
+
+### 中文摘要（1.4.0 对比 1.3.1）
+
+- **频道文件上传与个人头像**：支持上传 20 MiB 以内的频道文件，显示进度并在覆盖前确认。覆盖时先校验暂存上传，再切换原件，文件和头像选择可跨屏幕旋转恢复。可从更多菜单进入「我的头像」，预览裁剪效果、上传或移除头像。
+- **设置信息架构与易用性重构**：总览页新增按需权限/保活预警条与状态徽章、内置原版微缩预览主题卡片一步切换（支持大字号自适应）、统一归口「本地数据」并将版本与检查更新合并收纳。将「麦克风设置」升级为含页内实时本机试麦、发话模式、麦克风输入源、100% 快捷还原与确认重置的一页式工作台；「收听与输出」置顶带图标输出设备；「浮窗 PTT」预览区吸顶固定且缺权限置顶提示；「提示音与触觉」按模式折叠无关区块并支持风格就地试听；合并「后台保活与通知提醒」健康结论卡；「身份与备份」直出可复制 UID 并支持弹窗内实时密码校验；「功能帮助」新增搜索与直达跳转，「诊断」默认折叠 12 项底层计数。
+- **单人音量与静音持久化**：按稳定 UID 有界 LRU（上限 200 人）跨会话记住单人音量与静音，支持总开关与二次确认重置。
+- **优先发言人自动闪避**：协议层解析 `client_is_priority_speaker`，混音层平滑压低非优先发言人约 10 dB 并在结束后平滑恢复。
+- **经典英文语音提示与触觉反馈**：新增「提示音与触觉」页，默认内置桌面端 TS3 风格英文女声离线播报（连接/断线、切换频道、成员进出、被戳一戳）与清脆 PTT 对讲点击音，并可切换极简合成短音；复用媒体通路不抢焦点、支持页内试听，蓝牙防外放安全静音或路由未确认时严禁外放声音、仅触发触觉。
+- **悬浮 PTT 手感增强**：新增贴边吸附开关、横竖屏独立位置记忆、空闲半透明度滑块（35%–100%）与展开态一键收听静音按钮。
+- **克制的开源 Star 引导**：完全纯本地计数、零埋点且读取失败自动静默——仅在用户稳定完成多次正常语音会话（≥3 次且累计 ≥10 分钟，或满 5 次正常会话）并手动断开回到空闲页时最多轻提醒 2 次（支持 14 天后稍后再说与永久不再提示），并在「检查更新」页底部附带轻量 Star 支持卡片。
+- **应用内下载校验安装与双语更新说明（[ADR-0036](docs/decisions/0036-manual-update-checks.md)）**：兼容的官方版本现可在「检查更新」页直接从 GitHub Releases 下载并实时显示进度与取消，下载完成后自动核对 `BUILDINFO.json` SHA-256 摘要、包名、`versionCode` 与签名证书一致，按需引导授予安装未知应用权限后直接调起系统 `PackageInstaller` 确认安装（并保留浏览器下载与版本详情页兜底）。同时将发布说明上限放宽至 16,000 字符，自动识别 `<!-- lang:en -->` / `<!-- lang:zh -->` 标记及历史双语标题，摘要与全文默认仅展示设备对应语言；存在双语时全文阅读页提供 `English` / `简体中文` 快速切换。
+
 ## 1.3.1 (versionCode 18)
 
 [English Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.3.1/RELEASE_NOTES_ZH.md) ·

@@ -49,6 +49,9 @@ internal class ChannelRestoreTracker {
             currentChannelId = currentChannelId,
         )
 
+    fun passwordForCurrentVisit(channelId: Int): String =
+        lastChannel?.takeIf { !restorePending && it.channelId == channelId }?.password.orEmpty()
+
     fun beginRestore() {
         restorePending = true
     }

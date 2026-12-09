@@ -53,9 +53,9 @@ class PlaybackSettingsScreenTest {
         val fixture = UiFixture(connected = true)
         rule.setContent { fixture.Render() }
         rule.openAppSettings()
-        val title = rule.activity.getString(R.string.playback_settings_title)
+        val title = rule.activity.getString(R.string.listening_audio_settings_title)
         rule.onNodeWithText(title).performClick()
-        rule.onNodeWithText(rule.activity.getString(R.string.playback_settings_lifetime)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.playback_settings_lifetime)).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun actualDeviceDoesNotFallBackToSelectedRouteAndIdleMicDoesNotShowAStaleMuteState() {

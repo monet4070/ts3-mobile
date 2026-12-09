@@ -5,8 +5,13 @@ import com.github.manevolent.ts3j.command.parameter.CommandSingleParameter
 import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.util.Ts3String
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -24,41 +29,53 @@ internal class Ts3jChannelFiles(
     fun list(
         channelId: Int,
         path: String,
+        passwordHash: String = "",
         current: () -> Boolean,
     ): ChannelFileResult<List<ChannelFileEntry>> =
         operation(channelId > 0 && path.isChannelFilePath(allowRoot = true), current) {
-            val reply = replies.listing(channelId, path)
-            var mayHaveOutstandingEvents = true
-            try {
-                val command = command("ftgetfilelist", channelId, "path" to path)
-                val start = System.nanoTime()
-                val outcome = execute(command, commandTimeoutMs, current)
-                when (outcome) {
-                    TextSendOutcome.Accepted -> await(reply, start).also { mayHaveOutstandingEvents = false }
-                    is TextSendOutcome.Rejected -> {
-                        val entries = if (outcome.errorCode == EMPTY_DIRECTORY) replies.emptyDirectory(reply) else null
-                        mayHaveOutstandingEvents = false
-                        entries ?: throw FileReplyFailure(ChannelFileFailure.REJECTED)
-                    }
-                    is TextSendOutcome.NotSent -> {
-                        mayHaveOutstandingEvents = false
-                        throw FileReplyFailure(outcome.failureReason())
-                    }
-                    else -> throw FileReplyFailure(outcome.failureReason())
-                }
-            } finally {
-                replies.finish(reply, mayHaveOutstandingEvents)
-            }
+            readDirectory(channelId, path, passwordHash, commandTimeoutMs, current)
         }
+
+    private fun readDirectory(
+        channelId: Int,
+        path: String,
+        passwordHash: String,
+        timeoutMs: Long,
+        current: () -> Boolean,
+    ): List<ChannelFileEntry> {
+        val reply = replies.listing(channelId, path)
+        var mayHaveOutstandingEvents = true
+        try {
+            val command = command("ftgetfilelist", channelId, passwordHash, "path" to path)
+            val start = System.nanoTime()
+            val outcome = execute(command, timeoutMs, current)
+            return when (outcome) {
+                TextSendOutcome.Accepted -> await(reply, start, timeoutMs).also { mayHaveOutstandingEvents = false }
+                is TextSendOutcome.Rejected -> {
+                    val entries = if (outcome.errorCode == EMPTY_DIRECTORY) replies.emptyDirectory(reply) else null
+                    mayHaveOutstandingEvents = false
+                    entries ?: throw FileReplyFailure(outcome.errorCode.fileRejection())
+                }
+                is TextSendOutcome.NotSent -> {
+                    mayHaveOutstandingEvents = false
+                    throw FileReplyFailure(outcome.failureReason())
+                }
+                else -> throw FileReplyFailure(outcome.failureReason())
+            }
+        } finally {
+            replies.finish(reply, mayHaveOutstandingEvents)
+        }
+    }
 
     fun download(
         channelId: Int,
         path: String,
         stagingDirectory: Path,
+        passwordHash: String = "",
         current: () -> Boolean,
     ): ChannelFileResult<Path> =
         operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
-            requestDownload(channelId, path, current) { peer, offer ->
+            requestDownload(channelId, path, current, passwordHash) { peer, offer ->
                 transfer.stage(peer, offer, stagingDirectory, current)
             }
         }
@@ -75,10 +92,186 @@ internal class Ts3jChannelFiles(
             }
         }
 
+    fun upload(
+        channelId: Int,
+        path: String,
+        stagedFile: Path,
+        overwrite: Boolean,
+        passwordHash: String = "",
+        current: () -> Boolean,
+        canTransfer: () -> Boolean = current,
+        onProgress: (Long, Long) -> Unit,
+    ): ChannelFileResult<Unit> =
+        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
+            FileChannel.open(stagedFile, StandardOpenOption.READ).use { file ->
+                val size = file.size()
+                if (size > ChannelFiles.MAX_UPLOAD_BYTES) throw FileReplyFailure(ChannelFileFailure.TOO_LARGE)
+                val source = Channels.newInputStream(file)
+                if (overwrite) {
+                    replacement(channelId, passwordHash, current).replace(path, size, canTransfer) { staging ->
+                        requestUpload(channelId, staging, size, source, false, canTransfer, passwordHash, onProgress = onProgress)
+                    }
+                } else {
+                    uploadNewFile(channelId, path, size, source, passwordHash, current, canTransfer, onProgress)
+                }
+            }
+        }
+
+    private fun replacement(
+        channelId: Int,
+        passwordHash: String,
+        current: () -> Boolean,
+    ) = Ts3jChannelFileReplacement(
+        lookup = { path, timeout, allowed ->
+            val parent = path.substringBeforeLast('/').ifEmpty { "/" }
+            readDirectory(channelId, parent, passwordHash, timeout, allowed).firstOrNull { it.name == path.substringAfterLast('/') }
+        },
+        rename = { from, to, timeout, allowed ->
+            execute(command("ftrenamefile", channelId, passwordHash, "oldname" to from, "newname" to to), timeout, allowed)
+        },
+        delete = { path, timeout, allowed ->
+            execute(command("ftdeletefile", channelId, passwordHash, "name" to path), timeout, allowed)
+        },
+        timeoutMs = commandTimeoutMs,
+        current = current,
+    )
+
+    fun uploadAvatar(
+        avatar: ServerImage.Avatar,
+        bytes: ByteArray,
+        current: () -> Boolean,
+        update: (String) -> Unit,
+    ): ChannelFileResult<ServerImage.Avatar> =
+        operation(validPath = true, current) {
+            requestUpload(0, avatar.path, bytes.size.toLong(), bytes.inputStream(), overwrite = true, current, "") { _, _ -> }
+            if (!current()) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
+            update(avatar.version)
+            avatar
+        }
+
+    fun clearAvatar(
+        current: () -> Boolean,
+        update: (String) -> Unit,
+    ): ChannelFileResult<Unit> = operation(validPath = true, current) { update("") }
+
+    private fun uploadNewFile(
+        channelId: Int,
+        path: String,
+        size: Long,
+        source: InputStream,
+        passwordHash: String,
+        current: () -> Boolean,
+        canTransfer: () -> Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        var offerAccepted = false
+        var completed = false
+        try {
+            requestUpload(
+                channelId,
+                path,
+                size,
+                source,
+                overwrite = false,
+                current = canTransfer,
+                passwordHash = passwordHash,
+                onProgress = onProgress,
+                onOfferAccepted = { offerAccepted = true },
+            )
+            completed = true
+        } finally {
+            if (offerAccepted && !completed) {
+                val outcome =
+                    runBoundedCleanup(current) {
+                        execute(
+                            command("ftdeletefile", channelId, passwordHash, "name" to path),
+                            Ts3jChannelFileReplacement.CLEANUP_TIMEOUT_MS,
+                            current,
+                        )
+                    }
+                if (outcome != null && outcome != TextSendOutcome.Accepted &&
+                    (outcome as? TextSendOutcome.Rejected)?.errorCode != Ts3jChannelFileReplacement.DELETE_MISSING
+                ) {
+                    System.err.println("TS3_FILE: partial upload cleanup could not remove the incomplete file")
+                }
+            }
+        }
+    }
+
+    private fun requestUpload(
+        channelId: Int,
+        path: String,
+        size: Long,
+        source: InputStream,
+        overwrite: Boolean,
+        current: () -> Boolean,
+        passwordHash: String,
+        onOfferAccepted: () -> Unit = {},
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        val peer = peerAddress() ?: throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
+        val reply = replies.upload()
+        try {
+            val command =
+                command(
+                    "ftinitupload",
+                    channelId,
+                    passwordHash,
+                    "name" to path,
+                    "clientftfid" to reply.id.toString(),
+                    "size" to size.toString(),
+                    "overwrite" to if (overwrite) "1" else "0",
+                    "resume" to "0",
+                    "proto" to "1",
+                )
+            val start = System.nanoTime()
+            val outcome = execute(command, commandTimeoutMs, current)
+            if (outcome is TextSendOutcome.Rejected) throw FileReplyFailure(uploadFailure(outcome.errorCode))
+            if (outcome != TextSendOutcome.Accepted) throw FileReplyFailure(outcome.failureReason())
+            val offer = awaitUpload(reply.completion, start, commandTimeoutMs, current)
+            if (!matchesTransferPeer(offer.address, peer)) throw FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE)
+            onOfferAccepted()
+            transfer.send(peer, offer, source, size, current, {
+                reply.status.isDone.also { if (it) awaitCompletion(reply.status, 0) }
+            }, onProgress)
+        } finally {
+            replies.finish(reply, listMayHaveOutstandingEvents = false)
+        }
+    }
+
+    private fun <Value> awaitUpload(
+        completion: CompletableFuture<Value>,
+        started: Long,
+        budgetMs: Long,
+        current: () -> Boolean,
+    ): Value {
+        val deadline = started + TimeUnit.MILLISECONDS.toNanos(budgetMs)
+        while (current()) {
+            val waitMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceIn(0, 100)
+            try {
+                return awaitCompletion(completion, waitMs)
+            } catch (error: TimeoutException) {
+                if (waitMs == 0L) throw error
+            }
+        }
+        throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
+    }
+
+    private fun <Value> awaitCompletion(
+        completion: CompletableFuture<Value>,
+        waitMs: Long,
+    ): Value =
+        try {
+            completion.get(waitMs, TimeUnit.MILLISECONDS)
+        } catch (error: ExecutionException) {
+            throw (error.cause as? FileReplyFailure ?: FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE))
+        }
+
     private fun <Value> requestDownload(
         channelId: Int,
         path: String,
         current: () -> Boolean,
+        passwordHash: String = "",
         consume: (InetAddress, Ts3jDownloadOffer) -> Value,
     ): Value {
         val peer = peerAddress() ?: throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
@@ -88,6 +281,7 @@ internal class Ts3jChannelFiles(
                 command(
                     "ftinitdownload",
                     channelId,
+                    passwordHash,
                     "name" to path,
                     "clientftfid" to reply.id.toString(),
                     "seekpos" to "0",
@@ -141,8 +335,9 @@ internal class Ts3jChannelFiles(
     private fun <Value> await(
         reply: FileReply<Value>,
         started: Long,
+        timeoutMs: Long = commandTimeoutMs,
     ): Value {
-        val remaining = TimeUnit.MILLISECONDS.toNanos(commandTimeoutMs) - (System.nanoTime() - started)
+        val remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMs) - (System.nanoTime() - started)
         return try {
             reply.completion.get(remaining.coerceAtLeast(0), TimeUnit.NANOSECONDS)
         } catch (error: ExecutionException) {
@@ -153,15 +348,15 @@ internal class Ts3jChannelFiles(
     private fun command(
         name: String,
         channelId: Int,
+        passwordHash: String,
         vararg fields: Pair<String, String>,
     ): SingleCommand =
         SingleCommand(
             name,
             ProtocolRole.CLIENT,
             CommandSingleParameter("cid", channelId.toString()),
-            CommandSingleParameter("cpw", ""),
         ).apply {
-            for ((key, content) in fields) {
+            for ((key, content) in listOf("cpw" to passwordHash) + fields) {
                 add(
                     object : CommandSingleParameter(key, content) {
                         override fun toString(): String = key + "=" + Ts3String.escape(value)
@@ -172,7 +367,7 @@ internal class Ts3jChannelFiles(
 
     private fun TextSendOutcome.failureReason(): ChannelFileFailure =
         when (this) {
-            is TextSendOutcome.Rejected -> ChannelFileFailure.REJECTED
+            is TextSendOutcome.Rejected -> errorCode.fileRejection()
             is TextSendOutcome.NotSent ->
                 if (reason == TextNotSentReason.BUSY) ChannelFileFailure.BUSY else ChannelFileFailure.SESSION_CHANGED
             else -> ChannelFileFailure.TIMED_OUT

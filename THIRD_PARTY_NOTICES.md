@@ -69,6 +69,12 @@ The Apache License 2.0 text is included in this repository as [LICENSE](LICENSE)
 - Parser license: [app/src/main/assets/licenses/commonmark.txt](app/src/main/assets/licenses/commonmark.txt).
 - Exact resolved dependencies remain pinned in `app/gradle.lockfile`.
 
+## Built-in English voice cue audio
+
+- Voice model: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (`kokoro-multi-lang-v1_0` FP32, speakers `af_kore` and `af_heart`)
+- License: Apache License 2.0 (license text: [LICENSE](LICENSE))
+- Assets: 7 pre-rendered 48 kHz mono Ogg/Opus clips under `app/src/main/res/raw/cue_voice_*.ogg` (~69 KiB total), decoded offline using the bundled `libopus` library. No proprietary TeamSpeak sound files are bundled.
+
 ## First-party artwork and documentation
 
 The project's original poke, away and add icons are first-party artwork under
@@ -78,8 +84,8 @@ participant content is included. See [image provenance](docs/images/README.md).
 
 ## Android and Kotlin libraries
 
-The project also depends on AndroidX, Jetpack Compose, Kotlin,
-and kotlinx.coroutines components distributed under the Apache License 2.0.
+The project also depends on AndroidX (including ExifInterface), Jetpack Compose,
+Kotlin, kotlinx.coroutines, and JSpecify components distributed under the Apache License 2.0.
 Exact versions are declared in `gradle/libs.versions.toml` and resolved by
 Gradle. Their copyright notices and source distributions are available from
 their respective upstream projects.

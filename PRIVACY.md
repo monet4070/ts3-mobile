@@ -1,10 +1,10 @@
 # Privacy
 
-Last updated: 2026-11-28 · [简体中文](PRIVACY_ZH.md) · [User Guide](docs/USER_GUIDE.md)
+Last updated: 2026-12-10 · [简体中文](PRIVACY_ZH.md) · [User Guide](docs/USER_GUIDE.md)
 
 TS3 Mobile is an unofficial Android client that connects directly from your device to the TeamSpeak servers you choose. The maintainers do not operate any voice or messaging relay, and the app contains no ads, analytics, telemetry, or project-operated crash reporting backend.
 
-This policy covers **TS3 Mobile 1.3.0 (versionCode 17)**.
+This policy covers **TS3 Mobile 1.4.0 (versionCode 19)**.
 
 ---
 
@@ -18,7 +18,8 @@ This policy covers **TS3 Mobile 1.3.0 (versionCode 17)**.
 | Server bookmarks | Up to 50 entries in a separate versioned AES-GCM vault with its own Keystore key (name, endpoint, nickname, optional default channel, and opt-in passwords); excluded from backup and transfer |
 | Offline channel lists | Created only when you tap **Save channel list for offline use**; stores up to 100 channel IDs and paths per endpoint (max 6 endpoints) encrypted with a separate Keystore key, with no passwords, members, or messages; forgettable anytime |
 | Microphone tuning & appearance | Stored in separate versioned local preference files (gain, RNNoise, AEC, gate threshold; Light/Dark/System); contain no audio or session data; excluded from backup and transfer |
-| Playback, updates & floating PTT preferences | Playback profile, update prerelease preference, floating PTT position/style/auto-show flag, and CPU-awake preference are stored locally; playback and update DataStores are excluded from Android backup rules; capture mode, PTT state, temporary audio device IDs, and Bluetooth call selections are never persisted, and raw hardware addresses are never displayed |
+| Playback, sound cues, updates & floating PTT preferences | Playback profile, priority-speaker ducking, sound cues & haptics mode/style/event preferences, update prerelease preference, local-only Star prompt counters, floating PTT position/edge-snap/style/opacity/auto-show flags, and CPU-awake preference are stored locally; playback, sound cues, and update DataStores are excluded from Android backup rules; capture mode, PTT state, temporary audio device IDs, and Bluetooth call selections are never persisted, and raw hardware addresses are never displayed |
+| Saved member audio (on by default) | Up to 200 stable TeamSpeak UIDs with local volume and mute overrides. Encrypted with a dedicated Android Keystore key and excluded from backup and device transfer |
 | Local chat history (off by default) | When explicitly enabled, saves eligible new text encrypted with a dedicated Keystore key (newest 7 days, max 500 messages / 512 KiB encoded total); excluded from backup and transfer |
 | Local & audio diagnostics | Up to 128 fixed-category service events plus up to 3 audio sessions (120 samples and 64 events each, capped at 1 MiB), excluded from backup; contains no audio, endpoints, passwords, identities, or participant names |
 
@@ -36,11 +37,15 @@ Additional details:
 
 ### Live session memory
 
-Channel and private text, sender names, drafts, poke history, participant identity mappings, and per-user mute/volume settings stay in foreground-service memory (up to 20 conversations sharing a 500-message / 2 MiB budget). Only numeric conversation IDs and scroll metadata enter saved UI state. Ordinary reconnect keeps live messages; manual disconnect, a new manual session, terminal failure, or process death clears them. Closing a private chat clears its messages and draft immediately. Search queries and unsent poke reasons stay in the current dialog's memory. Away messages and mute flags go only to the active server and are never logged or saved; channel passwords needed for reconnect stay in service memory until process exit.
+Channel and private text, sender names, drafts, poke history, and participant identity mappings stay in foreground-service memory (up to 20 conversations sharing a 500-message / 2 MiB budget). Only numeric conversation IDs and scroll metadata enter saved UI state. Ordinary reconnect keeps live messages; manual disconnect, a new manual session, terminal failure, or process death clears them. Closing a private chat clears its messages and draft immediately. Search queries and unsent poke reasons stay in the current dialog's memory. Away messages and mute flags go only to the active server and are never logged or saved; channel passwords needed for reconnect stay in service memory until process exit.
+
+### Saved member audio (on by default)
+
+The app remembers up to 200 stable TeamSpeak UIDs with their volume percentage and mute flag. An independent Android Keystore key encrypts the records locally. The store is excluded from Android backup and device transfer. Records contain no nicknames or server addresses and are not uploaded. Turn off remembering in **Listening and output**, or reset saved settings there or in **Local data**.
 
 ### Opt-in local chat history (off by default)
 
-When enabled under **Settings → Local chat history**, eligible new text messages (including while connected in the background) are saved locally using a separate Android Keystore key, excluded from backup and device transfer. Stored fields include server address/port, your own TeamSpeak UID, channel ID or stable peer UID, timestamp, direction, sender name (when present), and message body.
+When enabled under **Settings → Local data**, eligible new text messages (including while connected in the background) are saved locally using a separate Android Keystore key, excluded from backup and device transfer. Stored fields include server address/port, your own TeamSpeak UID, channel ID or stable peer UID, timestamp, direction, sender name (when present), and message body.
 
 - **Never archived:** Drafts, pokes, unconfirmed sends, private keys, passwords, ambiguous recipients, and attachment file contents.
 - **Retention and deletion:** Offline browsing displays only the current identity's records. On load or write, the archive prunes entries older than 7 days or beyond 500 messages / 512 KiB encoded total. Delete one conversation, clear all records, or turn the feature off and delete all records without affecting live chat or server copies. Nothing is uploaded or cloud-synced.
@@ -52,6 +57,7 @@ When enabled under **Settings → Local chat history**, eligible new text messag
 - **Voice capture and playback:** Hold captures while pressed, Always on captures continuously, and Volume gate captures continuously including silence (sending activated speech plus a 120 ms onset and 300 ms tail buffer). Off stops capture and discards buffered audio. The microphone foreground service type stays active while capturing. Voice goes directly to the selected server; incoming voice is decoded and played locally with no recording archive. Tuning level meters hold one scalar snapshot only while observed and never store PCM or history.
 - **Floating PTT:** Requires explicit Android **Display over other apps** permission to show the current channel, member count, and active speakers over other apps. Opening, recalling, or auto-showing the overlay never starts recording; only pressing Hold or explicitly choosing Always on/Gate transmits over the normal TeamSpeak voice path. Manage or revoke overlay permission anytime in Floating PTT settings. Standard release builds exclude the Debug local recorder lab.
 - **Channel files, chat attachments, and server images:** Downloading channel files or supported same-server chat attachments requires explicit user action and uses only the active server connection—never arbitrary external URLs. Bytes are staged briefly in app-private cache, length-verified, and saved through Android's document picker (exported copies are managed by the chosen provider). Server channel icons and visible avatars come from the connected server and are cached in memory for the current session only.
+- **Uploads:** Channel files selected in Android's file picker are staged in app-private cache for transfer to the current channel. The app removes the staging copy when the operation ends. Avatar images are cropped and re-encoded in memory, which removes original metadata such as location. Android grants access to the selected items without broad storage access. Server operators control stored copies, including images whose avatar display was removed.
 - **Generic background notifications:** Background pokes and ordinary private messages use separate Android notification channels whose content and Intent extras **never include sender, server, message body, or poke reason** (including on the lock screen). Private-message taps use an in-memory random one-shot capability token (max 16 entries, 5-minute expiry, never persisted) invalidated on disconnect or conversation close. No third-party push service is used.
 - **On-demand feature help:** Stores no reading progress, sends no analytics, and never connects, requests permissions, or opens the microphone. Any legacy onboarding flag remains excluded from backup and transfer.
 
@@ -67,7 +73,7 @@ When enabled under **Settings → Local chat history**, eligible new text messag
 
 ## Permissions and external links
 
-- **Android permissions:** Network access connects to servers; microphone permission enables voice transmission; Bluetooth/audio permissions support route selection; notification and foreground-service permissions support active sessions and alerts; overlay permission enables optional floating PTT; optional CPU wake lock is off by default and does not bypass Doze or all OEM power policies. Denying optional permissions disables only the related feature.
+- **Android permissions:** Network access connects to servers (and fetches GitHub Releases only when you open **Check for updates**); microphone permission enables voice transmission; Bluetooth/audio permissions support route selection; notification and foreground-service permissions support active sessions and alerts; overlay permission enables optional floating PTT; optional **Install unknown apps** (`REQUEST_INSTALL_PACKAGES`) is requested only if you tap **Download & install** for a compatible official in-app update (the APK and pending installation record stay in app-private cache. The app verifies the APK against the `BUILDINFO.json` SHA-256 digest and signing certificates before invoking Android's system installer. A verified APK may be kept for retry after cancellation and is cleared after a successful upgrade); optional CPU wake lock is off by default and does not bypass Doze or all OEM power policies. Denying optional permissions disables only the related feature.
 - **External links:** **Give the project a Star** opens the public GitHub repository through Android's HTTPS handler with no session data and never stars automatically. Chat links show the target URL for confirmation before opening. Your TeamSpeak server operator, network provider, Android/OEM platform, browser, and document providers handle data under their own policies.
 
 ---

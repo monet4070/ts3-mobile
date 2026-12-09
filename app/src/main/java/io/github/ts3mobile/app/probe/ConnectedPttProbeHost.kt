@@ -72,6 +72,12 @@ internal class ConnectedPttProbeHost(
             minimalStyle = context.floatingPttStyle == FloatingPttStyle.MINIMAL,
             windowVisibilityChanged = ::onWindowVisibilityChanged,
             restoreTalk = ::restoreTalkEligibility,
+            togglePlaybackMute = {
+                preparation.togglePlaybackMute()
+                renderMicrophone()
+            },
+            edgeSnap = context.floatingPttEdgeSnap,
+            idleOpacityPercent = context.floatingPttIdleOpacityPercent,
         )
 
     private data class RenderKey(
@@ -83,6 +89,8 @@ internal class ConnectedPttProbeHost(
         val transmitting: Boolean,
         val listenOnly: Boolean,
         val reconnecting: Boolean,
+        val playbackMuted: Boolean,
+        val safetyMuted: Boolean,
     )
 
     private val screenEvents =
@@ -357,6 +365,8 @@ internal class ConnectedPttProbeHost(
                 preparation.recentSpeakerIds,
                 listenOnly,
                 reconnecting,
+                state.value.playbackMuted,
+                state.value.audioRouting.safetyMuted,
             )
         } else {
             context.connectedPttOverlayDetails(
@@ -365,6 +375,8 @@ internal class ConnectedPttProbeHost(
                 sample.recentSpeakers,
                 sample.listenOnly,
                 sample.reconnecting,
+                sample.playbackMuted,
+                sample.safetyMuted,
             )
         }
     }
@@ -389,7 +401,19 @@ internal class ConnectedPttProbeHost(
                 else -> R.string.ptt_overlay_idle
             }
         val activeTone = recording || transmitting
-        val key = RenderKey(session.snapshot, preparation.recentSpeakerIds, mode, label, activeTone, transmitting, listenOnly, reconnecting)
+        val key =
+            RenderKey(
+                session.snapshot,
+                preparation.recentSpeakerIds,
+                mode,
+                label,
+                activeTone,
+                transmitting,
+                listenOnly,
+                reconnecting,
+                session.playbackMuted,
+                session.audioRouting.safetyMuted,
+            )
         if (key == lastRenderKey) return
         lastRenderKey = key
         overlay.renderLabel(label, activeTone = activeTone, transmitting = transmitting)
@@ -469,6 +493,8 @@ internal fun Context.connectedPttOverlayDetails(
     recentSpeakers: Set<Int>,
     listenOnly: Boolean = false,
     reconnecting: Boolean = false,
+    playbackMuted: Boolean = false,
+    safetyMuted: Boolean = false,
 ): ProbeOverlayDetails {
     val channelId = snapshot.currentChannelId
     val channel = snapshot.channels.firstOrNull { it.id == channelId }
@@ -483,5 +509,7 @@ internal fun Context.connectedPttOverlayDetails(
         mode = mode,
         listenOnly = listenOnly,
         reconnecting = reconnecting,
+        playbackMuted = playbackMuted,
+        safetyMuted = safetyMuted,
     )
 }

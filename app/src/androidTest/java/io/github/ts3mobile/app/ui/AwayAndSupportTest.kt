@@ -73,24 +73,24 @@ class AwayAndSupportTest {
         val fixture = UiFixture()
         rule.setContent { fixture.Render(locale = "zh-CN") }
         rule.openAppSettings("更多选项", "设置")
-        rule.onNodeWithText("给项目点个 Star").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("访问 GitHub 项目").performScrollTo().assertIsDisplayed()
         save("support-settings-light")
-        rule.onNodeWithText("给项目点个 Star").performClick()
+        rule.onNodeWithText("访问 GitHub 项目").performClick()
         rule.runOnIdle {
             assertEquals(1, fixture.repositoryOpens)
             assertEquals(0, fixture.connects)
             assertTrue(fixture.awayRequests.isEmpty())
         }
-        rule.onNodeWithText("设置").assertIsDisplayed()
+        rule.onNodeWithText("关于与更新").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun starSettingFitsNarrowLargeTextAndReleasesPttBeforeOpening() {
         val fixture = UiFixture(connected = true)
         rule.setContent { Box(Modifier.width(320.dp)) { fixture.Render(dark = true, locale = "zh-CN", fontScale = 1.8f) } }
         rule.openAppSettings("更多选项", "设置")
-        rule.onNodeWithText("给项目点个 Star").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("访问 GitHub 项目").performScrollTo().assertIsDisplayed()
         save("support-settings-dark-large")
-        rule.onNodeWithText("给项目点个 Star").performClick()
+        rule.onNodeWithText("访问 GitHub 项目").performClick()
         rule.runOnIdle {
             assertEquals(1, fixture.repositoryOpens)
             assertEquals(false, fixture.transmission.last())

@@ -70,3 +70,50 @@ parsing or scrolling duties to the update controller.
 
 Actual results and remaining limits are recorded in the
 [update-check verification](../testing/UPDATE_CHECK_2026-11-09_ZH.md).
+
+## 2026-12-09 Update (1.4.0): In-app verified download and installation
+
+For compatible official upgrades (`release.isNewerThan(installed)` and
+`UpdateCompatibility.MATCHING_INSTALL`), **Check for updates** now supports
+downloading and installing the official GitHub Release APK directly inside the app
+while preserving the browser download and release-page fallbacks:
+
+- **Download boundary:** `UpdateApkDownloader` streams the APK from the verified
+  GitHub release asset URL over `isTrustedUpdateRedirect` hosts only (max 5
+  redirects, 128 MiB cap, 15-minute budget) into app-private `cacheDir/updates/`
+  using `Accept-Encoding: identity`. Each attempt owns its temporary file, and
+  cache reads, publication and cleanup are serialized. A verified cached
+  `<sha256>.apk` can be reused. Known download sizes are checked against available
+  space with an 8 MiB reserve, and disk-full errors have a dedicated UI state.
+- **Verification before install:** Before staging a `PackageInstaller` session,
+  the downloaded APK must match the `BUILDINFO.json` SHA-256 digest and pass
+  `PackageManager` archive verification (`OFFICIAL_APPLICATION_ID`, exact
+  `versionCode`, and exact signing-certificate SHA-256 equality with both
+  `BUILDINFO.json` and the installed app).
+- **Permission and process recovery.** `REQUEST_INSTALL_PACKAGES` lets users
+  grant permission through Android Settings. The app process owns the installation
+  controller, and an atomic `pending-install.json` in private cache records the
+  verified release metadata and session ID. Returning after process death rechecks
+  the cached APK digest, package, version code and signers before resuming a pending
+  permission flow. Explicit cancellation removes the pending record.
+- **System installation.** The controller registers the session before commit.
+  An explicit mutable `PendingIntent` delivers status to a non-exported broadcast
+  receiver. Only a resumed update page opens the Android confirmation UI. Session
+  reconciliation on resume recovers when Android no longer has a session and the
+  terminal result is missing. The user can cancel a pending session, and retrying
+  a canceled installation can reuse the validated APK.
+- **Cache lifetime.** The package-replacement receiver and startup/page-entry
+  checks clean installed or invalid APKs and abandoned temporary files. Returning
+  to the page can show an in-progress update, and channel changes and rechecks are
+  disabled while it runs. Browser download is available before download, during
+  download and after failure.
+- **Unchanged boundaries:** Checks and downloads remain strictly user-initiated
+  with no background polling or silent installation. Incompatible installs
+  (`DIFFERENT_INSTALL` or `ANDROID_TOO_OLD`) never use the in-app installer and
+  never suggest uninstalling or clearing user data.
+
+The Android 15 emulator acceptance used a development-signed 1.4.0 APK (19) and
+an isolated same-signer test upgrade (20). Reopening the page after granting
+permission and ending the app process resumed confirmation from cache. Canceling
+kept a single update activity and a reusable APK. Confirming the retry installed
+version 20 and cleared both the APK and the pending record.

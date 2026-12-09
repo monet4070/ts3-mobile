@@ -39,13 +39,7 @@ internal class PrivateMessageNotifications(
         )
 
     init {
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.private_message_notification_channel),
-                NotificationManager.IMPORTANCE_HIGH,
-            ),
-        )
+        registerChannel(context)
     }
 
     @Synchronized fun show(
@@ -92,6 +86,16 @@ internal class PrivateMessageNotifications(
     internal companion object {
         const val CHANNEL_ID = "ts3_private_messages"
         const val NOTIFICATION_ID = 4105
+
+        fun registerChannel(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.private_message_notification_channel),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+            )
+        }
 
         fun settingsIntent(context: Context): Intent =
             Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)

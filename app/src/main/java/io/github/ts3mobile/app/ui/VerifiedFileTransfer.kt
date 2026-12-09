@@ -120,6 +120,13 @@ internal class VerifiedFileTransfer(
 internal fun ChannelFileFailure.fileMessage(): Int =
     when (this) {
         ChannelFileFailure.REJECTED -> R.string.channel_files_denied
+        ChannelFileFailure.PERMISSION_DENIED -> R.string.upload_permission_denied
+        ChannelFileFailure.INVALID_CHANNEL_PASSWORD -> R.string.channel_files_invalid_password
+        ChannelFileFailure.QUOTA_EXCEEDED -> R.string.upload_quota_exceeded
+        ChannelFileFailure.ALREADY_EXISTS -> R.string.channel_upload_exists
+        ChannelFileFailure.REPLACEMENT_UNCONFIRMED -> R.string.channel_upload_replacement_unconfirmed
+        ChannelFileFailure.UNSUPPORTED -> R.string.upload_unavailable
+        ChannelFileFailure.AVATAR_UPDATE_FAILED -> R.string.own_avatar_update_failed
         ChannelFileFailure.TIMED_OUT -> R.string.channel_files_timeout
         ChannelFileFailure.RECONNECT_REQUIRED -> R.string.channel_files_reconnect
         ChannelFileFailure.TOO_LARGE -> R.string.channel_files_too_large

@@ -93,6 +93,29 @@ class PlaybackStreamsTest {
         assertTrue(decoders.all { it.closed })
     }
 
+    @Test fun highClientIdTriggersDuckingInProductionPrefillAndMix() {
+        val priorityId = 32769
+
+        fun mixed(ducking: Boolean): Pair<Int, Int> =
+            PlaybackStreams(
+                queue(),
+                mutableSetOf(),
+                emptyMap(),
+                prioritySpeakersProvider = {
+                    check(ducking)
+                    intArrayOf(priorityId)
+                },
+                isPriorityDuckingEnabled = { ducking },
+            ) { Decoder() }.use { streams ->
+                streams.ingest(queued(priorityId, 0, 960))
+                streams.ingest(queued(1, 0, 960))
+                streams.prepare(READY_AT)
+                streams.mix(READY_AT)!!.last().toInt() to streams.mixPrefill()!!.last().toInt()
+            }
+        assertEquals(1316 to 1316, mixed(true))
+        assertEquals(2000 to 2000, mixed(false))
+    }
+
     private fun queued(
         clientId: Int,
         packetId: Int,

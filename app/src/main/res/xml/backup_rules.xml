@@ -3,6 +3,8 @@
     <exclude domain="file" path="datastore/ts3_appearance.preferences_pb" />
     <exclude domain="file" path="datastore/ts3_microphone_preferences.preferences_pb" />
     <exclude domain="file" path="datastore/ts3_playback.preferences_pb" />
+    <exclude domain="file" path="datastore/ts3_participant_audio.preferences_pb" />
+    <exclude domain="file" path="datastore/ts3_sound_cues.preferences_pb" />
     <exclude domain="file" path="datastore/ts3_connection_settings.preferences_pb" />
     <exclude domain="file" path="datastore/ts3_bookmarks.preferences_pb" />
     <exclude domain="file" path="datastore/ts3_bookmark_channels.preferences_pb" />
@@ -14,5 +16,6 @@
     <exclude domain="sharedpref" path="floating_ptt_overlay.xml" />
     <exclude domain="sharedpref" path="first_run_guide.xml" />
     <exclude domain="sharedpref" path="diagnostic_exit.xml" />
+    <exclude domain="sharedpref" path="star_prompt_state.xml" />
 </full-backup-content>
 

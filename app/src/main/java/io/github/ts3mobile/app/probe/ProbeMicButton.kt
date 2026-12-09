@@ -15,12 +15,14 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.ViewCompat
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.ui.SpeakingWaveDrawable
 
 internal class ProbeMicButton(
     context: Context,
     private val colors: ColorScheme,
     private val holdLabel: Int,
 ) : LinearLayout(context) {
+    private val transmittingWave = SpeakingWaveDrawable(colors.onError.toArgb())
     private val icon = ImageView(context)
     private val label =
         TextView(context).apply {
@@ -129,10 +131,15 @@ internal class ProbeMicButton(
     }
 
     private fun updateIcon(state: State) {
+        if (!state.listenOnly && !state.reconnecting && state.transmitting && !iconOnly) {
+            icon.setImageDrawable(transmittingWave)
+            transmittingWave.start()
+            return
+        }
+        transmittingWave.stop()
         val drawable =
             when {
                 state.listenOnly || state.reconnecting -> R.drawable.ic_lucide_mic_off
-                state.transmitting && !iconOnly -> R.drawable.ic_lucide_audio_lines
                 state.recording || state.transmitting -> R.drawable.ic_lucide_mic
                 else -> R.drawable.ic_lucide_mic_off
             }

@@ -28,7 +28,7 @@ internal class PrivateChatDirectory {
                 val uid = participant.uniqueIdentifier.chatUid()
                 val previous = peers[id]
                 val occupancy = if (previous != null && previous.uid == uid) previous.occupancy else ++nextOccupancy
-                id to Peer(id, uid, participant.nickname.boundedText(256), occupancy)
+                id to Peer(id, uid, participant.nickname.boundedText(256), occupancy, participant.channelId)
             }.toMap()
     }
 
@@ -44,6 +44,21 @@ internal class PrivateChatDirectory {
 
     fun title(key: ChatConversationKey): String? = peer(key)?.title
 
+    fun isInChannel(
+        clientId: Int,
+        expectedUid: String?,
+        channelId: Int,
+    ): Boolean {
+        val peer = peers[clientId] ?: return false
+        if (peer.channelId != channelId) return false
+        val uid = expectedUid.chatUid()
+        return when {
+            expectedUid != null && uid == null -> false
+            uid != null -> peer.uid == uid
+            else -> peer.uid == null
+        }
+    }
+
     private fun peer(key: ChatConversationKey): Peer? =
         when (key) {
             ChatConversationKey.Channel -> null
@@ -51,7 +66,13 @@ internal class PrivateChatDirectory {
             is ChatConversationKey.AttemptUser -> peers[key.clientId]?.takeIf { attempt == key.attempt && it.occupancy == key.occupancy }
         }
 
-    private class Peer(val id: Int, val uid: String?, val title: String, val occupancy: Long)
+    private class Peer(
+        val id: Int,
+        val uid: String?,
+        val title: String,
+        val occupancy: Long,
+        val channelId: Int,
+    )
 }
 
 internal fun String?.chatUid(): String? = this?.takeIf { it.isNotBlank() && it.length <= 256 }

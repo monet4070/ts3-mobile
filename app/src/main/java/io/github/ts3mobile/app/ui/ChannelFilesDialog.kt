@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.ui
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -29,19 +31,40 @@ import io.github.ts3mobile.protocol.ChannelFiles
 @Composable
 internal fun ChannelFilesDialog(
     files: ChannelFiles,
+    uploadTarget: UploadPickerTarget.Channel? = null,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val pickerState = LocalUploadPicker.current?.state
     val (transfer, chooseDestination) = rememberVerifiedFileTransfer(files, files::isCurrent)
-    val dismiss = {
-        transfer.dismiss()
-        onDismiss()
-    }
-    var directory by remember(files) { mutableStateOf("/") }
+    var directory by remember(files) { mutableStateOf(uploadTarget?.directory ?: "/") }
     var refresh by remember(files) { mutableIntStateOf(0) }
     var entries by remember(files) { mutableStateOf<List<ChannelFileEntry>?>(null) }
     var failure by remember(files) { mutableStateOf<ChannelFileFailure?>(null) }
+    val currentTarget = uploadTarget?.copy(directory = directory)
+    val (upload, chooseUpload) =
+        rememberChannelFileUpload(
+            files,
+            directory,
+            currentTarget,
+            entries.orEmpty(),
+            listingSettled = entries != null || failure != null,
+        )
+    var seenUploads by remember(files, directory) { mutableIntStateOf(upload.completedCount) }
+    LaunchedEffect(upload.completedCount) {
+        if (upload.completedCount > seenUploads) {
+            seenUploads = upload.completedCount
+            refresh++
+        }
+    }
+    val dismiss = {
+        transfer.dismiss()
+        if (!upload.locked) pickerState?.clearChannelUpload(currentTarget)
+        onDismiss()
+    }
 
     fun navigate(nextDirectory: String) {
+        pickerState?.clearChannelUpload(currentTarget)
         entries = null
         failure = null
         directory = nextDirectory
@@ -58,9 +81,9 @@ internal fun ChannelFilesDialog(
         }
     }
 
-    val locked = transfer.locked
+    val locked = transfer.locked || upload.locked
     InputDialog(
-        onDismissRequest = { if (!transfer.saving) dismiss() },
+        onDismissRequest = { if (!transfer.saving && !upload.locked) dismiss() },
         title = { FeatureTitle(UiIcon.Folder, stringResource(R.string.channel_files_probe_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -75,6 +98,7 @@ internal fun ChannelFilesDialog(
                 }
                 if (entries == null && failure == null) FeatureNotice(UiIcon.Refresh, stringResource(R.string.channel_files_loading))
                 FileTransferFeedback(transfer, failure)
+                upload.Feedback()
                 val listed = entries.orEmpty()
                 if (entries?.isEmpty() == true) FeatureNotice(UiIcon.Info, stringResource(R.string.channel_files_empty))
                 if (listed.isNotEmpty()) {
@@ -93,6 +117,7 @@ internal fun ChannelFilesDialog(
                                             navigate(remotePath)
                                         } else {
                                             failure = null
+                                            upload.resetFeedback()
                                             transfer.start(entry.name) { cache -> files.stageDownload(remotePath, cache) }
                                         }
                                     },
@@ -100,6 +125,7 @@ internal fun ChannelFilesDialog(
                                         if (entry.directory) guideTarget.semantics { stateDescription = folderLabel } else guideTarget,
                                     enabled = !locked,
                                     trailing = if (entry.directory) UiIcon.ChevronRight else UiIcon.Download,
+                                    detail = if (entry.directory) null else Formatter.formatFileSize(context, entry.size),
                                 )
                             }
                         }
@@ -121,12 +147,32 @@ internal fun ChannelFilesDialog(
                         UiIcon.Refresh,
                         stringResource(R.string.channel_files_reload),
                         onClick = { refresh++ },
-                        enabled = failure != ChannelFileFailure.RECONNECT_REQUIRED,
+                        enabled = !locked && failure != ChannelFileFailure.RECONNECT_REQUIRED,
                     )
             }
+            if (files.supportsUpload && uploadTarget != null && !transfer.locked && !upload.running) {
+                FeatureAction(
+                    UiIcon.Add,
+                    stringResource(R.string.channel_upload_action),
+                    chooseUpload,
+                    enabled =
+                        !locked && files.isCurrent() &&
+                            (
+                                entries != null || failure != null && failure != ChannelFileFailure.RECONNECT_REQUIRED &&
+                                    failure != ChannelFileFailure.SESSION_CHANGED
+                            ),
+                )
+            }
         },
-        dismissButton = { FeatureAction(UiIcon.Close, stringResource(R.string.action_close), dismiss, enabled = !transfer.saving) },
+        dismissButton = {
+            if (upload.running) {
+                FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), upload::cancel)
+            } else {
+                FeatureAction(UiIcon.Close, stringResource(R.string.action_close), dismiss, enabled = !transfer.saving && !upload.locked)
+            }
+        },
     )
+    upload.Prompts()
 }
 
 @Composable

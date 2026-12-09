@@ -3,8 +3,8 @@ package io.github.ts3mobile.app.ui
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -29,15 +29,14 @@ class MicrophoneTrialActivityTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         ActivityScenario.launch(MainActivity::class.java).use {
             openMicrophoneSettings()
-            openTrial()
             val start = context.getString(R.string.microphone_trial_start)
             val stop = context.getString(R.string.microphone_trial_stop)
             waitDisplayed(start, mustBeEnabled = true)
             rule.onNodeWithText(context.getString(R.string.microphone_trial_turn_off_voice)).assertDoesNotExist()
             rule.onNodeWithText(stop).assertDoesNotExist()
-            rule.onNodeWithText(start).performClick()
+            rule.onNodeWithText(start).performScrollTo().performClick()
             waitDisplayed(stop)
-            rule.onNodeWithText(stop).performClick()
+            rule.onNodeWithText(stop).performScrollTo().performClick()
             waitDisplayed(start)
         }
     }
@@ -45,31 +44,28 @@ class MicrophoneTrialActivityTest {
     @Test fun captureStartsOnlyOnRequestAndCannotResumeItselfAfterBackgrounding() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val entry = context.getString(R.string.microphone_trial_title)
             val start = context.getString(R.string.microphone_trial_start)
             val stop = context.getString(R.string.microphone_trial_stop)
             val turnOff = context.getString(R.string.microphone_trial_turn_off_voice)
             openMicrophoneSettings()
             instrumentation.withOfflineConnectedSession { service, _ ->
-                rule.onNodeWithText(entry).performScrollTo().performClick()
                 waitDisplayed(turnOff, mustBeEnabled = true)
                 rule.onNodeWithText(start).assertDoesNotExist()
-                rule.onNodeWithText(turnOff).performClick()
+                rule.onNodeWithText(turnOff).performScrollTo().performClick()
                 waitDisplayed(start, mustBeEnabled = true)
                 rule.onNodeWithText(stop).assertDoesNotExist()
-                rule.onNodeWithText(start).performClick()
+                rule.onNodeWithText(start).performScrollTo().performClick()
                 waitDisplayed(stop)
                 assertFalse(service.mutableState.value.isTransmitting)
                 scenario.moveToState(Lifecycle.State.STARTED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 waitDisplayed(start)
                 rule.onNodeWithText(stop).assertDoesNotExist()
-                rule.onNodeWithText(start).performClick()
+                rule.onNodeWithText(start).performScrollTo().performClick()
                 waitDisplayed(stop)
-                rule.onNodeWithText(context.getString(R.string.action_close)).performClick()
-                rule.onNode(isDialog()).assertDoesNotExist()
+                rule.onNodeWithContentDescription(context.getString(R.string.settings_back)).performClick()
                 assertEquals(MicrophoneMode.OFF, service.mutableState.value.microphoneMode)
-                rule.onNodeWithText(entry).performScrollTo().performClick()
+                rule.onNodeWithText(context.getString(R.string.microphone_settings)).performScrollTo().performClick()
                 waitDisplayed(start)
             }
         }
@@ -78,12 +74,6 @@ class MicrophoneTrialActivityTest {
     private fun openMicrophoneSettings() {
         rule.openAppSettings(context.getString(R.string.action_more), context.getString(R.string.settings_title))
         rule.onNodeWithText(context.getString(R.string.microphone_settings)).performClick()
-    }
-
-    private fun openTrial() {
-        val entry = context.getString(R.string.microphone_trial_title)
-        waitDisplayed(entry, mustBeEnabled = true)
-        rule.onNodeWithText(entry).performScrollTo().performClick()
     }
 
     private fun waitDisplayed(

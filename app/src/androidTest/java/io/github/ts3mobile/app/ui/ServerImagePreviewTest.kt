@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.bookmarks.BookmarkConnection
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ConnectionPhase
@@ -134,6 +135,38 @@ class ServerImagePreviewTest {
         }
         rule.onNodeWithContentDescription(person).assertDoesNotExist()
         thumbnail.assertDoesNotExist()
+    }
+
+    @Test fun returningFromSettingsReusesCachedAvatarWithoutRedownloading() {
+        val avatar = checkNotNull(ServerImage.avatar("AAECAwQFBgcICQoLDA0ODxAREhM=", "f".repeat(32)))
+        val fixture = UiFixture(connected = true)
+        fixture.state.value =
+            fixture.state.value.copy(
+                bookmarkConnection = BookmarkConnection("session-token", "voice.example.com", 9987, "Alex"),
+                snapshot =
+                    fixture.state.value.snapshot.copy(
+                        participants =
+                            fixture.state.value.snapshot.participants.map {
+                                if (it.id == 2) it.copy(avatar = avatar) else it
+                            },
+                    ),
+            )
+        val requests = CopyOnWriteArrayList<ServerImage>()
+        val loader =
+            object : ServerImages {
+                override suspend fun download(image: ServerImage): ChannelFileResult<ByteArray> {
+                    requests += image
+                    return ChannelFileResult.Success(previewPng())
+                }
+            }
+        rule.setContent { fixture.Render(openServerImages = { loader }) }
+        rule.waitUntil(8_000) { requests.size == 1 }
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithText("Settings").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(avatar), requests.toList())
     }
 
     private fun awaitPreview(label: String) {

@@ -6,8 +6,10 @@ import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.protocol.socket.client.LocalTeamspeakClientSocket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,7 +195,6 @@ class Ts3jChannelFilesTest {
             val directory = temporary.newFolder()
             ServerSocket(0, 1, loopback).use { server ->
                 server.soTimeout = 3_000
-                val firstByteSent = CountDownLatch(1)
                 val released = CountDownLatch(1)
                 val sender =
                     Thread {
@@ -202,7 +203,6 @@ class Ts3jChannelFilesTest {
                                 socket.soTimeout = 3_000
                                 socket.getInputStream().readNBytes(3)
                                 socket.getOutputStream().write(42)
-                                firstByteSent.countDown()
                                 if (socket.getInputStream().read() == -1) released.countDown()
                             }
                         } catch (_: java.io.IOException) {
@@ -219,7 +219,10 @@ class Ts3jChannelFilesTest {
                 val completed = CompletableFuture<ChannelFileResult<java.nio.file.Path>>()
                 val job = launch(Dispatchers.Default) { completed.complete(handle.stageDownload("/first", directory.toPath())) }
                 try {
-                    assertTrue(firstByteSent.await(3, TimeUnit.SECONDS))
+                    // Wait for the app to consume the byte; closing with unread bytes can send a TCP reset.
+                    withTimeout(3_000) {
+                        while (directory.listFiles()?.singleOrNull()?.length() != 1L) delay(10)
+                    }
                     job.cancelAndJoin()
                     assertTrue(released.await(3, TimeUnit.SECONDS))
                     assertFalse(completed.isDone)

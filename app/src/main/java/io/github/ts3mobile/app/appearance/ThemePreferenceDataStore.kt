@@ -1,6 +1,8 @@
 package io.github.ts3mobile.app.appearance
 
+import android.app.UiModeManager
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -19,6 +21,39 @@ private val Context.appearanceDataStore by preferencesDataStore(
 
 internal fun themePreferenceStore(context: Context): ThemePreferenceStore =
     ThemePreferenceDataStore(context.applicationContext.appearanceDataStore)
+
+private const val APPEARANCE_BOOT_PREFS = "ts3_appearance_boot"
+private const val APPEARANCE_BOOT_THEME_KEY = "theme"
+
+internal fun readCachedThemeMode(context: Context): ThemeMode {
+    val stored =
+        context.applicationContext
+            .getSharedPreferences(APPEARANCE_BOOT_PREFS, Context.MODE_PRIVATE)
+            .getString(APPEARANCE_BOOT_THEME_KEY, null)
+    return ThemeMode.entries.firstOrNull { it.stored == stored } ?: ThemeMode.LIGHT
+}
+
+internal fun syncPlatformThemeMode(
+    context: Context,
+    mode: ThemeMode,
+) {
+    val appContext = context.applicationContext
+    appContext
+        .getSharedPreferences(APPEARANCE_BOOT_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(APPEARANCE_BOOT_THEME_KEY, mode.stored)
+        .apply()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val uiModeManager = appContext.getSystemService(UiModeManager::class.java) ?: return
+        val nightMode =
+            when (mode) {
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            }
+        runCatching { uiModeManager.setApplicationNightMode(nightMode) }
+    }
+}
 
 /** Unsupported values are preserved until explicit reset. Corrupt containers are recreated by DataStore. */
 internal class ThemePreferenceDataStore(private val store: DataStore<Preferences>) : ThemePreferenceStore {

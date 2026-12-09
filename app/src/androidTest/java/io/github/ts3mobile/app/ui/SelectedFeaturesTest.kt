@@ -113,13 +113,18 @@ class SelectedFeaturesTest {
         val fixture = UiFixture(connected = true)
         rule.setContent { fixture.Render() }
         openMenu("Away and status")
-        rule.onNode(isToggleable()).performClick()
-        rule.onNodeWithText("Away message (up to 256 UTF-8 bytes)").performTextInput("稍后回来")
-        rule.onNodeWithText("Apply status").performClick()
-        rule.onNodeWithText("Server accepted the current status.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Away message (optional)").performTextInput("稍后回来")
+        rule.onNodeWithText("Set away").performClick()
+        rule.onNodeWithText("Set away").assertDoesNotExist()
         rule.runOnIdle {
             assertEquals(true to "稍后回来", fixture.awayRequests.single())
             assertFalse(fixture.transmission.any { it })
+        }
+        openMenu("Away and status")
+        rule.onNodeWithText("Return online").performClick()
+        rule.onNodeWithText("Return online").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(true to "稍后回来", false to ""), fixture.awayRequests)
         }
     }
 

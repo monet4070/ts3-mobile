@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,21 +24,31 @@ internal class PokeNotifications(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     },
     private val publish: (NotificationManager, Int, Notification) -> Unit = NotificationManager::notify,
+    private val readNotificationVolume: (AudioManager) -> Int = { it.getStreamVolume(AudioManager.STREAM_NOTIFICATION) },
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val audioManager = context.getSystemService(AudioManager::class.java)
 
     init {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.poke_notification_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
+        registerChannel(context)
     }
 
-    fun show() {
+    fun allowsCustomBackgroundFeedback(): Boolean {
+        if (!permissionGranted() || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (readNotificationVolume(audioManager) <= 0) return false
+        val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return false
+        return channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.sound != null &&
+            manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL &&
+            audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            !audioManager.isStreamMute(AudioManager.STREAM_NOTIFICATION)
+    }
+
+    fun show(silent: Boolean = false) {
         if (!permissionGranted()) return
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
         try {
-            publish(manager, NOTIFICATION_ID, build())
+            publish(manager, NOTIFICATION_ID, build(silent))
         } catch (_: SecurityException) {
             // Notification permission can change after the preflight checks.
         }
@@ -45,13 +56,14 @@ internal class PokeNotifications(
 
     fun clear() = manager.cancel(NOTIFICATION_ID)
 
-    internal fun build(): Notification =
+    internal fun build(silent: Boolean = false): Notification =
         NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_poke)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.poke_notification_received))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(silent)
             // The entire content is generic, so it is safe to show on the lock screen.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
@@ -68,5 +80,11 @@ internal class PokeNotifications(
     internal companion object {
         const val CHANNEL_ID = "ts3_pokes"
         const val NOTIFICATION_ID = 4104
+
+        fun registerChannel(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.poke_notification_channel), NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
     }
 }

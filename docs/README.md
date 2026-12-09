@@ -1,7 +1,7 @@
 # 文档中心 / Documentation
 
-当前文档覆盖 **TS3 Mobile 1.3.1（versionCode 18）**，对比 **1.3.0（versionCode 17）** 的更新内容与验收状态见下方入口。
-These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 1.3.1 changes vs **1.3.0 (versionCode 17)** and verification status.
+当前文档覆盖 **TS3 Mobile 1.4.0（versionCode 19）**，对比 **1.3.1（versionCode 18）** 的更新内容与验收状态见下方入口。
+These docs cover **TS3 Mobile 1.4.0 (versionCode 19)**; see the links below for 1.4.0 changes vs **1.3.1 (versionCode 18)** and verification status.
 
 ---
 
@@ -9,8 +9,8 @@ These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 
 
 | 主题 / Topic | 简体中文 | English |
 | --- | --- | --- |
-| 项目总览与 1.3.1 亮点 / Overview & 1.3.1 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
-| 1.3.1 更新说明 / 1.3.1 release notes | [1.3.1 中文更新说明](release/1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 English release notes](release/1.3.1/RELEASE_NOTES.md) |
+| 项目总览与 1.4.0 亮点 / Overview & 1.4.0 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
+| 1.4.0 更新说明 / 1.4.0 release notes | [1.4.0 中文更新说明](release/1.4.0/RELEASE_NOTES_ZH.md) | [1.4.0 English release notes](release/1.4.0/RELEASE_NOTES.md) |
 | 日常使用指南 / User guide | [使用指南](USER_GUIDE_ZH.md) | [User guide](USER_GUIDE.md) |
 | 安装、校验与保留数据升级 / Install & upgrade | [安装与升级](INSTALLATION.md) | [Installation & upgrades](INSTALLATION.md#english) |
 | 故障排查 / Troubleshooting | [常见问题](TROUBLESHOOTING_ZH.md) | [Troubleshooting](TROUBLESHOOTING.md) |
@@ -18,7 +18,7 @@ These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 
 | 隐私与本地数据 / Privacy & local data | [隐私说明](../PRIVACY_ZH.md) | [Privacy](../PRIVACY.md) |
 | 问题反馈与支持 / Support & bug reports | [获取支持](../SUPPORT.md) | [Support](../SUPPORT.md#english) |
 | 安全漏洞私密报告 / Security policy | [安全政策（中文）](../SECURITY.md#中文说明) | [Security policy](../SECURITY.md) |
-| 界面截图说明 / UI screenshots | [1.3.0 界面截图索引](images/README.md) | [1.3.0 screenshot index](images/README.md) |
+| 界面截图说明 / UI screenshots | [1.4.0 界面截图索引](images/README.md) | [1.4.0 screenshot index](images/README.md) |
 
 ---
 
@@ -26,8 +26,10 @@ These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 
 
 | 资料 / Document | 说明 / Description |
 | --- | --- |
-| [发布资料总索引 / Releases index](release/README.md) | 1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
-| [1.3.1 验证记录与发版门禁 / 1.3.1 verification status](release/CANDIDATE_STATUS_2026-12-06.md) | 1.3.1 自动化与小米 14 实机 QA 结论、以及最终签名包剩余门禁 |
+| [发布资料总索引 / Releases index](release/README.md) | 1.4.0、1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
+| [1.4.0 验证记录与发版门禁 / 1.4.0 verification status](release/CANDIDATE_STATUS_2026-12-10.md) | 1.4.0 自动化、本地 TeamSpeak 上传夹具与 Android 15 模拟器验收记录及剩余真机门禁 |
+| [1.4.0 实施计划 / 1.4.0 execution plan](plans/RELEASE_1_4_0_PLAN_ZH.md) | 设置架构重构、单人音量记忆、优先闪避、提示音与浮窗增强范围拆解 |
+| [1.3.1 验证记录与发版门禁 / 1.3.1 verification status](release/CANDIDATE_STATUS_2026-12-06.md) | 1.3.1 自动化与小米 14 实机 QA 结论、以及最终签名包验收记录 |
 | [1.3.1 初始计划 / Initial 1.3.1 plan](plans/NEXT_RELEASE_2026-11-29_ZH.md) | 竞品差距、浮窗消失原因、后台语音修复范围与真机发版门禁 |
 | [1.3.0 发布说明与验收 / 1.3.0 release notes & verification](release/1.3.0/RELEASE_NOTES_ZH.md) | 公开 1.3.0 稳定版中文说明 · [English](release/1.3.0/RELEASE_NOTES.md) · [验收记录](release/CANDIDATE_STATUS_2026-11-25.md) |
 | [1.2.0 发布说明 / 1.2.0 release notes](release/1.2.0/RELEASE_NOTES_ZH.md) | 公开 1.2.0 稳定版中文说明 · [English](release/1.2.0/RELEASE_NOTES.md) |
@@ -40,7 +42,7 @@ These docs cover **TS3 Mobile 1.3.1 (versionCode 18)**; see the links below for 
 - [系统架构说明（ARCHITECTURE.md）](../ARCHITECTURE.md)：当前维护中的模块边界、并发状态机、音频管线、文件传输、浮窗 PTT 与身份事务设计。
 - [双语历史架构快照（ARCHITECTURE_BILINGUAL.md）](ARCHITECTURE_BILINGUAL.md)：早于 1.1.0 的中英文架构图与设计快照索引。
 - [贡献与本地检查指南（CONTRIBUTING.md）](../CONTRIBUTING.md)：本地构建、质量门禁、模拟器回归、升级兼容检查与 PR 要求。
-- [协议适配模块说明（ts3-protocol/README.md）](../ts3-protocol/README.md)：纯 JVM 协议门面、有界断开、聊天／戳一下与只读文件边界。
+- [协议适配模块说明（ts3-protocol/README.md）](../ts3-protocol/README.md)：纯 JVM 协议门面、有界断开、聊天／戳一下与频道文件传输边界。
 - [TS3j 源码恢复与补丁说明（tools/ts3j-patches/README.md）](../tools/ts3j-patches/README.md)：离线源码回退构建与可选 QA 补丁。
 - [架构决策记录（docs/decisions/）](decisions/) · [便携身份备份格式 v1](IDENTITY_BACKUP_FORMAT_V1.md) · [第三方许可](../THIRD_PARTY_NOTICES.md)
 

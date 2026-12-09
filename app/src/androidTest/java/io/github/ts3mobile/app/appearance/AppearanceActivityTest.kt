@@ -35,7 +35,7 @@ import org.junit.Test
 class AppearanceActivityTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    @Test fun realMenuSharesThemeWithMainAndIdentityWithoutRecreatingAppearanceOrStartingCapture() =
+    @Test fun inlineAppearanceSharesThemeWithMainAndIdentityWithoutRecreationOrCapture() =
         runBlocking {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val context = instrumentation.targetContext
@@ -63,31 +63,19 @@ class AppearanceActivityTest {
                 val binder = withTimeout(5000) { connected.await() }
                 assertEquals(ConnectionPhase.DISCONNECTED, binder.state.value.status.phase)
                 waitForMain()
+                val main = rule.activity
                 rule.openAppSettings()
-                rule.onNodeWithText("Appearance").performScrollTo().performClick()
-                waitForText("Follow system")
-                rule.onNodeWithText("Follow system").assertIsDisplayed()
-                var appearance: AppearanceActivity? = null
-                instrumentation.runOnMainSync { appearance = resumed().filterIsInstance<AppearanceActivity>().single() }
+                rule.onNodeWithText("Follow system").performScrollTo().assertIsDisplayed()
                 rule.waitUntil(5000) { !preferences.state.value.busy }
-                rule.onNodeWithText("Dark").performClick()
+                rule.onNodeWithText("Dark").performScrollTo().performClick()
                 rule.waitUntil(
                     5000,
                 ) { preferences.state.value.status == ThemePreferenceStatus.SAVED && preferences.state.value.mode == ThemeMode.DARK }
-                instrumentation.runOnMainSync {
-                    assertSame(appearance, resumed().filterIsInstance<AppearanceActivity>().single())
-                    val window = appearance!!.window
-                    assertFalse(WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars)
-                }
-                rule.onNodeWithContentDescription("Back").performClick()
-                waitForText("Settings")
                 rule.runOnIdle {
-                    assertFalse(
-                        WindowCompat.getInsetsController(
-                            rule.activity.window,
-                            rule.activity.window.decorView,
-                        ).isAppearanceLightNavigationBars,
-                    )
+                    assertSame(main, resumed().filterIsInstance<MainActivity>().single())
+                    val bars = WindowCompat.getInsetsController(main.window, main.window.decorView)
+                    assertFalse(bars.isAppearanceLightStatusBars)
+                    assertFalse(bars.isAppearanceLightNavigationBars)
                 }
                 rule.onNodeWithText("Identity and backups").performScrollTo().performClick()
                 waitForText("Create encrypted backup")
@@ -98,17 +86,14 @@ class AppearanceActivityTest {
                 }
                 rule.onNodeWithContentDescription("Back").performClick()
                 waitForText("Settings")
-                rule.onNodeWithText("Appearance").performScrollTo().performClick()
-                waitForText("Light")
-                rule.onNodeWithText("Light").performClick()
+                rule.onNodeWithText("Light").performScrollTo().performClick()
                 rule.waitUntil(
                     5000,
                 ) { preferences.state.value.status == ThemePreferenceStatus.SAVED && preferences.state.value.mode == ThemeMode.LIGHT }
-                instrumentation.runOnMainSync {
-                    val activity = resumed().filterIsInstance<AppearanceActivity>().single()
-                    assertTrue(WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars)
+                rule.runOnIdle {
+                    assertSame(main, resumed().filterIsInstance<MainActivity>().single())
+                    assertTrue(WindowCompat.getInsetsController(main.window, main.window.decorView).isAppearanceLightStatusBars)
                 }
-                rule.onNodeWithContentDescription("Back").performClick()
                 assertEquals(1, callbacks)
                 assertEquals(ConnectionPhase.DISCONNECTED, binder.state.value.status.phase)
                 assertFalse(binder.state.value.isCapturing)

@@ -110,6 +110,10 @@ internal data class SettingsAction(
     val icon: UiIcon,
     val unavailableHint: Int? = null,
     val detail: Int? = null,
+    val detailText: String? = null,
+    val badgeText: String? = null,
+    val badgeTone: SettingsBadgeTone? = null,
+    val external: Boolean = false,
     val guideTarget: GuideAnchor? = null,
     val onClick: (() -> Unit)?,
 )
@@ -135,7 +139,14 @@ private fun SettingsActionRow(action: SettingsAction) {
     val focus = LocalGuideFocus.current
     val enabled = action.onClick != null && (focus == null || action.guideTarget == focus)
     val titleColor = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.5f) }
-    val detail = if (enabled) action.detail else action.unavailableHint
+    val detail =
+        if (enabled) {
+            action.detailText ?: action.detail?.let {
+                stringResource(it)
+            }
+        } else {
+            action.unavailableHint?.let { stringResource(it) }
+        }
     val target = action.guideTarget?.let { Modifier.guideAnchor(it) } ?: Modifier
     Row(
         target.fillMaxWidth().heightIn(min = 60.dp)
@@ -149,19 +160,33 @@ private fun SettingsActionRow(action: SettingsAction) {
             Text(stringResource(action.title), style = MaterialTheme.typography.titleSmall, color = titleColor)
             if (detail != null) {
                 Text(
-                    stringResource(detail),
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         if (enabled) {
-            AppIcon(
-                UiIcon.ChevronRight,
-                null,
-                Modifier.size(16.dp).rotate(if (LocalLayoutDirection.current == LayoutDirection.Ltr) 0f else 180f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (action.badgeText != null && action.badgeTone != null) {
+                SettingsStatusBadge(action.badgeText, action.badgeTone)
+            }
+            if (action.external) {
+                AppIcon(
+                    UiIcon.ExternalLink,
+                    null,
+                    Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                AppIcon(
+                    UiIcon.ChevronRight,
+                    null,
+                    Modifier.size(16.dp).rotate(if (LocalLayoutDirection.current == LayoutDirection.Ltr) 0f else 180f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
             AppIcon(UiIcon.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

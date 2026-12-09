@@ -218,6 +218,17 @@ class GitHubReleaseJsonTest {
         assertEquals("v1.0.0", result.name)
         assertEquals("", result.notes)
     }
+
+    @Test fun bilingualReleaseBodiesAbove8000CharsAreRetainedUpTo16000() {
+        val body = "a".repeat(12_000) + "b".repeat(8_000)
+        val release =
+            parseGitHubRelease(
+                releaseJson().put("body", body).toString(),
+                UpdateChannel.STABLE,
+            )!!
+        assertEquals(MAX_RELEASE_NOTES_LENGTH, release.notes.length)
+        assertTrue(release.notes.endsWith("b".repeat(4_000)))
+    }
 }
 
 private fun releaseJson(

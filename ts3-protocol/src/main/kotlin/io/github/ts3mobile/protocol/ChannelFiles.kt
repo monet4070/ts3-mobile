@@ -2,9 +2,11 @@ package io.github.ts3mobile.protocol
 
 import java.nio.file.Path
 
-/** Read-only transport for the current channel; a staged file belongs to its caller. */
+/** Transport for the current channel; a staged file belongs to its caller. */
 interface ChannelFiles {
     fun isCurrent(): Boolean = true
+
+    val supportsUpload: Boolean get() = false
 
     suspend fun list(directory: String): ChannelFileResult<List<ChannelFileEntry>>
 
@@ -12,6 +14,18 @@ interface ChannelFiles {
         remotePath: String,
         privateDirectory: Path,
     ): ChannelFileResult<Path>
+
+    /** Progress is reported on the transfer thread. The caller keeps the staged file stable until this returns. */
+    suspend fun upload(
+        remotePath: String,
+        stagedFile: Path,
+        overwrite: Boolean = false,
+        onProgress: (sentBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+    ): ChannelFileResult<Unit> = ChannelFileResult.Failed(ChannelFileFailure.UNSUPPORTED)
+
+    companion object {
+        const val MAX_UPLOAD_BYTES = 20L * 1024 * 1024
+    }
 }
 
 data class ChannelFileEntry(val name: String, val directory: Boolean, val size: Long) {
@@ -36,13 +50,23 @@ enum class ChannelFileFailure {
     INVALID_RESPONSE,
     TOO_LARGE,
     IO,
+    ALREADY_EXISTS,
+    PERMISSION_DENIED,
+    QUOTA_EXCEEDED,
+    UNSUPPORTED,
+    AVATAR_UPDATE_FAILED,
+    INVALID_CHANNEL_PASSWORD,
+    REPLACEMENT_UNCONFIRMED,
 }
 
-internal fun String.isChannelFileName(): Boolean =
+fun String.isChannelFileName(): Boolean =
     isNotBlank() && this != "." && this != ".." && length <= 255 && toByteArray(Charsets.UTF_8).size <= 255 &&
-        none { it == '/' || it == '\\' || it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+        codePoints().noneMatch {
+            it == '/'.code || it == '\\'.code || Character.isISOControl(it) ||
+                Character.getType(it) == Character.FORMAT.toInt() || Character.getType(it) == Character.SURROGATE.toInt()
+        }
 
-internal fun String.isChannelFilePath(allowRoot: Boolean): Boolean {
+fun String.isChannelFilePath(allowRoot: Boolean): Boolean {
     if (this == "/") return allowRoot
     if (!startsWith('/') || length > 1_024 || toByteArray(Charsets.UTF_8).size > 1_024) return false
     val parts = drop(1).split('/')

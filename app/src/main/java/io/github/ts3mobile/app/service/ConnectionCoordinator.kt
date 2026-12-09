@@ -58,6 +58,8 @@ internal interface ConnectionCoordinatorHost {
 
     fun refreshDiagnostics()
 
+    fun beginParticipantAudioSession(replaceState: (Map<String, ParticipantAudioSettings>) -> Unit) = replaceState(emptyMap())
+
     fun resetParticipantGains()
 
     fun resetMicrophoneForConnection()
@@ -286,25 +288,28 @@ internal class ConnectionCoordinator(
         val selectedPlaybackMuted = host.mutableState.value.playbackMuted
         host.resetParticipantGains()
         host.resetMicrophoneForConnection()
-        host.mutableState.update { current ->
-            TeamSpeakServiceState(
-                status = ConnectionStatus(ConnectionPhase.CONNECTING),
-                serverLabel = "${config.host}:${config.port}",
-                microphoneMode = selectedMicrophoneMode,
-                microphoneSettings = selectedMicrophoneSettings,
-                playbackMuted = selectedPlaybackMuted,
-                audioRouting = current.audioRouting,
-                diagnostics = host.diagnosticsRecorder.snapshot(),
-                audioDiagnostics = current.audioDiagnostics,
-                backgroundRuntime = current.backgroundRuntime,
-                bookmarkConnection =
-                    BookmarkConnection(
-                        UUID.randomUUID().toString(),
-                        config.host.trim(),
-                        config.port,
-                        config.nickname.trim(),
-                    ),
-            )
+        host.beginParticipantAudioSession { participantSettings ->
+            host.mutableState.update { current ->
+                TeamSpeakServiceState(
+                    status = ConnectionStatus(ConnectionPhase.CONNECTING),
+                    serverLabel = "${config.host}:${config.port}",
+                    microphoneMode = selectedMicrophoneMode,
+                    microphoneSettings = selectedMicrophoneSettings,
+                    playbackMuted = selectedPlaybackMuted,
+                    participantAudioSettings = participantSettings,
+                    audioRouting = current.audioRouting,
+                    diagnostics = host.diagnosticsRecorder.snapshot(),
+                    audioDiagnostics = current.audioDiagnostics,
+                    backgroundRuntime = current.backgroundRuntime,
+                    bookmarkConnection =
+                        BookmarkConnection(
+                            UUID.randomUUID().toString(),
+                            config.host.trim(),
+                            config.port,
+                            config.nickname.trim(),
+                        ),
+                )
+            }
         }
         // A session captured by an in-flight exit is already out of `session`, so
         // this never closes the socket that exit is still using.
@@ -1032,7 +1037,7 @@ internal class ConnectionCoordinator(
         val current = host.mutableState.value
         if (current.status.phase != ConnectionPhase.CONNECTED || current.switchingChannelId != null) return null
         val channelId = current.snapshot.currentChannelId ?: return null
-        val files = captured.channelFiles(channelId) ?: return null
+        val files = captured.channelFiles(channelId, channelRestore.passwordForCurrentVisit(channelId)) ?: return null
         return object : io.github.ts3mobile.protocol.ChannelFiles by files {
             override fun isCurrent(): Boolean =
                 isListenerActive(listener) && session === captured && files.isCurrent() &&
@@ -1043,7 +1048,14 @@ internal class ConnectionCoordinator(
         }.takeIf { it.isCurrent() }
     }
 
-    fun currentServerImages(expectedToken: String): io.github.ts3mobile.protocol.ServerImages? {
+    fun currentServerImages(expectedToken: String) = connectionMedia(expectedToken, Ts3SessionClient::serverImages)
+
+    fun currentOwnAvatar(expectedToken: String) = connectionMedia(expectedToken, Ts3SessionClient::ownAvatarControl)
+
+    private fun <Port> connectionMedia(
+        expectedToken: String,
+        open: (Ts3SessionClient) -> Port?,
+    ): Port? {
         val listener = activeListener?.takeIf { it.connected } ?: return null
         val captured = session ?: return null
 
@@ -1052,7 +1064,7 @@ internal class ConnectionCoordinator(
                 state.status.phase == ConnectionPhase.CONNECTED && state.bookmarkConnection?.token == expectedToken
             }
         if (!currentConnection()) return null
-        return captured.serverImages()?.takeIf { isListenerActive(listener) && session === captured && currentConnection() }
+        return open(captured)?.takeIf { isListenerActive(listener) && session === captured && currentConnection() }
     }
 
     fun openChatAttachment(

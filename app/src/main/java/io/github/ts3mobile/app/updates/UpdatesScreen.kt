@@ -44,8 +44,17 @@ internal fun UpdatesScreen(
     onReleasePage: (String) -> Unit,
     onDownload: (UpdateRelease) -> Unit,
     onClose: () -> Unit,
+    onOpenRepository: (() -> Unit)? = null,
+    installState: UpdateInstallState = UpdateInstallState.Idle,
+    onCancelInstall: () -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
+    onOpenInstallConfirmation: () -> Unit = {},
+    onBrowserDownload: ((UpdateRelease) -> Unit)? = null,
 ) {
-    val release = (state.check as? UpdateCheck.Complete)?.release
+    val checkedRelease = (state.check as? UpdateCheck.Complete)?.release
+    val trackedRelease = installState.release
+    val showTracked = checkedRelease == null || (installState.isInProgress && trackedRelease?.matchesApk(checkedRelease) == false)
+    val release = if (showTracked) trackedRelease else checkedRelease
     var readingNotes by rememberSaveable(release) { mutableStateOf(false) }
     val summaryScroll = rememberScrollState()
     val navigateBack: () -> Unit = { if (readingNotes) readingNotes = false else onClose() }
@@ -60,7 +69,7 @@ internal fun UpdatesScreen(
                         Modifier.weight(1f).verticalScroll(summaryScroll).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        UpdateChannelSection(state, onSelect, onCheck, onRetryPreference)
+                        UpdateChannelSection(state, onSelect, onCheck, onRetryPreference, installState.isInProgress)
                         FeatureNotice(UiIcon.Info, stringResource(R.string.updates_current, installed.name, installed.code))
                         when (val check = state.check) {
                             UpdateCheck.Checking ->
@@ -74,14 +83,25 @@ internal fun UpdatesScreen(
                                         Text(stringResource(R.string.updates_checking), style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                            is UpdateCheck.Complete -> {
-                                UpdateReleaseCard(check.release, installed, onReleasePage, onDownload)
-                                if (check.release.notes.isNotBlank()) ReleaseNotesPreview(check.release) { readingNotes = true }
-                            }
+                            is UpdateCheck.Complete -> Unit
                             UpdateCheck.NoRelease -> FeatureNotice(UiIcon.Info, stringResource(R.string.updates_no_release))
                             is UpdateCheck.Failed ->
                                 FeatureNotice(UiIcon.Info, stringResource(check.failure.message()), error = true)
                             UpdateCheck.Idle -> Unit
+                        }
+                        if (release != null) {
+                            UpdateReleaseCard(
+                                release,
+                                installed,
+                                onReleasePage,
+                                onDownload,
+                                installState = installState,
+                                onCancelInstall = onCancelInstall,
+                                onOpenInstallPermission = onOpenInstallPermission,
+                                onOpenInstallConfirmation = onOpenInstallConfirmation,
+                                onBrowserDownload = onBrowserDownload,
+                            )
+                            if (release.notes.isNotBlank()) ReleaseNotesPreview(release) { readingNotes = true }
                         }
                         FeatureAction(
                             UiIcon.ExternalLink,
@@ -89,6 +109,21 @@ internal fun UpdatesScreen(
                             { onReleasePage(RELEASES_PAGE_URL) },
                             Modifier.fillMaxWidth(),
                         )
+                        if (onOpenRepository != null) {
+                            SettingsSection(stringResource(R.string.updates_star_title), UiIcon.Star) {
+                                Text(
+                                    stringResource(R.string.updates_star_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FeatureAction(
+                                    UiIcon.Star,
+                                    stringResource(R.string.updates_star_action),
+                                    onOpenRepository,
+                                    Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -102,6 +137,7 @@ private fun UpdateChannelSection(
     onSelect: (UpdateChannel) -> Unit,
     onCheck: () -> Unit,
     onRetryPreference: () -> Unit,
+    installing: Boolean,
 ) {
     val busy = state.preferenceStatus in setOf(UpdatePreferenceStatus.LOADING, UpdatePreferenceStatus.SAVING)
     val label = stringResource(R.string.updates_include_prereleases)
@@ -110,7 +146,7 @@ private fun UpdateChannelSection(
             label,
             state.channel == UpdateChannel.INCLUDE_PRERELEASES,
             { onSelect(if (it) UpdateChannel.INCLUDE_PRERELEASES else UpdateChannel.STABLE) },
-            enabled = !busy && state.preferenceStatus != UpdatePreferenceStatus.READ_FAILED,
+            enabled = !installing && !busy && state.preferenceStatus != UpdatePreferenceStatus.READ_FAILED,
         )
         if (state.channel == UpdateChannel.INCLUDE_PRERELEASES) {
             FeatureNotice(
@@ -121,11 +157,11 @@ private fun UpdateChannelSection(
         if (busy) FeatureNotice(UiIcon.Refresh, stringResource(R.string.updates_loading_choice))
         if (state.preferenceStatus in setOf(UpdatePreferenceStatus.READ_FAILED, UpdatePreferenceStatus.WRITE_FAILED)) {
             FeatureNotice(UiIcon.Info, stringResource(R.string.updates_preference_failed), error = true)
-            OutlinedButton(onClick = onRetryPreference) { Text(stringResource(R.string.action_retry_control)) }
+            OutlinedButton(onClick = onRetryPreference, enabled = !installing) { Text(stringResource(R.string.action_retry_control)) }
         }
         OutlinedButton(
             onClick = onCheck,
-            enabled = state.preferenceStatus == UpdatePreferenceStatus.SAVED && state.check != UpdateCheck.Checking,
+            enabled = !installing && state.preferenceStatus == UpdatePreferenceStatus.SAVED && state.check != UpdateCheck.Checking,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.updates_check_again)) }
     }

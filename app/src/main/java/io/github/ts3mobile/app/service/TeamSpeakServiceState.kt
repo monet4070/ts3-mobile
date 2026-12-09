@@ -8,6 +8,7 @@ import io.github.ts3mobile.audio.opus.PlaybackStatus
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.SessionSnapshot
+import io.github.ts3mobile.protocol.Ts3Participant
 
 data class TeamSpeakServiceState(
     val status: ConnectionStatus = ConnectionStatus(),
@@ -21,6 +22,7 @@ data class TeamSpeakServiceState(
     val presence: PresenceSyncState = PresenceSyncState(),
     val isTransmitting: Boolean = false,
     val isCapturing: Boolean = false,
+    val activeSpeakerIds: Set<Int> = emptySet(),
     val microphoneSettings: MicrophoneSettings = MicrophoneSettings(),
     val echoCancellationState: EchoCancellationState = EchoCancellationState.PENDING,
     val microphoneError: UserMessage? = null,
@@ -38,10 +40,17 @@ data class TeamSpeakServiceState(
     val bookmarkConnection: BookmarkConnection? = null,
     val actualAudioDevices: ActualAudioDevices = ActualAudioDevices(),
     val restoringChannelAfterReconnect: Boolean = false,
+    /** Mode published with the capture status. Used only while [isTransmitting] is true. */
+    internal val transmissionMode: MicrophoneMode? = null,
 )
 
 val TeamSpeakServiceState.hasPlaybackFailure: Boolean
     get() = status.phase == ConnectionPhase.CONNECTED && playbackStatus == PlaybackStatus.FAILED
+
+fun TeamSpeakServiceState.isParticipantSpeaking(participant: Ts3Participant): Boolean =
+    participant.isTalking ||
+        participant.id in activeSpeakerIds ||
+        (participant.id == snapshot.ownClientId && isTransmitting)
 
 internal val ConnectionPhase.allowsOfflineActions: Boolean
     get() = this == ConnectionPhase.DISCONNECTED || this == ConnectionPhase.ERROR

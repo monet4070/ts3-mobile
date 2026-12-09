@@ -1,6 +1,5 @@
 package io.github.ts3mobile.app.ui
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -34,10 +33,11 @@ internal fun ParticipantAvatarTile(
     participant: Ts3Participant,
     previews: ServerImagePreviewScope?,
     visible: Boolean,
+    isSpeaking: Boolean = participant.isTalking,
 ) {
     val (icon, statusLabel) =
         when {
-            participant.isTalking -> UiIcon.Audio to R.string.participant_talking
+            isSpeaking -> UiIcon.Audio to R.string.participant_talking
             participant.isInputMuted -> UiIcon.MicOff to R.string.participant_input_muted
             participant.isOutputMuted -> UiIcon.VolumeOff to R.string.participant_output_muted
             else -> UiIcon.User to null
@@ -45,11 +45,16 @@ internal fun ParticipantAvatarTile(
     val status = statusLabel?.let { stringResource(it) }
     val avatar = participant.avatar
     if (avatar == null || previews == null) {
-        IconTile(icon, Modifier.semantics { if (status != null) contentDescription = status }, accented = participant.isTalking)
+        IconTile(
+            icon,
+            Modifier.semantics { if (status != null) contentDescription = status },
+            accented = isSpeaking,
+            animatedSpeaking = isSpeaking,
+        )
         return
     }
 
-    var bitmap by remember(avatar, previews) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(avatar, previews) { mutableStateOf(previews.cachedAvatar(avatar)) }
     LaunchedEffect(avatar, previews, visible) {
         if (visible && bitmap == null) bitmap = previews.loadAvatar(avatar)
     }
@@ -62,9 +67,9 @@ internal fun ParticipantAvatarTile(
                 if (status != null) stateDescription = status
             },
     ) {
-        val thumbnail = bitmap
+        val thumbnail = previews.uploadedThumbnail(avatar) ?: bitmap
         if (thumbnail == null) {
-            IconTile(icon, accented = participant.isTalking)
+            IconTile(icon, accented = isSpeaking, animatedSpeaking = isSpeaking)
         } else {
             Image(
                 remember(thumbnail) { thumbnail.asImageBitmap() },
@@ -77,10 +82,16 @@ internal fun ParticipantAvatarTile(
                 Surface(
                     modifier = Modifier.align(Alignment.BottomEnd).size(16.dp),
                     shape = MaterialTheme.shapes.extraSmall,
-                    color = if (participant.isTalking) colors.primaryContainer else colors.surfaceVariant,
-                    contentColor = if (participant.isTalking) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    color = if (isSpeaking) colors.primaryContainer else colors.surfaceVariant,
+                    contentColor = if (isSpeaking) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 ) {
-                    Box(contentAlignment = Alignment.Center) { AppIcon(icon, null, Modifier.size(11.dp)) }
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isSpeaking) {
+                            SpeakingWaveIcon(null, colors.onPrimaryContainer, Modifier.size(11.dp))
+                        } else {
+                            AppIcon(icon, null, Modifier.size(11.dp))
+                        }
+                    }
                 }
             }
         }

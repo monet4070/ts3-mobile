@@ -130,6 +130,36 @@ class ThemePreferenceControllerTest {
             assertTrue(store.writes.isEmpty())
         }
 
+    @Test fun cachedInitialModeAppliesImmediatelyAndConfirmsOnlyPersistedModes() =
+        runTest {
+            val confirmed = mutableListOf<ThemeMode>()
+            val store =
+                Store().apply {
+                    value = ThemeMode.DARK
+                    readGate = CompletableDeferred()
+                }
+            val controller =
+                ThemePreferenceController(
+                    scope = backgroundScope,
+                    store = store,
+                    initialMode = ThemeMode.DARK,
+                    onModeConfirmed = { confirmed += it },
+                )
+            assertEquals(ThemePreferenceState(ThemeMode.DARK, ThemePreferenceStatus.LOADING), controller.state.value)
+            assertTrue(confirmed.isEmpty())
+            store.readGate!!.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(ThemeMode.DARK), confirmed)
+            store.failWrite = true
+            controller.select(ThemeMode.LIGHT)
+            runCurrent()
+            assertEquals(listOf(ThemeMode.DARK), confirmed)
+            store.failWrite = false
+            controller.retry()
+            runCurrent()
+            assertEquals(listOf(ThemeMode.DARK, ThemeMode.LIGHT), confirmed)
+        }
+
     private class Store : ThemePreferenceStore {
         var value = ThemeMode.LIGHT
         var failRead = false

@@ -10,6 +10,7 @@ internal class ConnectedPttPreparation(
     private val speakers: FloatingPttSpeakerActivity,
     private val foregroundMicActive: () -> Boolean = { true },
     private val onEvent: (FloatingPttEventReason) -> Unit = {},
+    private val onTogglePlaybackMute: (() -> Unit)? = null,
     private val setForegroundReady: (Boolean) -> Unit,
 ) {
     private var onDisarmed: (() -> Unit)? = null
@@ -43,6 +44,8 @@ internal class ConnectedPttPreparation(
     }
 
     fun selectMode(mode: MicrophoneMode): Boolean = isValid && microphone.selectFloatingPttMode(mode)
+
+    fun togglePlaybackMute() = onTogglePlaybackMute?.invoke()
 
     fun press(): Long? = if (isValid) microphone.pressFloatingPtt() else null
 

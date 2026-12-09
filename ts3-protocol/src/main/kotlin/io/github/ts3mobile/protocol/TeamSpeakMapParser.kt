@@ -43,6 +43,7 @@ internal fun Ts3Participant.withTeamSpeakUpdates(values: Map<String, String>): T
         isInputMuted = values.booleanValue("client_input_muted") ?: isInputMuted,
         isOutputMuted = values.booleanValue("client_output_muted") ?: isOutputMuted,
         avatar = if ("client_flag_avatar" in values) values.toAvatar(uid) else avatar.takeIf { uid == uniqueIdentifier },
+        isPrioritySpeaker = values.booleanValue("client_is_priority_speaker") ?: isPrioritySpeaker,
     )
 }
 

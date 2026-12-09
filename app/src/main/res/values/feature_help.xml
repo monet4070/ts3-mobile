@@ -16,9 +16,9 @@
     <string name="guide_identity_body">In Settings → Identity and backups, choose Create encrypted backup. Keep the file and password. On your new phone, choose Restore from backup. Bookmarks and connection settings are not included.</string>
     <string name="guide_identity_desktop">This build also supports desktop TS3 INI import. An INI can contain a private key; do not share it.</string>
     <string name="guide_trial_title">Test your mic without going live</string>
-    <string name="guide_trial_body">Open Settings → Microphone settings → Test microphone to check input without sending audio to the server. If Gate misses your voice, try lowering the threshold. The normal talk button can send your voice to the current channel.</string>
+    <string name="guide_trial_body">Open Settings → Microphone settings and tap Start test to check input without sending audio to the server, then drag the volume gate and input gain live. The normal talk button can send your voice to the current channel.</string>
     <string name="guide_playback_title">Pick where incoming audio plays</string>
-    <string name="guide_playback_body">While connected, use the audio route picker and the speaker icon to choose an output or mute listening. Neither control turns off the mic. If Bluetooth drops, confirm the route before unmuting. Stability first is the default under Settings → Voice playback.</string>
+    <string name="guide_playback_body">While connected, use the audio route picker and the speaker icon to choose an output or mute listening. Neither control turns off the mic. If Bluetooth drops, confirm the route before unmuting. Stability first is the default under Settings → Listening and output.</string>
     <string name="guide_overlay_title">Show floating PTT on Home</string>
     <string name="guide_overlay_body">Open Settings → Floating PTT and allow display over other apps. Join a channel and enable automatic display, then go Home or use Back on the main screen (Android 12+) while the mic is idle. You can also show it manually or from the connection notification. Showing it never opens the mic.</string>
     <string name="guide_overlay_use_title">Talk and check speakers in the overlay</string>
@@ -28,7 +28,7 @@
     <string name="guide_member_title">Adjust a member or preview an image</string>
     <string name="guide_member_body">Use a member’s actions to mute just that person or adjust their playback volume. Tap a visible avatar to preview it; a default icon means there may be no avatar. Tap a custom channel icon to preview it when available.</string>
     <string name="guide_files_title">Browse and save channel files</string>
-    <string name="guide_files_body">Join a channel and open More options → Channel files. Choose a file, then tap Save verified file and pick a location. The server controls access. The file browser does not upload, rename or delete files.</string>
+    <string name="guide_files_body">Join a channel and open More options → Channel files. Choose a file to download, then tap Save verified file and pick a location. To send a file to the open folder, tap Upload file and choose it in Android’s file picker. The server controls access.</string>
     <string name="guide_attachment_title">Save an attachment from chat</string>
     <string name="guide_attachment_body">Tap a supported attachment and check the filename before downloading. Only files on the current server are supported. Nothing is downloaded or saved automatically: confirm the download, then choose where to save it.</string>
     <string name="guide_history_title">Keep chat history on this phone</string>
@@ -38,5 +38,5 @@
     <string name="guide_leave_title">Go away or leave the server</string>
     <string name="guide_leave_body">Away only changes your status; it does not stop your voice. To leave a server, tap Disconnect in the app or in the connection notification instead of swiping the app away. After a network interruption, let automatic reconnection finish before retrying.</string>
     <string name="guide_diagnostics_title">Check why voice cuts out</string>
-    <string name="guide_diagnostics_body">Open Settings → Background voice check to inspect battery restrictions. In Settings → Diagnostics, mark an interruption when it happens, then copy or save the report. Review it for private information before sharing.</string>
+    <string name="guide_diagnostics_body">Open Settings → Background and notifications to inspect battery restrictions. In Settings → Diagnostics, mark an interruption when it happens, then copy or save the report. Review it for private information before sharing.</string>
 </resources>

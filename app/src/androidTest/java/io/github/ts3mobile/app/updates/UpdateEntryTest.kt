@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.updates
 
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -38,5 +39,15 @@ class UpdateEntryTest {
         assertTrue(info.certificates.isNotEmpty() && info.certificates.all { it.matches(Regex("[0-9a-f]{64}")) })
         val activities = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_ACTIVITIES).activities
         assertFalse(activities.orEmpty().single { it.name == UpdatesActivity::class.java.name }.exported)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun installerResultAndPackageReplacementReceiversArePrivate() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (receiver in listOf(UpdateInstallResultReceiver::class.java, UpdatePackageReplacedReceiver::class.java)) {
+            val info = context.packageManager.getReceiverInfo(ComponentName(context, receiver), 0)
+            assertFalse(info.exported)
+        }
     }
 }

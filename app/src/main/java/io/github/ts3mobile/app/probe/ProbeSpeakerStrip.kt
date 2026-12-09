@@ -13,13 +13,15 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.ui.SpeakingWaveDrawable
 
 internal class ProbeSpeakerStrip(context: Context, private val colors: ColorScheme) : LinearLayout(context) {
+    private val activityWave = SpeakingWaveDrawable(colors.onSurfaceVariant.toArgb())
     private val activity =
         ImageView(context).apply {
-            setImageResource(R.drawable.ic_lucide_audio_lines)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPaddingRelative(dp(5), dp(5), dp(5), dp(5))
+            setImageDrawable(activityWave)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPaddingRelative(dp(6), dp(6), dp(6), dp(6))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     private val idle = label(colors.onSurfaceVariant).apply { setText(R.string.ptt_overlay_no_speakers) }
@@ -67,6 +69,7 @@ internal class ProbeSpeakerStrip(context: Context, private val colors: ColorSche
         background = pill(if (speaking) colors.surfaceContainerHigh else colors.surfaceContainerLow, radius = 13)
         activity.background = if (speaking) pill(colors.primaryContainer) else null
         activity.setColorFilter((if (speaking) colors.onPrimaryContainer else colors.onSurfaceVariant).toArgb())
+        if (speaking) activityWave.start() else activityWave.stop()
         nicknameSlots.forEachIndexed { index, slot ->
             val name = visible.getOrNull(index)
             slot.visibility = if (name == null) GONE else VISIBLE

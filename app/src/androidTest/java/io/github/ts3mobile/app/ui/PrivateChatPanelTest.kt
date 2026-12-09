@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -241,9 +242,12 @@ class PrivateChatPanelTest {
     }
 
     private fun select(id: Long) {
-        // The IME may still be moving the header after draft input. Exercise
-        // the real accessibility actions instead of tapping a moving coordinate.
+        // The IME may still be moving the header after draft input, and rememberImeSafePopupOpener
+        // waits for the keyboard to dismiss before expanding the dropdown menu.
         rule.onNodeWithTag("chat_conversation_picker").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithTag("chat_conversation_$id").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("chat_conversation_$id").performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 }

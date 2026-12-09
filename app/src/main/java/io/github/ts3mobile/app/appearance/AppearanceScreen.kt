@@ -64,9 +64,12 @@ internal fun AppearanceScreen(
 }
 
 @Composable
-private fun ThemeSwatch(mode: ThemeMode) {
+internal fun ThemeSwatch(
+    mode: ThemeMode,
+    modifier: Modifier = Modifier.size(width = 62.dp, height = 44.dp),
+) {
     Surface(
-        Modifier.size(width = 62.dp, height = 44.dp),
+        modifier,
         shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
@@ -89,14 +92,14 @@ private fun PalettePreview(
     }
 }
 
-private fun ThemeMode.label(): Int =
+internal fun ThemeMode.label(): Int =
     when (this) {
         ThemeMode.LIGHT -> R.string.appearance_light
         ThemeMode.DARK -> R.string.appearance_dark
         ThemeMode.SYSTEM -> R.string.appearance_system
     }
 
-private fun ThemePreferenceStatus.label(): Int =
+internal fun ThemePreferenceStatus.label(): Int =
     when (this) {
         ThemePreferenceStatus.LOADING -> R.string.appearance_loading
         ThemePreferenceStatus.SAVING -> R.string.appearance_saving

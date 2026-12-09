@@ -8,11 +8,13 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
+import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 
 class AppearanceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applyInitialWindowTheme()
         val preferences = (application as Ts3MobileApplication).appearance
         setContent {
             ApplicationTheme {

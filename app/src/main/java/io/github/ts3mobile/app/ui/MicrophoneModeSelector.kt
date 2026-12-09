@@ -1,22 +1,19 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,77 +22,89 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MicrophoneModeSelector(
     mode: MicrophoneMode,
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (LocalDensity.current.fontScale <= 1.15f && maxWidth >= 352.dp) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                MicrophoneMode.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
-                        colors =
-                            SegmentedButtonDefaults.colors(
-                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surface,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                        selected = mode == option,
-                        icon = {},
-                        onClick = { onMicrophoneModeChanged(option) },
-                        shape =
-                            SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = MicrophoneMode.entries.size,
-                                baseShape = RoundedCornerShape(8.dp),
-                            ),
-                    ) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { expanded = true }
+                    .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(16.dp),
+            color =
+                if (expanded) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            contentColor =
+                if (expanded) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    microphoneModeLabel(mode),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.width(4.dp))
+                AppIcon(UiIcon.ChevronDown, null, Modifier.size(14.dp))
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = UnifiedMenuShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            MicrophoneMode.entries.forEach { option ->
+                val selected = mode == option
+                DropdownMenuItem(
+                    text = {
                         Text(
                             microphoneModeLabel(option),
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false,
                         )
-                    }
-                }
-            }
-        } else {
-            var expanded by remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.microphone_label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Box {
-                    OutlinedButton(onClick = { expanded = true }, shape = MaterialTheme.shapes.small) {
-                        AppIcon(UiIcon.Mic, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(microphoneModeLabel(mode), maxLines = 1, softWrap = false)
-                        Spacer(Modifier.width(8.dp))
-                        AppIcon(UiIcon.ChevronDown, null, Modifier.size(16.dp))
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        MicrophoneMode.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(microphoneModeLabel(option)) },
-                                leadingIcon = { if (mode == option) AppIcon(UiIcon.Check, null) },
-                                onClick = {
-                                    expanded = false
-                                    onMicrophoneModeChanged(option)
-                                },
-                            )
+                    },
+                    leadingIcon = {
+                        if (selected) {
+                            AppIcon(UiIcon.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        } else {
+                            Spacer(Modifier.size(20.dp))
                         }
-                    }
-                }
+                    },
+                    onClick = {
+                        expanded = false
+                        onMicrophoneModeChanged(option)
+                    },
+                )
             }
         }
     }

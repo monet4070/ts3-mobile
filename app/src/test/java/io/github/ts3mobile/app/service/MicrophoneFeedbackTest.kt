@@ -42,11 +42,11 @@ class MicrophoneFeedbackTest {
     @Test fun closingSendBoundaryDoesNotPretendTheCaptureResourceHasAlreadyStopped() {
         val state = MutableStateFlow(TeamSpeakServiceState())
         val feedback = MicrophoneFeedback(state, DiagnosticsRecorder(), {}, { "fixture" }, {})
-        feedback.captureChanged(MicrophoneCaptureState(true, true, EchoCancellationState.ENABLED), sendingEnabled = false)
+        feedback.captureChanged(MicrophoneCaptureState(true, true, EchoCancellationState.ENABLED), enabledMode = null)
         assertTrue(state.value.isCapturing)
         assertFalse(state.value.isTransmitting)
         assertEquals(EchoCancellationState.ENABLED, state.value.echoCancellationState)
-        feedback.captureChanged(MicrophoneCaptureState(), sendingEnabled = false)
+        feedback.captureChanged(MicrophoneCaptureState(), enabledMode = null)
         assertFalse(state.value.isCapturing)
     }
 }

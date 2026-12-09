@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.ui
 
+import android.graphics.Bitmap
 import io.github.ts3mobile.protocol.ChannelFileFailure
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ServerImage
@@ -8,10 +9,28 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class ServerImagePreviewCacheTest {
+    @Test fun uploadedPreviewReplacesFailureWithoutDownloadingAndIsConnectionScoped() =
+        runBlocking {
+            val cache = ServerImagePreviewCache()
+            val avatar = checkNotNull(ServerImage.avatar("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "0".repeat(32)))
+            val first = FakeImages { ChannelFileResult.Failed(ChannelFileFailure.REJECTED) }
+            val second = FakeImages { ChannelFileResult.Success(previewPng(2)) }
+            assertEquals(ImagePreviewResult.Unavailable, cache.load(avatar) { first })
+            val bitmap = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888)
+            cache.put(avatar, bitmap) { first }
+            assertSame(bitmap, cache.cached(avatar) { first })
+            assertSame(bitmap, (cache.load(avatar) { first } as ImagePreviewResult.Ready).bitmap)
+            assertEquals(1, first.requests)
+            assertNull(cache.cached(avatar) { second })
+        }
+
     @Test fun deduplicatesAndNeverCarriesCachedBytesAcrossHandles() =
         runBlocking {
             val cache = ServerImagePreviewCache()
@@ -32,8 +51,13 @@ class ServerImagePreviewCacheTest {
             assertEquals(1, (pending.await() as ImagePreviewResult.Ready).bitmap.width)
             assertEquals(1, (duplicate.await() as ImagePreviewResult.Ready).bitmap.width)
             assertEquals(1, first.requests)
+            assertNotNull(cache.cached(key) { first })
+            assertNull(cache.cached(key) { second })
+            assertNull(cache.cached(key) { null })
             assertEquals(2, (cache.load(key) { second } as ImagePreviewResult.Ready).bitmap.width)
             assertEquals(1, second.requests)
+            assertNotNull(cache.cached(key) { second })
+            assertNull(cache.cached(key) { first })
         }
 
     @Test fun rejectsOverlargeImageBoundsAndCoolsFailuresButNotBusyTransfers() =

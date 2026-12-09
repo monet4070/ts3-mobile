@@ -52,8 +52,8 @@ class FeatureHelpTest {
         rule.onNodeWithText("Feature help").assertDoesNotExist()
         openHelp()
         rule.onNodeWithText("More features").assertDoesNotExist()
-        rule.onNodeWithText("Voice and floating PTT").assertDoesNotExist()
-        rule.onNodeWithText("Accept or share an invite").assertIsDisplayed()
+        rule.onNodeWithText("Voice and floating PTT").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Accept or share an invite").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Check why voice cuts out").performScrollTo().assertIsDisplayed()
         click("Browse and save channel files")
         rule.onNodeWithText("Connect first to try this in the app.").performScrollTo().assertIsDisplayed()
@@ -65,18 +65,14 @@ class FeatureHelpTest {
         rule.runOnIdle { assertEquals(0, fixture.connects) }
     }
 
-    @Test fun helpUsesRealSettingsRowsAndDoesNotRepeatAfterReturning() {
+    @Test fun helpJumpsDirectlyToSettingsDestinationAndDoesNotRepeatAfterReturning() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render() }
         openHelp("Test your mic without going live")
-        rule.onNodeWithText("Tap the highlighted row in Settings.").assertIsDisplayed()
-        touch("Voice playback")
-        rule.onNodeWithText("Stability first (default)").assertDoesNotExist()
-        touch("Microphone settings")
         rule.onNodeWithText("Test your mic without going live").assertIsDisplayed()
         rule.onNodeWithText("Back to guide").assertDoesNotExist()
         click("Close tip")
-        rule.onNodeWithText("Test microphone").assertExists()
+        rule.onNodeWithText("Start test").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Settings").assertIsDisplayed()
         rule.onNodeWithText("Close tip").assertDoesNotExist()
@@ -89,15 +85,12 @@ class FeatureHelpTest {
         }
     }
 
-    @Test fun closingSettingsSpotlightLeavesNativeSettingsOpen() {
+    @Test fun closingSettingsDestinationTipLeavesDestinationOpen() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render() }
         openHelp("Pick where incoming audio plays")
-        rule.onNodeWithText("Tap the highlighted row in Settings.").assertIsDisplayed()
         click("Close tip")
-        rule.onNodeWithText("Settings").assertIsDisplayed()
-        click("Voice playback")
-        rule.onNodeWithText("Stability first (default)").assertExists()
+        rule.onNodeWithText("Stability first (default)").performScrollTo().assertExists()
         rule.onNodeWithText("Close tip").assertDoesNotExist()
     }
 

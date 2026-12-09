@@ -32,6 +32,8 @@ import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.TextSendOutcome
+import io.github.ts3mobile.protocol.TextTargetMode
+import io.github.ts3mobile.protocol.Ts3TextEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -231,6 +233,35 @@ class ChatPanelTest {
         rule.onNodeWithText("Disconnect").assertIsDisplayed()
         savePreview("chat-en-dark")
         rule.onNodeWithText("Hello from the current channel").assertIsDisplayed()
+    }
+
+    @Test fun openingMoreMenuFromFocusedChatHidesKeyboardBeforeShowingMenu() {
+        val fixture = UiFixture(connected = true)
+        rule.setContent { fixture.Render() }
+        rule.onNodeWithText("Chat").performClick()
+        rule.onNodeWithTag("chat_draft").performClick().performTextInput("Draft")
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.waitUntil(2_000) { rule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Settings").assertIsDisplayed()
+    }
+
+    @Test fun confirmedCurrentChannelMessageHidesUnconfirmedLabelWhileAmbiguousOneKeepsIt() {
+        val fixture = UiFixture(connected = true)
+        fixture.receiveText("Confirmed from Lobby")
+        rule.setContent { fixture.Render() }
+        rule.onNodeWithText("Chat").performClick()
+        rule.onNodeWithText("Confirmed from Lobby").assertIsDisplayed()
+        assertTrue(rule.onAllNodesWithText("Channel unconfirmed").fetchSemanticsNodes().isEmpty())
+        rule.runOnIdle {
+            fixture.chatStore.receive(
+                1,
+                1,
+                Ts3TextEvent(TextTargetMode.CHANNEL, null, 4, "fixture-4", "Morgan", "From another channel"),
+            )
+            fixture.refreshChat()
+        }
+        rule.onNodeWithText("From another channel").assertIsDisplayed()
+        rule.onNodeWithText("Channel unconfirmed").assertIsDisplayed()
     }
 
     private fun savePreview(name: String) {

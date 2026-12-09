@@ -71,7 +71,7 @@ internal class UiFixture(connected: Boolean = false) {
     }
 
     fun receiveText(body: String) {
-        chatStore.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 2, "fixture-uid", "Sam", body))
+        chatStore.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 2, "fixture-2", "Sam", body))
         refreshChat()
     }
 
@@ -119,9 +119,11 @@ internal class UiFixture(connected: Boolean = false) {
         onShareServerInvite: (() -> Unit)? = null,
         onShareChannelInvite: (() -> Unit)? = null,
         openChannelFiles: (() -> io.github.ts3mobile.protocol.ChannelFiles?)? = null,
+        openServerImages: ((String) -> io.github.ts3mobile.protocol.ServerImages?)? = null,
         saveBookmark: (
             ServerBookmark,
         ) -> Unit = { bookmarks.value = BookmarkState(BookmarkCodec.save(bookmarks.value.entries, it), loading = false) },
+        openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
     ) {
         val keyboard = LocalSoftwareKeyboardController.current
         val base = LocalContext.current
@@ -302,6 +304,8 @@ internal class UiFixture(connected: Boolean = false) {
                         chatStore.dismissPoke(it)
                         refreshChat()
                     },
+                    openServerImages = openServerImages,
+                    openOwnAvatar = openOwnAvatar,
                 )
             }
         }

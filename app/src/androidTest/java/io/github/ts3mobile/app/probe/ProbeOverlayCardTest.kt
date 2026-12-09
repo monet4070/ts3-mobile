@@ -14,6 +14,7 @@ import androidx.core.view.descendants
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.ui.SpeakingWaveDrawable
 import io.github.ts3mobile.protocol.SessionSnapshot
 import io.github.ts3mobile.protocol.Ts3Channel
 import io.github.ts3mobile.protocol.Ts3Participant
@@ -24,6 +25,28 @@ import org.junit.Test
 import java.util.Locale
 
 class ProbeOverlayCardTest {
+    @Test fun expandedPlaybackMuteTogglesAndSafetyMuteDisablesTheAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            var clicks = 0
+            val card = ProbeOverlayCard(context, R.string.ptt_connected_hold, {}, {}, {}, {}, onTogglePlaybackMute = { clicks++ })
+            val initial = context.connectedPttOverlayDetails(SessionSnapshot.Empty, MicrophoneMode.PUSH_TO_TALK, emptySet())
+            card.expand(true)
+            card.renderDetails(initial)
+            val button = card.descendants.single { it.contentDescription == context.getText(R.string.notification_mute_playback) }
+            assertTrue(button.isEnabled)
+            button.performClick()
+            card.renderDetails(initial.copy(playbackMuted = true))
+            assertEquals(context.getText(R.string.notification_resume_playback), button.contentDescription)
+            card.renderDetails(initial.copy(playbackMuted = true, safetyMuted = true))
+            assertEquals(context.getText(R.string.notification_check_route), button.contentDescription)
+            assertFalse(button.isEnabled)
+            button.performClick()
+            assertEquals(1, clicks)
+        }
+    }
+
     @Test fun compactConnectedHeaderShowsOnlyTheCurrentChannelAndUpdatesItsMemberCount() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -320,6 +343,30 @@ class ProbeOverlayCardTest {
             assertEquals(context.getString(R.string.ptt_overlay_reconnecting), card.microphone.actionText())
             assertFalse(card.microphone.performClick())
             assertEquals(1, restores)
+        }
+    }
+
+    @Test fun speakingWaveDrawableAnimatesOnlyWhenSpeakersAreActive() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val card = ProbeOverlayCard(context, R.string.ptt_connected_hold, {}, {}, {}, {})
+            val base = ProbeOverlayDetails("Lobby", membersLabel = "2", mode = MicrophoneMode.PUSH_TO_TALK)
+            card.renderDetails(base.copy(speakers = listOf("Sam")))
+            val headerWave =
+                card.handle.descendants.filterIsInstance<ImageView>().mapNotNull { it.drawable as? SpeakingWaveDrawable }.single()
+            assertTrue(headerWave.isRunning)
+
+            card.expand(true)
+            assertFalse(headerWave.isRunning)
+            val stripWave =
+                card.descendants.filterIsInstance<ProbeSpeakerStrip>().single()
+                    .descendants.filterIsInstance<ImageView>().mapNotNull { it.drawable as? SpeakingWaveDrawable }.single()
+            assertTrue(stripWave.isRunning)
+
+            card.renderDetails(base.copy(speakers = emptyList()))
+            assertFalse(stripWave.isRunning)
+            assertFalse(headerWave.isRunning)
         }
     }
 

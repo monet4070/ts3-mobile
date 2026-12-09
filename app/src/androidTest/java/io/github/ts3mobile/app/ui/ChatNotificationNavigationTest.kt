@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.github.ts3mobile.app.chat.ChatNotificationDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -102,7 +103,8 @@ class ChatNotificationNavigationTest {
         val fixture = UiFixture()
         rule.setContent { fixture.Render() }
         rule.openAppSettings()
-        rule.onNodeWithText("Private message notifications").performClick()
+        rule.onNodeWithText("Background and notifications").performScrollTo().performClick()
+        rule.onNodeWithText("Private message notifications").performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals(1, fixture.notificationSettings)
             assertEquals(0, fixture.connects)

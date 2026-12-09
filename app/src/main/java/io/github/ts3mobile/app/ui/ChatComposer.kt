@@ -1,10 +1,11 @@
 package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -16,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,6 +24,7 @@ import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.protocol.MAX_TEXT_INPUT_BYTES
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatComposer(
     state: ChatState,
@@ -32,7 +33,7 @@ internal fun ChatComposer(
     onFocus: () -> Unit,
 ) {
     val tooLong = state.draftOverflow || state.draftBytes > MAX_TEXT_INPUT_BYTES
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val keyboardOpen = WindowInsets.isImeVisible
     val warning = tooLong || !state.connected || state.switching && !state.active.isPrivate || state.sending || state.target == null
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -82,6 +82,8 @@ internal class LocalMicrophoneTrial(
         launched.start()
     }
 
+    fun reconfigure(settings: MicrophoneSettings) = trial.reconfigure(settings)
+
     fun stop(): Boolean {
         cancelPendingStart()
         return trial.stop()

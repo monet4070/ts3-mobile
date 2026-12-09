@@ -2,6 +2,8 @@ package io.github.ts3mobile.app
 
 import android.app.Application
 import io.github.ts3mobile.app.appearance.ThemePreferenceController
+import io.github.ts3mobile.app.appearance.readCachedThemeMode
+import io.github.ts3mobile.app.appearance.syncPlatformThemeMode
 import io.github.ts3mobile.app.appearance.themePreferenceStore
 import io.github.ts3mobile.app.chat.ChatHistoryController
 import io.github.ts3mobile.app.chat.ChatHistoryVault
@@ -9,18 +11,34 @@ import io.github.ts3mobile.app.identity.IdentityRepository
 import io.github.ts3mobile.app.identity.IdentityVault
 import io.github.ts3mobile.app.service.AudioDiagnosticRepository
 import io.github.ts3mobile.app.service.DiagnosticJournal
+import io.github.ts3mobile.app.service.HapticFeedbackPlayer
 import io.github.ts3mobile.app.service.SessionDiagnosticWriter
+import io.github.ts3mobile.app.settings.participantAudioPreferences
 import io.github.ts3mobile.app.settings.playbackPreferences
+import io.github.ts3mobile.app.settings.soundCuePreferences
+import io.github.ts3mobile.app.updates.UpdateInstallerRuntime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Explicit process container shared by all Android components, including replacement instances. */
 class Ts3MobileApplication : Application() {
+    internal val updateInstaller by lazy { UpdateInstallerRuntime(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioDiagnosticScope.launch {
+            if (UpdateInstallerRuntime.hasCacheArtifacts(this@Ts3MobileApplication)) {
+                updateInstaller.cleanCache()
+            }
+        }
+    }
+
     internal val identities by lazy { IdentityRepository(IdentityVault(this).storage) }
     internal val chatHistory by lazy { ChatHistoryController(CoroutineScope(SupervisorJob() + Dispatchers.IO), ChatHistoryVault(this)) }
 
@@ -47,6 +65,16 @@ class Ts3MobileApplication : Application() {
     }
 
     private val appearanceScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-    internal val appearance by lazy { ThemePreferenceController(appearanceScope, themePreferenceStore(this)) }
+    internal val appearance by lazy {
+        ThemePreferenceController(
+            scope = appearanceScope,
+            store = themePreferenceStore(this),
+            initialMode = readCachedThemeMode(this),
+            onModeConfirmed = { syncPlatformThemeMode(this, it) },
+        )
+    }
     internal val playbackPreferences by lazy { playbackPreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+    internal val participantAudioPreferences by lazy { participantAudioPreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    internal val soundCuePreferences by lazy { soundCuePreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    internal val hapticFeedback by lazy { HapticFeedbackPlayer(this) }
 }

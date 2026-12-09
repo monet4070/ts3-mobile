@@ -51,8 +51,12 @@ internal sealed interface ServerImageTarget {
 internal class ServerImagePreviewScope(private val handle: () -> ServerImages?) {
     private data class Selection(val target: ServerImageTarget, val image: ServerImage)
 
+    private class PendingAvatar(val image: ServerImage.Avatar, val bitmap: Bitmap, val owner: ServerImages)
+
     private val cache = ServerImagePreviewCache()
     private var selection by mutableStateOf<Selection?>(null)
+    private var uploadedAvatar by mutableStateOf<ServerImage.Avatar?>(null)
+    private var pendingAvatar by mutableStateOf<PendingAvatar?>(null)
 
     fun open(
         target: ServerImageTarget,
@@ -61,7 +65,32 @@ internal class ServerImagePreviewScope(private val handle: () -> ServerImages?) 
         selection = Selection(target, image)
     }
 
-    suspend fun loadAvatar(image: ServerImage.Avatar): Bitmap? = (cache.load(image, handle) as? ImagePreviewResult.Ready)?.bitmap
+    fun cachedAvatar(image: ServerImage.Avatar): Bitmap? =
+        pendingAvatar?.takeIf { it.image == image && it.owner == handle() }?.bitmap ?: cache.cached(image, handle)
+
+    fun uploadedThumbnail(image: ServerImage.Avatar?): Bitmap? =
+        image?.takeIf { it == uploadedAvatar || it == pendingAvatar?.image }?.let(::cachedAvatar)
+
+    // The server can broadcast the new version before clientupdate returns to the dialog.
+    fun prepareUploadedAvatar(
+        image: ServerImage.Avatar,
+        bitmap: Bitmap,
+    ): (() -> Unit)? {
+        val owner = handle() ?: return null
+        val pending = PendingAvatar(image, bitmap, owner)
+        pendingAvatar = pending
+        return { if (pendingAvatar === pending) pendingAvatar = null }
+    }
+
+    fun storeUploadedAvatar(
+        image: ServerImage.Avatar,
+        bitmap: Bitmap,
+    ) {
+        if (cache.put(image, bitmap, handle)) uploadedAvatar = image
+    }
+
+    suspend fun loadAvatar(image: ServerImage.Avatar): Bitmap? =
+        cachedAvatar(image) ?: (cache.load(image, handle) as? ImagePreviewResult.Ready)?.bitmap
 
     @Composable
     fun Show(snapshot: SessionSnapshot) {
@@ -134,9 +163,34 @@ internal sealed interface ImagePreviewResult {
 
 internal class ServerImagePreviewCache(private val now: () -> Long = System::nanoTime) {
     private val mutex = Mutex()
+    private val cacheLock = Any()
     private val bitmaps = LruCache<ServerImage, Bitmap>(16)
     private val failures = LruCache<ServerImage, Long>(32)
     private var owner: ServerImages? = null
+
+    fun cached(
+        image: ServerImage,
+        handle: () -> ServerImages?,
+    ): Bitmap? {
+        val current = handle() ?: return null
+        return synchronized(cacheLock) {
+            if (owner == current) bitmaps.get(image) else null
+        }
+    }
+
+    fun put(
+        image: ServerImage.Avatar,
+        bitmap: Bitmap,
+        handle: () -> ServerImages?,
+    ): Boolean {
+        val images = handle() ?: return false
+        synchronized(cacheLock) {
+            selectOwner(images)
+            failures.remove(image)
+            bitmaps.put(image, bitmap)
+        }
+        return true
+    }
 
     suspend fun load(
         image: ServerImage,
@@ -144,15 +198,16 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
     ): ImagePreviewResult =
         mutex.withLock {
             val images = handle() ?: return@withLock ImagePreviewResult.Unavailable
-            if (owner != images) {
-                bitmaps.evictAll()
-                failures.evictAll()
-                owner = images
-            }
-            bitmaps.get(image)?.let { return@withLock ImagePreviewResult.Ready(it) }
+            val cachedHit =
+                synchronized(cacheLock) {
+                    selectOwner(images)
+                    bitmaps.get(image)
+                }
+            if (cachedHit != null) return@withLock ImagePreviewResult.Ready(cachedHit)
             if (failures.get(image)?.let { now() - it < FAILURE_COOLDOWN } == true) return@withLock ImagePreviewResult.Unavailable
             val result = images.download(image)
             if (handle() != images) return@withLock ImagePreviewResult.Unavailable
+            cached(image, handle)?.let { return@withLock ImagePreviewResult.Ready(it) }
             if (result is ChannelFileResult.Failed) {
                 if (result.reason == ChannelFileFailure.BUSY) return@withLock ImagePreviewResult.Busy
                 if (result.reason != ChannelFileFailure.SESSION_CHANGED) failures.put(image, now())
@@ -160,14 +215,24 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
             }
             val bitmap = withContext(Dispatchers.Default) { decodePreview((result as ChannelFileResult.Success).value) }
             if (handle() != images) return@withLock ImagePreviewResult.Unavailable
+            cached(image, handle)?.let { return@withLock ImagePreviewResult.Ready(it) }
             if (bitmap == null) {
                 failures.put(image, now())
                 return@withLock ImagePreviewResult.Unavailable
             }
             failures.remove(image)
-            bitmaps.put(image, bitmap)
+            synchronized(cacheLock) {
+                if (owner == images) bitmaps.put(image, bitmap)
+            }
             ImagePreviewResult.Ready(bitmap)
         }
+
+    private fun selectOwner(images: ServerImages) {
+        if (owner == images) return
+        bitmaps.evictAll()
+        failures.evictAll()
+        owner = images
+    }
 
     private fun decodePreview(bytes: ByteArray): Bitmap? {
         if (bytes.isEmpty() || bytes.size > 256 * 1024) return null

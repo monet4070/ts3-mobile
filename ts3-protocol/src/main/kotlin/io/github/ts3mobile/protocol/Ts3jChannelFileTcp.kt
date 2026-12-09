@@ -7,12 +7,14 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.nio.channels.SocketChannel
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 internal class Ts3jChannelFileTcp(
     maximumBytes: Long = 20L * 1024 * 1024,
     private val timeoutMs: Long = 30_000,
+    private val uploadTimeouts: UploadTimeouts = UploadTimeouts(),
 ) {
     private val download = ChannelFileDownload(maximumBytes)
     private val imageDownload = ChannelFileDownload(MAX_IMAGE_BYTES)
@@ -42,6 +44,27 @@ internal class Ts3jChannelFileTcp(
             val bytes = ByteArrayOutputStream(offer.size.toInt())
             imageDownload.copyVerified(source, bytes, offer.size, current)
             bytes.toByteArray()
+        }
+    }
+
+    fun send(
+        peer: InetAddress,
+        offer: Ts3jUploadOffer,
+        source: InputStream,
+        size: Long,
+        current: () -> Boolean,
+        acknowledged: () -> Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        if (!matchesTransferPeer(offer.address, peer)) throw FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE)
+        SocketChannel.open().use { channel ->
+            val socket = channel.socket()
+            track(socket)
+            try {
+                channel.sendUpload(peer, offer, source, size, uploadTimeouts, current, acknowledged, onProgress)
+            } finally {
+                synchronized(this) { if (activeSocket === socket) activeSocket = null }
+            }
         }
     }
 
@@ -115,9 +138,15 @@ internal class Ts3jChannelFileTcp(
     }
 
     @Synchronized
+    private fun track(socket: Socket) {
+        if (closed) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
+        activeSocket = socket
+    }
+
+    @Synchronized
     private fun openSocket(): Socket {
         if (closed) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
-        return Socket().also { activeSocket = it }
+        return Socket().also(::track)
     }
 
     private companion object {

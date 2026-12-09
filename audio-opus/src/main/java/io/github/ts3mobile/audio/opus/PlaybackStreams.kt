@@ -7,6 +7,8 @@ internal class PlaybackStreams(
     private val discontinuityClients: MutableSet<Int>,
     private val participantGains: Map<Int, Float>,
     private var policy: ReceivePolicy = ReceivePolicy(),
+    private val prioritySpeakersProvider: () -> IntArray = { NO_PRIORITY_SPEAKERS },
+    private val isPriorityDuckingEnabled: () -> Boolean = { false },
     private val decoderFactory: () -> OpusPacketDecoder = { NativeOpusDecoder() },
 ) : AutoCloseable {
     private val talkers = mutableMapOf<Int, TalkerJitterPipeline>()
@@ -72,6 +74,8 @@ internal class PlaybackStreams(
 
     fun mix(now: Long): ShortArray? {
         oldestMixedArrival = null
+        val duckingEnabled = isPriorityDuckingEnabled()
+        val activePrioritySpeakers = if (duckingEnabled) prioritySpeakersProvider() else NO_PRIORITY_SPEAKERS
         val inputs = ArrayList<ParticipantGainMixer.Input>(talkers.size)
         val iterator = talkers.iterator()
         while (iterator.hasNext()) {
@@ -81,7 +85,13 @@ internal class PlaybackStreams(
                 val samples = talker.readPcm(TalkerJitterPipeline.MIX_TICK_SAMPLES)
                 if (samples.isNotEmpty()) {
                     talker.oldestReadArrival?.let { arrival -> oldestMixedArrival = minOf(oldestMixedArrival ?: arrival, arrival) }
-                    inputs += ParticipantGainMixer.Input(clientId, samples, participantGains[clientId] ?: 1f)
+                    inputs +=
+                        ParticipantGainMixer.Input(
+                            clientId,
+                            samples,
+                            participantGains[clientId] ?: 1f,
+                            prioritySpeaker = clientId in activePrioritySpeakers,
+                        )
                 }
             } catch (error: RuntimeException) {
                 System.err.println("TS3_AUDIO: dropping invalid Opus stream: ${error.sanitizedFailureTypes()}")
@@ -90,20 +100,28 @@ internal class PlaybackStreams(
                 iterator.remove()
             }
         }
-        return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES).takeIf { it.isNotEmpty() }
+        return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES, duckingEnabled).takeIf { it.isNotEmpty() }
     }
 
     fun mixPrefill(): ShortArray? {
         val active = talkers.entries.filter { (_, talker) -> talker.isActiveForPrefill() }.map { it.key to it.value }
         if (active.isEmpty() || active.any { (_, talker) -> !talker.hasPrefillTick() }) return null
         oldestMixedArrival = null
+        val duckingEnabled = isPriorityDuckingEnabled()
+        val activePrioritySpeakers = if (duckingEnabled) prioritySpeakersProvider() else NO_PRIORITY_SPEAKERS
         val inputs = ArrayList<ParticipantGainMixer.Input>(active.size)
         for ((clientId, talker) in active) {
             try {
                 val samples = talker.readPcm(TalkerJitterPipeline.MIX_TICK_SAMPLES)
                 if (talker.hasCurrentGeneration && samples.size == TalkerJitterPipeline.MIX_TICK_SAMPLES) {
                     talker.oldestReadArrival?.let { arrival -> oldestMixedArrival = minOf(oldestMixedArrival ?: arrival, arrival) }
-                    inputs += ParticipantGainMixer.Input(clientId, samples, participantGains[clientId] ?: 1f)
+                    inputs +=
+                        ParticipantGainMixer.Input(
+                            clientId,
+                            samples,
+                            participantGains[clientId] ?: 1f,
+                            prioritySpeaker = clientId in activePrioritySpeakers,
+                        )
                 }
             } catch (error: RuntimeException) {
                 System.err.println("TS3_AUDIO: dropping invalid Opus stream: ${error.sanitizedFailureTypes()}")
@@ -113,7 +131,7 @@ internal class PlaybackStreams(
             }
         }
         if (inputs.isEmpty()) return null
-        return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES).takeIf { it.isNotEmpty() }
+        return mixer.mix(inputs, TalkerJitterPipeline.MIX_TICK_SAMPLES, duckingEnabled).takeIf { it.isNotEmpty() }
     }
 
     fun finishTalkspurts() {
@@ -149,3 +167,5 @@ internal class PlaybackStreams(
         closed = true
     }
 }
+
+private val NO_PRIORITY_SPEAKERS = IntArray(0)

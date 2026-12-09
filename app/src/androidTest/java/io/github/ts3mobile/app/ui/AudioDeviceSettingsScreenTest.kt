@@ -33,10 +33,13 @@ class AudioDeviceSettingsScreenTest {
         rule.setContent { UiFixture(connected = false).Render() }
         rule.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         rule.onNodeWithText(text(R.string.settings_title)).performClick()
-        val title = text(R.string.audio_device_settings_title)
+        val title = text(R.string.listening_audio_settings_title)
         rule.onNodeWithText(title).assertIsDisplayed().performClick()
-        rule.onNodeWithText(text(R.string.audio_device_input_title)).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.audio_device_input_auto)).assertIsSelected()
+        rule.onNodeWithText(text(R.string.audio_device_output_title)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.settings_back)).performClick()
+        rule.onNodeWithText(text(R.string.microphone_settings)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.audio_device_input_title)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.audio_device_input_auto)).performScrollTo().assertIsSelected()
     }
 
     @Test fun inputAndOutputChangeIndependentlyAndRemovedInputRevertsToAutomatic() {

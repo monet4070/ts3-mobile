@@ -62,7 +62,15 @@ internal fun BookmarkCard(
                     IconButton(onClick = { showMenu = true }, enabled = available, modifier = Modifier.size(48.dp)) {
                         AppIcon(UiIcon.More, stringResource(R.string.bookmark_options, entry.name))
                     }
-                    DropdownMenu(expanded = showMenu && available, onDismissRequest = { showMenu = false }) {
+                    DropdownMenu(
+                        expanded = showMenu && available,
+                        onDismissRequest = { showMenu = false },
+                        shape = UnifiedMenuShape,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.bookmark_fill)) },
                             leadingIcon = { AppIcon(UiIcon.Connect, null) },
@@ -101,6 +109,16 @@ internal fun BookmarkCard(
                 maxLines = if (largeText) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            entry.defaultChannelId?.let { channelId ->
+                Text(
+                    stringResource(R.string.bookmark_card_default_channel, channelId),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val connect: @Composable (Modifier) -> Unit = { modifier ->
                 FeatureAction(
                     UiIcon.Connect,
