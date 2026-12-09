@@ -34,9 +34,12 @@ internal val LocalVerifiedFileSaves = staticCompositionLocalOf<VerifiedFileSaveB
 @Composable
 internal fun ApplicationDocumentTheme(
     documents: DocumentSavesViewModel,
+    uploadPicker: UploadPickerState,
     content: @Composable () -> Unit,
 ) {
-    ApplicationTheme { VerifiedFileSaveHost(documents.files, documents.downloadDirectory, content) }
+    ApplicationTheme {
+        UploadPickerHost(uploadPicker) { VerifiedFileSaveHost(documents.files, documents.downloadDirectory, content) }
+    }
 }
 
 @Composable

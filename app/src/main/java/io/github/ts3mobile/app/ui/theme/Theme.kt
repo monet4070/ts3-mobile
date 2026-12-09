@@ -1,6 +1,9 @@
 package io.github.ts3mobile.app.ui.theme
 
 import android.app.Activity
+import android.graphics.drawable.ColorDrawable
+import android.view.View
+import android.view.Window
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -23,14 +26,7 @@ fun Ts3MobileTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                @Suppress("DEPRECATION")
-                window.statusBarColor = colors.background.toArgb()
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = colors.background.toArgb()
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
-                }
+                applyWindowTheme(window, view, darkTheme, colors.background.toArgb())
             }
         }
     }
@@ -48,4 +44,21 @@ fun Ts3MobileTheme(
             ),
         content = content,
     )
+}
+
+internal fun applyWindowTheme(
+    window: Window,
+    view: View,
+    darkTheme: Boolean,
+    backgroundArgb: Int = tailSyncColors(darkTheme).background.toArgb(),
+) {
+    window.setBackgroundDrawable(ColorDrawable(backgroundArgb))
+    @Suppress("DEPRECATION")
+    window.statusBarColor = backgroundArgb
+    @Suppress("DEPRECATION")
+    window.navigationBarColor = backgroundArgb
+    WindowCompat.getInsetsController(window, view).apply {
+        isAppearanceLightStatusBars = !darkTheme
+        isAppearanceLightNavigationBars = !darkTheme
+    }
 }

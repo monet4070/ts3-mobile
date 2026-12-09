@@ -2,17 +2,25 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.settings.FeedbackEvent
 import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.audio.opus.MicrophoneLevel
@@ -24,10 +32,13 @@ internal enum class SettingsDestination {
     AUDIO_DEVICES,
     MICROPHONE,
     PLAYBACK,
+    SOUND_CUES,
+    NOTIFICATIONS,
     BACKGROUND,
     DIAGNOSTICS,
     CHAT_HISTORY,
     FEATURE_HELP,
+    ABOUT,
 }
 
 @Composable
@@ -43,9 +54,8 @@ internal fun AppSettings(
     microphoneLevels: Flow<MicrophoneLevel?>,
     onPushToTalkChanged: (Boolean) -> Unit,
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit,
-    microphoneTrialDialog: (@Composable (onDismiss: () -> Unit) -> Unit)?,
+    microphoneTrial: MicrophoneTrialController?,
     onNotificationSettings: () -> Unit,
-    onAppearance: () -> Unit,
     onIdentityManagement: () -> Unit,
     onRefreshBackgroundRuntime: () -> Unit,
     onKeepCpuAwakeChanged: (Boolean) -> Unit,
@@ -58,6 +68,7 @@ internal fun AppSettings(
     onOpenRepository: () -> Unit,
     onHelpTopicRequested: (Int) -> Unit,
     guideRoute: GuideRoute? = null,
+    onPreviewSoundCue: (FeedbackEvent) -> Unit,
     onAudioInputSelected: (Int) -> Unit = {},
     onAudioOutputSelected: (Int) -> Unit = {},
 ) {
@@ -71,10 +82,65 @@ internal fun AppSettings(
         dismissGuide()
         destination = SettingsDestination.OVERVIEW
     }
-    GuideDestinationTip(activeGuide.takeIf { it?.settings == destination }) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val app = context.applicationContext as Ts3MobileApplication
+    val playbackPreference by app.playbackPreferences.state.collectAsStateWithLifecycle()
+    val participantAudioPreference by app.participantAudioPreferences.state.collectAsStateWithLifecycle()
+    val soundCuePreference by app.soundCuePreferences.state.collectAsStateWithLifecycle()
+
+    val openFloatingPtt: (GuideRoute?) -> Unit = { route ->
+        context.startActivity(context.guidedFloatingPttIntent(route))
+        dismissGuide()
+    }
+    val openIdentity: (GuideRoute?) -> Unit = { route ->
+        if (route == GuideRoute.IDENTITY) {
+            context.startActivity(context.guidedIdentityIntent())
+            dismissGuide()
+        } else {
+            onIdentityManagement()
+        }
+    }
+    val openHealth = {
+        onRefreshBackgroundRuntime()
+        destination = SettingsDestination.NOTIFICATIONS
+    }
+
+    val routeMatchesDestination =
+        activeGuide?.settings == destination ||
+            (activeGuide?.settings == SettingsDestination.NOTIFICATIONS && destination == SettingsDestination.BACKGROUND)
+
+    GuideDestinationTip(activeGuide.takeIf { routeMatchesDestination }) {
         when (destination) {
-            SettingsDestination.AUDIO_DEVICES ->
-                AudioDeviceSettingsScreen(state, onAudioInputSelected, onAudioOutputSelected, backToOverview)
+            SettingsDestination.AUDIO_DEVICES,
+            SettingsDestination.PLAYBACK,
+            ->
+                ListeningAudioSettingsScreen(
+                    session = state,
+                    playback = playbackPreference,
+                    onPlaybackSelect = app.playbackPreferences::select,
+                    onPlaybackRetry = app.playbackPreferences::reload,
+                    onComparisonSelected = app.playbackPreferences::selectComparison,
+                    onOutputSelected = onAudioOutputSelected,
+                    onBack = backToOverview,
+                    listeningEnhancements = {
+                        ListeningEnhancementsSection(
+                            participantAudio = participantAudioPreference,
+                            onPersistParticipantAudioChanged = app.participantAudioPreferences::setEnabled,
+                            onPrioritySpeakerDuckingChanged = app.participantAudioPreferences::setPrioritySpeakerDucking,
+                            onReloadParticipantAudio = app.participantAudioPreferences::reload,
+                        )
+                    },
+                )
             SettingsDestination.MICROPHONE ->
                 MicrophoneSettingsScreen(
                     state = state,
@@ -88,161 +154,107 @@ internal fun AppSettings(
                     levels = microphoneLevels,
                     onPushToTalkChanged = onPushToTalkChanged,
                     onMicrophoneModeChanged = onMicrophoneModeChanged,
-                    microphoneTrialDialog = microphoneTrialDialog,
+                    onAudioInputSelected = onAudioInputSelected,
+                    trialController = microphoneTrial,
                 )
-            SettingsDestination.PLAYBACK -> {
-                val preferences = (LocalContext.current.applicationContext as Ts3MobileApplication).playbackPreferences
-                val playbackPreference by preferences.state.collectAsStateWithLifecycle()
-                PlaybackSettingsScreen(
-                    state = playbackPreference,
-                    onSelect = preferences::select,
-                    onRetry = preferences::reload,
+            SettingsDestination.SOUND_CUES ->
+                SoundCuesSettingsScreen(
+                    settings = soundCuePreference.settings,
+                    onModeSelected = app.soundCuePreferences::setMode,
+                    onStyleSelected = app.soundCuePreferences::setStyle,
+                    onPttCuesChanged = app.soundCuePreferences::setPttCues,
+                    onSafetyMuteCueChanged = app.soundCuePreferences::setSafetyMuteCue,
+                    onReconnectCuesChanged = app.soundCuePreferences::setReconnectCues,
+                    onChannelMemberCuesChanged = app.soundCuePreferences::setChannelMemberCues,
+                    onPokeCueChanged = app.soundCuePreferences::setPokeCue,
+                    onPreview = onPreviewSoundCue,
                     onBack = backToOverview,
-                    session = state,
-                    onComparisonSelected = preferences::selectComparison,
+                    playbackMuted = state.playbackMuted,
+                    safetyMuted = state.audioRouting.safetyMuted,
                 )
-            }
-            SettingsDestination.CHAT_HISTORY -> {
-                val app = LocalContext.current.applicationContext as Ts3MobileApplication
-                val identityVersion by app.identities.readVersion.collectAsStateWithLifecycle()
-                ChatHistorySettingsScreen(app.chatHistory, identityVersion, app.identities::snapshot, backToOverview)
-            }
-            SettingsDestination.OVERVIEW ->
-                pages.SaveableStateProvider(SettingsDestination.OVERVIEW.name) {
-                    val context = LocalContext.current
-                    GuideSettingsEntry(activeGuide, dismissGuide) {
-                        SettingsPage(R.string.settings_title, onBack, snackbar) {
-                            SettingsActionGroup(
-                                listOf(
-                                    SettingsAction(R.string.audio_device_settings_title, UiIcon.Audio) {
-                                        destination = SettingsDestination.AUDIO_DEVICES
-                                    },
-                                    SettingsAction(
-                                        R.string.microphone_settings,
-                                        UiIcon.Mic,
-                                        detail = state.microphoneMode.settingsLabel,
-                                        guideTarget = GuideAnchor.SETTINGS_MICROPHONE,
-                                    ) {
-                                        destination = SettingsDestination.MICROPHONE
-                                    },
-                                    SettingsAction(
-                                        R.string.playback_settings_title,
-                                        UiIcon.Headphones,
-                                        guideTarget = GuideAnchor.SETTINGS_PLAYBACK,
-                                    ) {
-                                        destination = SettingsDestination.PLAYBACK
-                                    },
-                                    SettingsAction(
-                                        R.string.settings_floating_ptt,
-                                        UiIcon.FloatingPtt,
-                                        detail = R.string.settings_floating_ptt_summary,
-                                        guideTarget = GuideAnchor.SETTINGS_FLOATING,
-                                    ) {
-                                        context.startActivity(context.guidedFloatingPttIntent(activeGuide))
-                                        dismissGuide()
-                                    },
-                                ),
-                                R.string.settings_voice,
-                            )
-                            SettingsActionGroup(
-                                listOf(
-                                    SettingsAction(
-                                        R.string.private_message_notification_settings,
-                                        UiIcon.Chat,
-                                        guideTarget = GuideAnchor.NOTIFICATION_SETTINGS,
-                                    ) {
-                                        dismissGuide()
-                                        onNotificationSettings()
-                                    },
-                                ),
-                                R.string.settings_notifications,
-                            )
-                            SettingsActionGroup(
-                                listOf(
-                                    SettingsAction(R.string.appearance_title, UiIcon.Sliders, onClick = onAppearance),
-                                    SettingsAction(R.string.identity_title, UiIcon.Shield, guideTarget = GuideAnchor.SETTINGS_IDENTITY) {
-                                        if (activeGuide == GuideRoute.IDENTITY) {
-                                            context.startActivity(context.guidedIdentityIntent())
-                                            dismissGuide()
-                                        } else {
-                                            onIdentityManagement()
-                                        }
-                                    },
-                                    SettingsAction(
-                                        R.string.chat_history_title,
-                                        UiIcon.History,
-                                        guideTarget = GuideAnchor.SETTINGS_HISTORY,
-                                    ) {
-                                        destination = SettingsDestination.CHAT_HISTORY
-                                    },
-                                ),
-                                R.string.settings_personalization,
-                            )
-                            SettingsActionGroup(
-                                listOf(
-                                    SettingsAction(R.string.background_runtime_title, UiIcon.Battery) {
-                                        onRefreshBackgroundRuntime()
-                                        destination = SettingsDestination.BACKGROUND
-                                    },
-                                    SettingsAction(
-                                        R.string.tab_diagnostics,
-                                        UiIcon.Activity,
-                                        guideTarget = GuideAnchor.SETTINGS_DIAGNOSTICS,
-                                    ) {
-                                        destination = SettingsDestination.DIAGNOSTICS
-                                    },
-                                    SettingsAction(R.string.guide_help, UiIcon.Search) {
-                                        destination = SettingsDestination.FEATURE_HELP
-                                    },
-                                    SettingsAction(R.string.updates_title, UiIcon.Info, onClick = onCheckUpdates),
-                                    SettingsAction(R.string.support_star, UiIcon.Star, onClick = onOpenRepository),
-                                ),
-                                R.string.settings_help,
-                            )
-                        }
-                    }
-                }
-            SettingsDestination.BACKGROUND ->
-                BackgroundRuntimeScreen(
-                    state = state.backgroundRuntime,
+            SettingsDestination.NOTIFICATIONS,
+            SettingsDestination.BACKGROUND,
+            ->
+                BackgroundAndNotificationsScreen(
+                    background = state.backgroundRuntime,
                     snackbar = snackbar,
                     onKeepCpuAwakeChanged = onKeepCpuAwakeChanged,
                     onBatterySettings = onBatterySettings,
                     onAppSettings = onAppSettings,
-                    onCopyDiagnostics = onCopyDiagnostics,
+                    onOpenPrivateMessageChannel = {
+                        dismissGuide()
+                        onNotificationSettings()
+                    },
                     onBack = backToOverview,
                 )
-
+            SettingsDestination.CHAT_HISTORY -> {
+                val identityVersion by app.identities.readVersion.collectAsStateWithLifecycle()
+                ChatHistorySettingsScreen(
+                    history = app.chatHistory,
+                    identity = identityVersion,
+                    readIdentity = app.identities::snapshot,
+                    onBack = backToOverview,
+                    titleRes = R.string.local_data_title,
+                ) {
+                    SettingsSection(stringResource(R.string.participant_audio_local_title), UiIcon.Volume) {
+                        SavedParticipantAudioControls(
+                            participantAudioPreference,
+                            app.participantAudioPreferences::clearAll,
+                            app.participantAudioPreferences::reload,
+                        )
+                    }
+                }
+            }
+            SettingsDestination.OVERVIEW ->
+                pages.SaveableStateProvider(SettingsDestination.OVERVIEW.name) {
+                    SettingsOverviewScreen(
+                        state = state,
+                        resumeTick = resumeTick,
+                        snackbar = snackbar,
+                        activeGuide = activeGuide,
+                        onDismissGuide = dismissGuide,
+                        onNavigate = { destination = it },
+                        onOpenFloatingPtt = { openFloatingPtt(activeGuide) },
+                        onOpenIdentity = { openIdentity(activeGuide) },
+                        onOpenHealth = openHealth,
+                        onCheckUpdates = onCheckUpdates,
+                        onOpenRepository = onOpenRepository,
+                        onBack = onBack,
+                    )
+                }
             SettingsDestination.DIAGNOSTICS ->
                 SettingsPage(R.string.tab_diagnostics, backToOverview, snackbar) {
                     DiagnosticsPanel(state.diagnostics, onCopyDiagnostics, state.audioDiagnostics, onSaveDiagnostics, onMarkAudioIssue)
                 }
-
             SettingsDestination.FEATURE_HELP ->
-                SettingsPage(R.string.guide_help, backToOverview, snackbar) {
-                    SettingsActionGroup(
-                        guideTopics.map { topic ->
-                            SettingsAction(topic.title, topic.icon) {
-                                if (topic.route?.settingsEntry != null) {
-                                    settingsHelpRoute = topic.route
-                                    guideDismissed = false
-                                    destination = SettingsDestination.OVERVIEW
-                                } else {
-                                    onHelpTopicRequested(topic.title)
+                FeatureHelpScreen(
+                    snackbar = snackbar,
+                    onTopicSelected = { topic ->
+                        val route = topic.route
+                        when {
+                            route?.settings != null -> {
+                                settingsHelpRoute = route
+                                guideDismissed = false
+                                if (route.settings == SettingsDestination.NOTIFICATIONS ||
+                                    route.settings == SettingsDestination.BACKGROUND
+                                ) {
+                                    onRefreshBackgroundRuntime()
                                 }
+                                destination = route.settings
                             }
-                        },
-                    )
-                }
+                            route == GuideRoute.FLOATING_SETUP || route == GuideRoute.FLOATING_USE -> openFloatingPtt(route)
+                            route == GuideRoute.IDENTITY -> openIdentity(route)
+                            else -> onHelpTopicRequested(topic.title)
+                        }
+                    },
+                    onBack = backToOverview,
+                )
+            SettingsDestination.ABOUT ->
+                AboutUpdatesScreen(
+                    onCheckUpdates = onCheckUpdates,
+                    onOpenRepository = onOpenRepository,
+                    onBack = backToOverview,
+                )
         }
     }
 }
-
-private val MicrophoneMode.settingsLabel: Int
-    get() =
-        when (this) {
-            MicrophoneMode.OFF -> R.string.microphone_mode_off
-            MicrophoneMode.PUSH_TO_TALK -> R.string.microphone_mode_push_to_talk
-            MicrophoneMode.CONTINUOUS -> R.string.microphone_mode_continuous
-            MicrophoneMode.VOLUME_GATE -> R.string.microphone_mode_gate
-        }

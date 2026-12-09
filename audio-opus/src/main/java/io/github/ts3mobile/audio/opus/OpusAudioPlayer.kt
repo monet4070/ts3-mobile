@@ -36,6 +36,10 @@ class OpusAudioPlayer internal constructor(
     private val inputQueue = VoiceReceiveQueue(bluetoothExpected = routeGuard::expectsBluetooth)
     private val receiveDiagnostics = PlaybackDiagnostics(inputQueue.budget.stats)
     private val participantGains = ConcurrentHashMap<Int, Float>()
+
+    @Volatile private var prioritySpeakers = IntArray(0)
+
+    @Volatile private var priorityDuckingEnabled = true
     private val userMuted = AtomicBoolean(false)
     private val standardBluetoothExperiment = context.resources.getBoolean(R.bool.bluetooth_standard_output_experiment)
     private val dynamicSpeechPlayoutExperiment = context.resources.getBoolean(R.bool.dynamic_speech_playout_experiment)
@@ -132,6 +136,18 @@ class OpusAudioPlayer internal constructor(
                 control?.invalidate()
             }
         outputToMute?.muteImmediately()
+    }
+
+    fun replacePrioritySpeakers(clientIds: Set<Int>) {
+        replacePrioritySpeakers(clientIds.toIntArray())
+    }
+
+    fun replacePrioritySpeakers(clientIds: IntArray) {
+        prioritySpeakers = clientIds.copyOf()
+    }
+
+    fun setPrioritySpeakerDuckingEnabled(enabled: Boolean) {
+        priorityDuckingEnabled = enabled
     }
 
     fun replaceParticipantGains(gains: Map<Int, Float>) {
@@ -329,6 +345,8 @@ class OpusAudioPlayer internal constructor(
                     participantGains,
                     comparison?.receivePolicy(initialProfile)
                         ?: ReceivePolicy(delayProfile = initialProfile, dynamicSpeechPlayout = dynamicSpeechPlayoutExperiment),
+                    prioritySpeakersProvider = { prioritySpeakers },
+                    isPriorityDuckingEnabled = { priorityDuckingEnabled },
                 ),
                 {
                     outputFactory?.invoke()

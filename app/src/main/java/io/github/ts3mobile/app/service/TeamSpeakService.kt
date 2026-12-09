@@ -23,6 +23,7 @@ import io.github.ts3mobile.app.chat.SessionChatController
 import io.github.ts3mobile.app.history.SuccessServerHistoryStore
 import io.github.ts3mobile.app.history.successServerHistoryStore
 import io.github.ts3mobile.app.identity.IdentityRepository
+import io.github.ts3mobile.app.settings.FeedbackEvent
 import io.github.ts3mobile.app.settings.MicrophonePreferenceController
 import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
@@ -73,26 +74,38 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     private lateinit var identities: IdentityRepository
     private lateinit var audioPlayer: OpusAudioPlayer
+    private lateinit var participantAudio: SessionParticipantAudio
+    private lateinit var audioFeedback: SessionAudioFeedbackCoordinator
     private val captureRoutes = CaptureRouteTracker()
     private val voiceTiming = VoiceTimingCollector()
     private val floatingPttSpeakers = FloatingPttSpeakerActivity(SystemClock::elapsedRealtime)
+    private val sessionSpeakers =
+        SessionSpeakerActivity(serviceScope, SystemClock::elapsedRealtime) { speakers ->
+            if (!destroyed) {
+                mutableState.update { current ->
+                    if (current.activeSpeakerIds == speakers) current else current.copy(activeSpeakerIds = speakers)
+                }
+            }
+        }
 
     @Volatile private var destroyed = false
     private lateinit var microphoneController: MicrophoneController
     private var connectedPtt: ConnectedPttPreparation? = null
     private lateinit var microphonePreferences: MicrophonePreferenceController
-    private val microphoneTrial by lazy {
-        val scope = CoroutineScope(serviceScope.coroutineContext + Dispatchers.Main.immediate)
-        val trial =
-            MicrophoneTrial(scope, Dispatchers.IO) {
-                val capture = OpusMicrophoneCapture.localMeter(applicationContext)
-                capture.setInputRoute(audioRouter.preferredInputDevice(), audioRouter.isBluetoothCallActive())
-                LocalMicrophoneTrialSource(capture)
+    private val microphoneTrialDelegate =
+        lazy {
+            val scope = CoroutineScope(serviceScope.coroutineContext + Dispatchers.Main.immediate)
+            val trial =
+                MicrophoneTrial(scope, Dispatchers.IO) {
+                    val capture = OpusMicrophoneCapture.localMeter(applicationContext)
+                    capture.setInputRoute(audioRouter.preferredInputDevice(), audioRouter.isBluetoothCallActive())
+                    LocalMicrophoneTrialSource(capture)
+                }
+            LocalMicrophoneTrial(scope, state, trial, microphoneController::isInputReleasedForTrial) {
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
-        LocalMicrophoneTrial(scope, state, trial, microphoneController::isInputReleasedForTrial) {
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }
-    }
+    private val microphoneTrial by microphoneTrialDelegate
     private var pendingModeRequestId = 0L
     private lateinit var audioRouter: AudioDeviceRouter
     private lateinit var audioDeviceReadout: AudioDeviceReadout
@@ -156,6 +169,11 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 { audioRouter.onBluetoothRouteLost() },
                 { audioRouter.prepareForPlayback(audioPlayer::beginBluetoothCallRecovery) },
             )
+        participantAudio = SessionParticipantAudio(app.participantAudioPreferences, audioPlayer, mutableState)
+        audioFeedback =
+            SessionAudioFeedbackCoordinator(applicationContext, app.soundCuePreferences, app.hapticFeedback) {
+                if (!destroyed) audioRouter.onBluetoothRouteLost()
+            }
         microphoneController =
             MicrophoneController(
                 context = applicationContext,
@@ -176,6 +194,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 speakers = floatingPttSpeakers,
                 foregroundMicActive = notifications::hasMicrophoneForegroundType,
                 onEvent = { reason -> recordDiagnostic(DiagnosticEventKind.FLOATING_PTT_EVENT, reason.code) },
+                onTogglePlaybackMute = {
+                    val toggle = {
+                        if (!destroyed && !sessionGeneration.isDisconnectRequested && !audioRouter.state.safetyMuted) {
+                            setPlaybackMuted(!state.value.playbackMuted)
+                        }
+                    }
+                    if (Looper.myLooper() == Looper.getMainLooper()) toggle() else mainHandler.post(toggle)
+                },
             ) { ready ->
                 notifications.setPttPrepared(state.value, ready) { microphoneController.floatingPttInputReleased }
             }
@@ -184,9 +210,19 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             MicrophonePreferenceController(serviceScope, microphonePreferenceStore(applicationContext)) { settings ->
                 // Queue every application, including UI edits, in the controller's
                 // publication order so an IO load cannot overtake a newer UI edit.
-                mainHandler.post { if (!destroyed) microphoneController.setSettings(settings) }
+                mainHandler.post {
+                    if (!destroyed) {
+                        microphoneController.setSettings(settings)
+                        if (microphoneTrialDelegate.isInitialized()) microphoneTrial.reconfigure(settings)
+                    }
+                }
             }
-        audioRouter = AudioDeviceRouter(applicationContext, ::onAudioRoutingChanged, audioPlayer::hasProtectedBluetoothOutput)
+        audioRouter =
+            AudioDeviceRouter(applicationContext, ::onAudioRoutingChanged) {
+                audioPlayer.hasProtectedBluetoothOutput() || audioFeedback.hasProtectedOutput()
+            }
+        participantAudio.start(serviceScope)
+        audioFeedback.start(serviceScope, state)
         microphoneTrial.watchSession()
         connectionCoordinator =
             ConnectionCoordinator(
@@ -233,7 +269,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             }
         }
         val pokeNotifications = PokeNotifications(applicationContext)
-        pokeAlerts = PokeAlertObserver(serviceScope, chatController.state, pokeNotifications::show, pokeNotifications::clear)
+        pokeAlerts =
+            PokeAlertObserver(
+                serviceScope,
+                chatController.state,
+                onPoke = { appVisible -> audioFeedback.onPokeReceived(appVisible, state, pokeNotifications) },
+                clearAlert = pokeNotifications::clear,
+            )
         val privateMessageNotifications = PrivateMessageNotifications(applicationContext)
         privateMessageAlerts =
             PrivateMessageAlertObserver(
@@ -330,6 +372,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         // Destruction's asynchronous capture release outlives coordinator.close(). Keep
         // process ownership until the final Android audio/notification cleanup completes.
         val teardownOwner = identities.gate.beginConnection()
+        audioFeedback.close()
         audioPlayer.close()
         connectionCoordinator.close()
         backgroundRuntime.close()
@@ -356,6 +399,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 }
             }
         }
+        sessionSpeakers.clear()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -412,8 +456,12 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     override fun onWatchExecutionGap(gapSeconds: Long) = sessionDiagnostics.record(DiagnosticEventKind.WATCH_EXECUTION_GAP, gapSeconds)
 
+    override fun beginParticipantAudioSession(replaceState: (Map<String, ParticipantAudioSettings>) -> Unit) =
+        participantAudio.beginSession(replaceState)
+
     override fun resetParticipantGains() {
-        audioPlayer.replaceParticipantGains(emptyMap())
+        sessionSpeakers.clear()
+        participantAudio.controller.clearPlayerGains()
     }
 
     override fun resetMicrophoneForConnection() {
@@ -428,17 +476,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     override suspend fun createIdentity(): String = identities.getOrCreateForConnection()
 
-    override fun startAudioRouting() {
-        audioRouter.start()
-    }
+    override fun startAudioRouting() = audioRouter.start()
 
     override fun stopAudioRouting() {
+        audioFeedback.cancelAll()
         audioRouter.stop()
     }
 
-    override fun applySelectedPlaybackMuted() {
-        audioPlayer.setMuted(mutableState.value.playbackMuted)
-    }
+    override fun applySelectedPlaybackMuted() = applyPlaybackMute(mutableState.value.playbackMuted)
 
     override suspend fun startPlayback() {
         val preferences = (application as Ts3MobileApplication).playbackPreferences
@@ -455,13 +500,12 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun stopPlayback() {
+        sessionSpeakers.clear()
         audioPlayer.stop()
         check(audioPlayer.isReleased) { "Playback output has not been released" }
     }
 
-    override fun clearPlaybackMuted() {
-        audioPlayer.setMuted(false)
-    }
+    override fun clearPlaybackMuted() = applyPlaybackMute(false)
 
     override fun attachMicrophoneTo(session: Ts3SessionClient) {
         sessionControls.attach(session)
@@ -483,17 +527,21 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun applyParticipantAudioSettings(snapshot: SessionSnapshot) {
-        val settings = mutableState.value.participantAudioSettings
-        audioPlayer.replaceParticipantGains(
-            snapshot.participants.associate { participant ->
-                participant.id to (settings[participant.audioControlKey()]?.gain ?: 1f)
-            },
-        )
+        val currentChannelId = snapshot.currentChannelId
+        if (currentChannelId == null) {
+            sessionSpeakers.clear()
+        } else {
+            sessionSpeakers.retainOnly(
+                snapshot.participants.asSequence().filter { it.channelId == currentChannelId }.map { it.id }.toSet(),
+            )
+        }
+        participantAudio.controller.applySnapshot(snapshot)
     }
 
     override fun submitVoiceFrame(frame: VoiceFrame) {
         audioPlayer.submit(frame)
         floatingPttSpeakers.record(frame)
+        sessionSpeakers.record(frame)
     }
 
     override fun removeForegroundNotification() {
@@ -553,45 +601,24 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         key: String,
         muted: Boolean,
     ) {
-        updateParticipantAudioSettings(key) { copy(muted = muted) }
+        participantAudio.controller.setMuted(key, muted)
     }
 
     private fun setParticipantVolume(
         key: String,
         volumePercent: Int,
     ) {
-        updateParticipantAudioSettings(key) {
-            copy(volumePercent = volumePercent.coerceIn(0, MAX_PARTICIPANT_VOLUME_PERCENT))
-        }
-    }
-
-    private inline fun updateParticipantAudioSettings(
-        key: String,
-        transform: ParticipantAudioSettings.() -> ParticipantAudioSettings,
-    ) {
-        if (key.isBlank()) return
-        mutableState.update { current ->
-            val previous = current.participantAudioSettings[key] ?: ParticipantAudioSettings()
-            val updated = previous.transform()
-            if (updated == previous) return@update current
-            val settings = current.participantAudioSettings.toMutableMap()
-            if (updated == ParticipantAudioSettings()) {
-                settings.remove(key)
-            } else {
-                settings[key] = updated
-            }
-            current.copy(participantAudioSettings = settings)
-        }
-        applyParticipantAudioSettings(mutableState.value.snapshot)
+        participantAudio.controller.setVolume(key, volumePercent)
     }
 
     private fun onAudioRoutingChanged(routing: AudioRoutingState) {
         if (destroyed) return
+        val output = audioRouter.preferredOutputDevice()
+        audioFeedback.updateRouting(routing, output)
         if (routing.safetyMuted) {
-            audioPlayer.setMuted(true)
+            applyPlaybackMute(true)
             mutableState.update { it.copy(playbackMuted = true) }
         }
-        val output = audioRouter.preferredOutputDevice()
         audioPlayer.updateRouting(routing, output)
         val input = audioRouter.preferredInputDevice()
         captureRoutes.update(routing.selectedRouteId, input?.id)?.let { change ->
@@ -613,9 +640,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     ) {
         if (!muted && acknowledgeSafetyMute) audioRouter.acknowledgeSafetyMute()
         val effectiveMute = muted || audioRouter.state.safetyMuted
-        audioPlayer.setMuted(effectiveMute)
+        applyPlaybackMute(effectiveMute)
         mutableState.update { it.copy(playbackMuted = effectiveMute) }
         updateNotification()
+    }
+
+    private fun applyPlaybackMute(muted: Boolean) {
+        audioFeedback.setPlaybackMuted(muted)
+        audioPlayer.setMuted(muted)
     }
 
     private fun applyPlaybackShortcut(id: String?) {
@@ -683,6 +715,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             microphoneTrial.setVisible(visible)
             pokeAlerts.setAppVisible(visible)
             privateMessageAlerts.setAppVisible(visible)
+            audioFeedback.setAppVisible(visible)
             if (visible) refreshMicrophonePermission()
             microphoneController.setAppVisible(visible)
             if (visible) backgroundRuntime.refresh()
@@ -712,6 +745,10 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         fun setKeepCpuAwake(enabled: Boolean) = backgroundRuntime.setKeepCpuAwake(enabled)
 
         fun refreshBackgroundRuntime() = backgroundRuntime.refresh()
+
+        internal fun previewSoundCue(event: FeedbackEvent) {
+            if (!destroyed) audioFeedback.preview(event)
+        }
 
         fun setPlaybackMuted(muted: Boolean) = this@TeamSpeakService.setPlaybackMuted(muted, acknowledgeSafetyMute = true)
 
@@ -816,6 +853,8 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
         internal fun currentServerImages(expectedToken: String) = connectionCoordinator.currentServerImages(expectedToken)
 
+        internal fun currentOwnAvatar(expectedToken: String) = connectionCoordinator.currentOwnAvatar(expectedToken)
+
         internal fun openChatAttachment(
             token: String,
             attempt: Long,
@@ -843,7 +882,6 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         internal const val ACTION_DISCONNECT = "io.github.ts3mobile.action.DISCONNECT"
         internal const val ACTION_MUTE_MICROPHONE = "io.github.ts3mobile.action.MUTE_MICROPHONE"
         internal const val ACTION_SET_PLAYBACK_MUTED = "io.github.ts3mobile.action.SET_PLAYBACK_MUTED"
-        private const val MAX_PARTICIPANT_VOLUME_PERCENT = 200
         private const val RECONNECT_JITTER_RATIO = 0.2
         private const val EXTRA_HOST = "host"
         private const val EXTRA_PORT = "port"

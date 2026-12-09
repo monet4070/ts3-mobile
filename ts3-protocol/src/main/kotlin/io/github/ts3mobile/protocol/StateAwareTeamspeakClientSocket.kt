@@ -278,7 +278,8 @@ internal open class StateAwareTeamspeakClientSocket(
     }
 
     private companion object {
-        val FILE_NOTIFICATIONS = setOf("notifyfilelist", "notifyfilelistfinished", "notifystartdownload", "notifystatusfiletransfer")
+        val FILE_NOTIFICATIONS =
+            setOf("notifyfilelist", "notifyfilelistfinished", "notifystartdownload", "notifystartupload", "notifystatusfiletransfer")
         val ICON_NOTIFICATIONS = setOf("initserver", "notifyserveredited")
         const val SELF_DISCONNECT_COMMAND = "notifyclientleftview"
         const val CLIENT_ID_PARAMETER = "clid"

@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -19,6 +20,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,13 +39,24 @@ import io.github.ts3mobile.app.service.PrivateMessageNotifications
 import io.github.ts3mobile.app.service.TeamSpeakService
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.service.allowsOfflineActions
+import io.github.ts3mobile.app.settings.FeedbackEvent
+import io.github.ts3mobile.app.settings.FeedbackPolicy
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
+import io.github.ts3mobile.app.settings.StarPromptPolicy
+import io.github.ts3mobile.app.settings.StarPromptPrefs
+import io.github.ts3mobile.app.settings.StarPromptRecord
 import io.github.ts3mobile.app.ui.ApplicationDocumentTheme
+import io.github.ts3mobile.app.ui.FirstConnectPermissionDialog
+import io.github.ts3mobile.app.ui.FirstConnectPermissionPrefs
 import io.github.ts3mobile.app.ui.InviteDialog
 import io.github.ts3mobile.app.ui.MainScreen
-import io.github.ts3mobile.app.ui.MicrophoneTrialDialog
 import io.github.ts3mobile.app.ui.PasteInviteAction
+import io.github.ts3mobile.app.ui.StarPromptDialog
+import io.github.ts3mobile.app.ui.UploadPickerViewModel
+import io.github.ts3mobile.app.ui.asMicrophoneTrialController
+import io.github.ts3mobile.app.ui.openChannelSettings
 import io.github.ts3mobile.app.ui.shareInvite
+import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ServerConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +64,7 @@ import kotlinx.coroutines.flow.emptyFlow
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<MainViewModel>()
+    private val uploadPicker: UploadPickerViewModel by viewModels()
     private val documentSaves by viewModels<DocumentSavesViewModel>()
     private var serviceBinder by mutableStateOf<TeamSpeakService.SessionBinder?>(null)
     private val diagnosticReports =
@@ -57,6 +72,10 @@ class MainActivity : ComponentActivity() {
     private var isBound = false
     private var pushToTalkPressed = false
     private var activityVisible = false
+    private var permissionRefreshTick by mutableIntStateOf(0)
+    private var showFirstConnectPermissions by mutableStateOf(false)
+    private var firstConnectPermissionsDismissed by mutableStateOf(false)
+    private var microphonePromptAttempted by mutableStateOf(false)
     private val floatingPttAutoShow = FloatingPttAutoShow(this) { serviceBinder }
 
     private val notificationPermission =
@@ -71,6 +90,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
+            permissionRefreshTick++
             serviceBinder?.refreshMicrophonePermission()
             val requestedMode = viewModel.pendingMicrophoneMode
             viewModel.pendingMicrophoneMode = null
@@ -80,7 +100,9 @@ class MainActivity : ComponentActivity() {
                 serviceBinder?.setPushToTalkPressed(true)
             } else if (!granted) {
                 pushToTalkPressed = false
-                serviceBinder?.reportMicrophonePermissionDenied()
+                if (!showFirstConnectPermissions) {
+                    serviceBinder?.reportMicrophonePermissionDenied()
+                }
             }
         }
 
@@ -106,14 +128,15 @@ class MainActivity : ComponentActivity() {
         diagnosticReports.restorePicker()
         if (savedInstanceState == null) acceptEntryIntent(intent)
         enableEdgeToEdge()
+        applyInitialWindowTheme()
         setContent {
-            ApplicationDocumentTheme(documentSaves) {
+            ApplicationDocumentTheme(documentSaves, uploadPicker.picker) {
                 LaunchedEffect(viewModel.pendingConnection) { launchPendingConnectionIfVisible() }
+                val boundService = serviceBinder
                 val fallbackState = remember { MutableStateFlow(TeamSpeakServiceState()) }
-                val serviceState by (serviceBinder?.state ?: fallbackState)
-                    .collectAsStateWithLifecycle()
+                val serviceState by key(boundService) { (boundService?.state ?: fallbackState).collectAsStateWithLifecycle() }
                 val fallbackChat = remember { MutableStateFlow(ChatState()) }
-                val chatState by (serviceBinder?.chatState ?: fallbackChat).collectAsStateWithLifecycle()
+                val chatState by key(boundService) { (boundService?.chatState ?: fallbackChat).collectAsStateWithLifecycle() }
                 val fallbackPreferences = remember { MutableStateFlow(MicrophonePreferenceState()) }
                 val microphonePreferences by (serviceBinder?.microphonePreferenceState ?: fallbackPreferences).collectAsStateWithLifecycle()
                 val form by viewModel.form.collectAsStateWithLifecycle()
@@ -216,10 +239,11 @@ class MainActivity : ComponentActivity() {
                     onChatNotificationConsumed = viewModel.chatNotificationEntry::consumed,
                     onUserNavigation = viewModel.chatNotificationEntry::cancel,
                     onNotificationSettings = ::openNotificationSettings,
+                    onPreviewSoundCue = ::previewSoundCue,
                     microphoneLevels = serviceBinder?.microphoneLevels ?: remember { emptyFlow() },
                     onShareServerInvite = serverInvite?.let { { shareInvite(it) } },
                     onShareChannelInvite = channelInvite?.let { { shareInvite(it) } },
-                    microphoneTrialDialog = serviceBinder?.let { binder -> { dismiss -> MicrophoneTrialDialog(binder, dismiss) } },
+                    microphoneTrial = remember(serviceBinder) { serviceBinder?.asMicrophoneTrialController() },
                     openChannelFiles =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }?.let {
                                 binder ->
@@ -228,6 +252,9 @@ class MainActivity : ComponentActivity() {
                     openServerImages =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::currentServerImages },
+                    openOwnAvatar =
+                        serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                            ?.let { binder -> binder::currentOwnAvatar },
                     openChatAttachment =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::openChatAttachment },
@@ -240,6 +267,108 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                 )
+                val permissionStatus =
+                    remember(permissionRefreshTick, serviceState.backgroundRuntime.batteryOptimizationExempt) {
+                        FirstConnectPermissionPrefs.readStatus(
+                            context = this@MainActivity,
+                            backgroundExemptOverride = serviceState.backgroundRuntime.batteryOptimizationExempt,
+                        )
+                    }
+                LaunchedEffect(
+                    serviceState.status.phase,
+                    serviceBinder != null,
+                    invitePreview,
+                    chatNotification,
+                    permissionStatus,
+                ) {
+                    if (
+                        serviceState.status.phase == ConnectionPhase.CONNECTED &&
+                        serviceBinder != null &&
+                        invitePreview == null &&
+                        chatNotification == null &&
+                        !firstConnectPermissionsDismissed
+                    ) {
+                        val completed = FirstConnectPermissionPrefs.isCompleted(this@MainActivity)
+                        if (FirstConnectPermissionPrefs.shouldShow(completed, permissionStatus)) {
+                            showFirstConnectPermissions = true
+                        } else if (showFirstConnectPermissions && permissionStatus.allGranted) {
+                            FirstConnectPermissionPrefs.markCompleted(this@MainActivity)
+                        }
+                    }
+                }
+                var connectedSinceMs by remember { mutableStateOf<Long?>(null) }
+                var activeStarPrompt by remember { mutableStateOf<StarPromptRecord?>(null) }
+                LaunchedEffect(serviceState.status.phase) {
+                    when (serviceState.status.phase) {
+                        ConnectionPhase.CONNECTED -> if (connectedSinceMs == null) connectedSinceMs = SystemClock.elapsedRealtime()
+                        ConnectionPhase.ERROR -> connectedSinceMs = null
+                        ConnectionPhase.DISCONNECTED -> {
+                            val startedAt = connectedSinceMs ?: return@LaunchedEffect
+                            connectedSinceMs = null
+                            val durationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                            val clean =
+                                serviceState.status.detail == null &&
+                                    serviceState.statusMessage == null &&
+                                    serviceState.microphoneError == null &&
+                                    serviceState.channelError == null
+                            val updated =
+                                StarPromptPolicy.recordSessionCompleted(
+                                    StarPromptPrefs.read(this@MainActivity),
+                                    durationMs,
+                                    clean,
+                                )
+                            val nowMs = System.currentTimeMillis()
+                            if (
+                                StarPromptPolicy.shouldPrompt(updated, nowMs, clean) &&
+                                !showFirstConnectPermissions &&
+                                invitePreview == null &&
+                                chatNotification == null
+                            ) {
+                                val shown = StarPromptPolicy.onPromptShown(updated)
+                                StarPromptPrefs.write(this@MainActivity, shown)
+                                activeStarPrompt = shown
+                            } else {
+                                StarPromptPrefs.write(this@MainActivity, updated)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                activeStarPrompt?.let { shownRecord ->
+                    StarPromptDialog(
+                        canSnooze = StarPromptPolicy.canSnooze(shownRecord),
+                        onStar = {
+                            StarPromptPrefs.write(this@MainActivity, StarPromptPolicy.onPermanentlySuppressed(shownRecord))
+                            activeStarPrompt = null
+                            openProjectRepository(this@MainActivity)
+                        },
+                        onSnooze = {
+                            StarPromptPrefs.write(
+                                this@MainActivity,
+                                StarPromptPolicy.onSnoozed(shownRecord, System.currentTimeMillis()),
+                            )
+                            activeStarPrompt = null
+                        },
+                        onDismissForever = {
+                            StarPromptPrefs.write(this@MainActivity, StarPromptPolicy.onPermanentlySuppressed(shownRecord))
+                            activeStarPrompt = null
+                        },
+                    )
+                }
+                if (showFirstConnectPermissions) {
+                    FirstConnectPermissionDialog(
+                        status = permissionStatus,
+                        onRequestMicrophone = ::requestMicrophonePermissionFromGuide,
+                        onOpenBackgroundSettings = ::openBatterySettings,
+                        onOpenAppSettings = ::openAppSettings,
+                        onOpenOverlaySettings = ::openOverlayPermissionSettings,
+                        onDismiss = {
+                            FirstConnectPermissionPrefs.markCompleted(this@MainActivity)
+                            firstConnectPermissionsDismissed = true
+                            showFirstConnectPermissions = false
+                        },
+                    )
+                }
                 invitePreview?.let { preview ->
                     InviteDialog(
                         preview,
@@ -266,6 +395,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (isBound) return
         isBound =
             bindService(
                 Intent(this, TeamSpeakService::class.java),
@@ -293,12 +423,19 @@ class MainActivity : ComponentActivity() {
         serviceBinder?.let { viewModel.chatNotificationEntry.resolve(it::consumeChatNotification) }
     }
 
-    private fun openNotificationSettings() {
-        try {
-            startActivity(PrivateMessageNotifications.settingsIntent(this))
-        } catch (_: android.content.ActivityNotFoundException) {
-            openAppSettings()
+    private fun previewSoundCue(event: FeedbackEvent) {
+        val binder = serviceBinder
+        if (binder != null) {
+            binder.previewSoundCue(event)
+            return
         }
+        val app = application as Ts3MobileApplication
+        if (FeedbackPolicy.resolvePreview(app.soundCuePreferences.effectiveState(), event).vibrate) app.hapticFeedback.vibrate(event)
+    }
+
+    private fun openNotificationSettings() {
+        PrivateMessageNotifications.registerChannel(this)
+        openChannelSettings(PrivateMessageNotifications.CHANNEL_ID)
     }
 
     override fun onUserLeaveHint() {
@@ -327,7 +464,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activityVisible = true
+        permissionRefreshTick++
         serviceBinder?.setAppVisible(true)
+        serviceBinder?.refreshBackgroundRuntime()
         floatingPttAutoShow.refreshRootBack()
         launchPendingConnectionIfVisible()
     }
@@ -337,12 +476,17 @@ class MainActivity : ComponentActivity() {
         serviceBinder?.setAppVisible(false)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        // System pickers and Home stop this Activity while its session UI and pending results are still alive.
         if (isBound) {
             unbindService(serviceConnection)
             isBound = false
             serviceBinder = null
         }
-        super.onStop()
+        super.onDestroy()
     }
 
     private fun requestConnection(
@@ -392,6 +536,35 @@ class MainActivity : ComponentActivity() {
         } catch (_: android.content.ActivityNotFoundException) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        val intent =
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.fromParts("package", packageName, null),
+            )
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            openAppSettings()
+        }
+    }
+
+    private fun requestMicrophonePermissionFromGuide() {
+        if (
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionRefreshTick++
+            return
+        }
+        if (microphonePromptAttempted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            openAppSettings()
+            return
+        }
+        microphonePromptAttempted = true
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     /**

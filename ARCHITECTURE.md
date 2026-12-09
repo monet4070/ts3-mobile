@@ -1,6 +1,14 @@
 # Architecture
 
-This document describes the **TS3 Mobile 1.3.0 (versionCode 17)** source architecture. See the [releases index](docs/release/README.md) for published builds and [1.3.0 verification status](docs/release/CANDIDATE_STATUS_2026-11-25.md) for device and artifact coverage.
+This document describes the **TS3 Mobile** source architecture (including 1.4.0 unreleased additions on top of 1.3.1). See the [releases index](docs/release/README.md) for published builds and [1.3.1 verification status](docs/release/CANDIDATE_STATUS_2026-12-06.md) for device and artifact coverage.
+
+## 1.4.0 settings, listening, feedback and floating PTT additions
+
+- **Settings IA and unified controls ([ADR-0043](docs/decisions/0043-settings-information-architecture.md)):** `AppSettings` organizes Settings Overview into four domains with live current-state summaries and distinct in-app/external indicators (`SettingsAction.external`). `ListeningAudioSettingsScreen` merges device routing and playback profile under a single collapsible `CompactAudioDevicesStrip`; `NotificationsSettingsScreen` consolidates Connection, Private message, and Poke notification channel checks; `AboutUpdatesScreen` consolidates version metadata, update check, and repository link; `SettingsOptionCard` and `SettingsFlatRadioRow` unify right-aligned selection controls; `SettingsSection` provides optional `ⓘ` progressive-disclosure dialogs.
+- **Per-participant audio control & persistence ([ADR-0044](docs/decisions/0044-persistent-participant-audio.md)):** `ParticipantAudioController` separates per-participant gain/mute state and priority-speaker tracking from `TeamSpeakService`. `ParticipantAudioPreferences` persists stable TeamSpeak UIDs (excluding `session:` keys and default 100%/unmuted entries) in an isolated, backup-excluded DataStore (`ts3_participant_audio`) with a 200-entry LRU bound and a dedicated Keystore key. An ordered writer migrates legacy plaintext and handles edits and resets. The session collaborator applies saved stable overrides at each manual connection.
+- **Priority speaker ducking:** `Ts3Participant.isPrioritySpeaker` maps `client_is_priority_speaker` in `ts3-protocol`; `OpusAudioPlayer` forwards active priority speaker IDs and the ducking toggle into `PlaybackStreams` and `ParticipantGainMixer`, smoothly attenuating non-priority talkers by -10 dB via existing `GainEnvelope` ramps when a priority speaker in the current channel has audible PCM. The playback worker checks primitive speaker IDs.
+- **Voice cues, earcons & haptics ([ADR-0045](docs/decisions/0045-earcons-and-haptic-feedback.md)):** `OggOpusDecoder` decodes bundled 48 kHz mono Ogg/Opus English female voice cues (~69 KiB total, Apache-2.0 FP32 Kokoro-82M v1.0 `af_kore`/`af_heart`) via the existing `libopus` JNI decoder (`SoundCueAssetLoader`), while `EarconSynthesizer` generates crisp PTT mic clicks and compact fallback earcons on the JVM. `EarconPlayer` plays cached PCM clips without acquiring audio focus, using `USAGE_MEDIA` for media outputs and `USAGE_VOICE_COMMUNICATION` for Bluetooth call mode. `SoundCuePreferences` (`ts3_sound_cues`, backup-excluded) and `FeedbackPolicy` gate live audio and previews against `playbackMuted`, `audioRouting.safetyMuted`, and unconfirmed Bluetooth routes. The service-owned player starts muted and cancels active and queued cues when the route changes or is lost, so `SAFETY_MUTE` and muted/unconfirmed states vibrate only. `SessionFeedbackObserver` detects PTT, safety-mute, connect/reconnect, channel switch, and debounced same-channel peer transitions from `TeamSpeakServiceState`, and `PokeAlertObserver` forwards incoming pokes from `ChatState` so background feedback can honor Android interruption settings.
+- **Floating PTT ergonomics:** `FloatingPttPreferences` stores `edge_snap` and `idle_opacity` (35–100%) and writes opacity only when the clamped percentage changes. `ProbeOverlay` and `OverlayPlacement` store portrait and landscape positions independently (docked or free) and dim idle collapsed overlays. `ProbeOverlayCard` adds an expanded playback-mute toggle routed through `ConnectedPttPreparation` (disabled while Bluetooth safety mute is latched).
 
 TS3 Mobile is a single-server Android client. It keeps the TeamSpeak session in a foreground service, exposes immutable state to Compose, and isolates protocol and audio implementations behind small interfaces.
 
@@ -12,9 +20,12 @@ owns page state and rejects canceled/stale results; its mutex serializes blockin
 metadata requests. `GitHubHttpClient` bounds HTTPS redirects, time and response size,
 and `GitHubReleaseJson` binds release assets to their `BUILDINFO.json`. Android version
 codes decide update availability; app ID, certificate and Android compatibility are
-reported separately. Browser intents perform explicit downloads. No update work is
-started by the connection service or application startup, and no installer permission
-is added. Updates and identity backups use the shared fixed settings header.
+reported separately. From 1.4.0, the application process owns the verified APK download
+and the installation session. Private broadcasts deliver installer results, and the resumed
+update page opens system confirmation. Cache metadata allows permission recovery after
+process death. Startup and package replacement clean stale update cache files. Checks and
+downloads start from the update page, which also offers a browser download. Updates and
+identity backups use the shared fixed settings header.
 In the full release-note reader, either Back action restores the summary scroll
 position; the reader also has its own fixed collapse action.
 Markwon renders bounded Markdown to native text, including GFM tables/tasks and
@@ -170,11 +181,13 @@ changes still depends on server and network behavior. See
 It converts ts3j events into immutable `SessionSnapshot` values before crossing
 the module boundary.
 
-Read-only channel files are scoped to a channel visit. The separate server image
-port is scoped to the connection and can only construct icon or avatar paths in
-the server asset namespace. Both share the fixed TS3j transfer negotiation and
-exact-length TCP reader. Preview decoding and the bounded, session-local memory
-cache live in Android UI code. These read-only media features are enabled in standard 1.3.0 builds.
+Channel files are scoped to a channel visit. The server image and own-avatar
+ports are scoped to the connection. Only the own-avatar port can write in the
+server asset namespace, using the connected identity's avatar path. Transfers
+share TS3j negotiation and a single slot on the session's resolved peer.
+Android stages channel uploads and prepares avatar JPEGs. Preview decoding and
+the bounded session cache stay in Android UI code.
+See [upload negotiation and completion](docs/decisions/0046-channel-file-and-avatar-uploads.md).
 See [image preview qualification](docs/testing/SERVER_IMAGE_PREVIEW_2026-11-24_ZH.md).
 
 Chat attachments are parsed as bounded, typed file references, not URLs for the
@@ -256,6 +269,23 @@ shares captured-recipient creation across channel and Users entry points. The
 existing dialog and application layer still validate session/identity and own
 sending. Connection and app-bar headings omit promotional subtitles and the
 duplicate introduction icon. See [feedback refinement checks](docs/testing/UI_REFINEMENT_2026-11-02.md).
+
+The full-app UI refinement uses a dark warm live-speaker header stage
+(`SessionHeader` + `SessionAudioActions`) paired with a `26.dp` rounded warm
+paper workspace sheet (`ConnectedContent`). While connected, `MainScreen`
+merges the overflow menu into the top stage alongside the Bluetooth/audio route
+pill, quick actions, and (on the Channels tab) a horizontal live-speaker rail
+whose avatars open an inline quick-volume bar. Inside the sheet, `ChannelList`
+renders a refined classic TS3 tree (compact rows, vertical tree guide lines,
+`3.dp` terracotta accent bar + `Current` badge, icon-only join arrow, 48 dp
+poke targets); `ParticipantList` groups current vs. other channels with
+tap-to-expand volume; and `ChatPanel` renders borderless soft-tonal bubbles.
+At the bottom of the sheet, `MicrophoneControl` and `CompactChatVoiceBar`
+render as a floating pill voice island (inline mode dropdown, hero PTT/status
+pill, and vertical `MicrophoneVolumeShortcut`) above minimalist bottom
+`NavigationTabs`. Disconnected `ConnectionForm` keeps a calm single primary CTA
+and reuses the existing modal `BookmarkListDialog` (`BookmarkCard` optionally
+shows direct channel IDs).
 
 Poke member actions now render an original outline SVG through the matching
 Android vector. Submission preserves both the selected tab and conversation;
@@ -405,9 +435,9 @@ Connection, connected-session, channel, participant, microphone and diagnostics
 surfaces live in focused files under the same `ui` package, each below the
 preferred 300-line review boundary.
 
-`TeamSpeakService.kt` owns the binder, participant audio settings, routing glue
-and component wiring. Notifications, network observation, power control and
-persistent diagnostics now live in focused collaborators. `ConnectionCoordinator`
+`TeamSpeakService.kt` owns the Binder, routing entry points and component wiring.
+Participant playback settings, sound cue dispatch, notifications, network
+observation, power control and persistent diagnostics live in collaborators. `ConnectionCoordinator`
 owns the connection/reconnect state machine and bounded switch checks behind
 the JVM-tested `ConnectionCoordinatorHost` seam.
 
@@ -425,9 +455,11 @@ from this project-specific decomposition policy.
 | File | Current responsibility assessment | Planned extraction |
 | --- | --- | --- |
 | `MainActivity.kt` | Above the boundary: lifecycle, permissions, intent and binder wiring; previews, capture UI and action validation are separate | Move connection-entry permissions and dispatch into a lifecycle-aware helper before extending that flow |
+| `AppSettings.kt` | Above the boundary: manages the settings destinations and builds overview summaries. The detail pages own their individual controls | Move the overview summaries and rows to a focused composable before extending the settings hierarchy. Preserve saved navigation and guide anchors during that extraction |
 | `ConnectionCoordinator.kt` | Above the boundary: attempt orchestration, session listener, switch liveness and binder-facing entry points | Extract the session listener/event handling and network liveness bookkeeping next |
-| `TeamSpeakService.kt` | Above the boundary: binder, participant audio settings, routing glue and component wiring; notification handling is extracted | Extract binder-facing audio controls separately when this responsibility grows |
+| `TeamSpeakService.kt` | Above the boundary: binder, routing glue and component wiring. Session participant-audio preferences and feedback dispatch now live in dedicated collaborators | Extract remaining binder-facing audio controls separately when this responsibility grows |
 | `OpusAudioPlayer.kt` | About 300 lines: playback lifecycle, admission and bounded worker scheduling | Keep public entry points compatible; if the file grows, extract worker scheduling into a collaborator, then validate admission and lifecycle tests before moving other responsibilities |
+| `EarconPlayer.kt` | Above the boundary. Owns cue scheduling, warm-track keep-alive, PCM playback and track routing checks | Extract track route confirmation and warm-idle keep-alive together if playback grows. Preserve the player entry points and verify the existing route, mute, warm-reuse and PTT regressions during extraction |
 | `OpusMicrophoneCapture.kt` | Near 300 lines: capture lifecycle/worker glue; DSP assembly, gain, gate/onset and session queue now live in `MicrophoneCapturePipeline`, `MicrophoneFrameProcessor`, `VolumeGate`, `CaptureVoiceBuffer` | Keep lifecycle cohesive; extract AudioRecord construction if device-specific setup grows |
 | `Ts3jSessionClient.kt` | Above the boundary: connection, disconnect, bounded control checks and voice forwarding; snapshot mapping lives in `Ts3jEventAdapter` | Extract the failure/diagnostics helpers if the facade grows again |
 | `AudioDeviceRouter.kt` | Slightly above the boundary but still one cohesive routing responsibility | Extract device classification only if routing families or platform branches grow |
@@ -488,7 +520,7 @@ complements JVM tests and device connection acceptance; see
 [the issue #3 report](docs/testing/ISSUE_3_RELEASE_IDENTITY_FIX.md).
 
 The app exposes a single active TeamSpeak session. 1.3.0 adds
-read-only channel files and same-session attachments, local chat history and
+channel file transfers and same-session attachment downloads, local chat history and
 connected floating PTT to the existing update, diagnostics and identity backup
 workflows. Uploads, server administration and multiple active sessions remain out
 of scope. The protocol still pins `ts3mobile-1`; bounded retries for recognized

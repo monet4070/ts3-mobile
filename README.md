@@ -4,49 +4,48 @@
 [![Latest release](https://img.shields.io/github/v/release/monet4070/ts3-mobile?label=release)](https://github.com/monet4070/ts3-mobile/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
+[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
 
-**Use TeamSpeak 3 on Android: join voice channels, exchange messages, talk over other apps with floating PTT, browse channel files, and save your usual servers.**
+**Use TeamSpeak 3 on Android: join voice channels, exchange messages, talk over other apps with floating PTT, upload & browse channel files, and save your usual servers.**
 
-> **Current version: 1.3.1 (versionCode 18, Android 8.0+)**
-> Compared with 1.3.0 (code 17), 1.3.1 fixes **floating PTT disappearing during long idle listening** (with lock-screen pause/restore and explicit listen-only recovery), defaults Bluetooth listening to Android's **standard output profile with 8-second media keep-alive and slow-start drain protection**, strengthens **Wi-Fi → mobile data handoff survival** (8-second grace plus transient UDP routing error tolerance), and hardens **background speech wake/Wi-Fi locks, SCO routing, session concurrency, and corrupt local archive recovery**.
-> See the [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), [Installation & Upgrades](docs/INSTALLATION.md#english), and [Verification Status](docs/release/CANDIDATE_STATUS_2026-12-06.md) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
+> **Current version: 1.4.0 (versionCode 19, Android 8.0+)**
+> Compared with 1.3.1 (code 18), 1.4.0 adds **channel file uploads (up to 20 MiB) & personal avatar management**, **in-app verified GitHub Release updates via Android's system `PackageInstaller`**, **a redesigned Settings architecture with inline miniature theme cards and an inline live microphone workbench**, **offline classic English voice cues & haptics**, **persistent per-user volume/mute (up to 200 UIDs)**, **priority speaker ducking (~10 dB)**, **floating PTT edge snapping / idle opacity / one-tap mute**, and **localized in-app release notes**.
+> See the [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), [Installation & Upgrades](docs/INSTALLATION.md#english), and [Verification Status](docs/release/CANDIDATE_STATUS_2026-12-10.md) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
 
 ## Contents
 
-[What's new in 1.3.1](#whats-new-in-131-vs-130) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
+[What's new in 1.4.0](#whats-new-in-140-vs-131) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
 
 ---
 
-## What's new in 1.3.1 (vs 1.3.0)
+## What's new in 1.4.0 (vs 1.3.1)
 
-### Floating PTT stability & recovery
+### Channel file uploads, avatars & in-app verified updates
 
-- **Stays visible during long idle listening:** Separated overlay visibility from microphone eligibility and capture caps—staying idle in the same session and channel no longer hides the overlay after 5 minutes or when the launching background Activity is destroyed.
-- **Explicit listen-only recovery & lock-screen handling:** Keeps the 60-second press and 5-minute continuous/gate caps (releasing the mic while leaving the overlay visible). Screen lock hides and pauses capture, then restores on unlock; revocation or real reconnects degrade cleanly to **Listen only · Tap to restore talk** / **Reconnecting** without silent recording.
-- **Notification permission checks:** **Settings → Floating PTT → Permissions** checks app notifications and the **TeamSpeak connection** channel separately with an **Open notification settings** shortcut.
+- **Channel file uploads & My avatar:** Upload channel files up to 20 MiB with live progress, safe staged overwrite confirmation, and rotation recovery; open **More options → My avatar** to crop, preview, upload (JPEG ≤180 KiB, EXIF stripped), or clear your avatar.
+- **In-app verified updates & localized release notes:** Compatible official upgrades can now download directly from GitHub Releases inside **Check for updates**, verify SHA-256 and signing certificates automatically, and invoke Android's `PackageInstaller` (with process-restart resume, cache reuse, and browser fallback). Bilingual release notes default to your device language with an in-reader `English` / `简体中文` switcher.
 
-### Bluetooth playback, handoff & reliability hardening
+### Redesigned Settings, voice cues, persistent volumes & floating PTT ergonomics
 
-- **Standard Bluetooth output & slow-start fix:** Bluetooth playback now defaults to Android's standard `AudioTrack` mode (`PERFORMANCE_MODE_NONE`, 160–240 ms buffer, 40 ms startup threshold, 8-second media keep-alive) and fixes slow-start drain-thrashing when Bluetooth A2DP startup exceeds 100 ms. Becoming-noisy safety muting also protects warm keep-alive and system-route Bluetooth tracks.
-- **Stronger Wi-Fi ↔ mobile data handoff:** Extended default-network drop grace to 8 seconds and absorbed transient UDP routing errors (`ENETUNREACH` / `EPERM`, etc.) while connected so Break-Before-Make handoffs do not prematurely abort the live session.
-- **Background power, SCO, concurrency & storage recovery:** Added speech-scoped CPU and Android 10+ low-latency Wi-Fi locks (released during keep-alive/silence), serialized SCO route ownership with live post-read checks, dedicated liveness-probe scheduling, explicit foreground-start retry prompts, and confirmed **Clear local data** recovery for unreadable bookmark/offline-channel archives.
+- **Task-first Settings & inline microphone workbench:** Streamlined Settings Overview with an attention banner, status badges, inline miniature theme preview cards, consolidated **Local data**, and inline **About and updates**; **Microphone settings** now offers an inline live local mic test alongside mode and device selection; **Background and notifications** unifies battery and notification health.
+- **Classic English voice cues & haptics:** Built-in offline desktop-style English voice announcements and crisp PTT clicks (or compact short tones), routed over media without taking audio focus and strictly muted to haptics-only during playback mute, Bluetooth safety mute, or unconfirmed Bluetooth routes.
+- **Per-user volume persistence, priority speaker ducking & floating PTT polish:** Encrypted local per-UID volume/mute memory (up to 200 entries), smooth ~10 dB ducking when a priority speaker talks, plus floating PTT edge snapping, portrait/landscape position memory, 35%–100% idle opacity slider, and expanded one-tap listening mute.
 
-> Full list in [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.3.0 feature notes remain in [1.3.0 Release Notes](docs/release/1.3.0/RELEASE_NOTES.md).
+> Full list in [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.3.1 stability notes remain in [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md).
 
 ---
 
 ## Interface tour
 
-| Settings | Input and output devices | Floating PTT |
+| Settings overview | Microphone workbench | Listening and output |
 | :---: | :---: | :---: |
-| ![1.3.0 Settings page grouped by Voice, Notifications, and Personalization & identity](docs/images/1.3.0/en/settings.png) | ![1.3.0 Input and output devices page with separate Microphone, Playback device, and Audio devices in use](docs/images/1.3.0/en/audio-devices.png) | ![1.3.0 Floating PTT settings showing Standard and Minimal overlay previews and Auto-show toggle](docs/images/1.3.0/en/floating-ptt.png) |
+| ![1.4.0 Settings overview with status badges, inline theme preview cards, and consolidated groups](docs/images/1.4.0/en/settings.png) | ![1.4.0 Microphone settings workbench with inline local mic test, mode selector, and tuning controls](docs/images/1.4.0/en/microphone-test.png) | ![1.4.0 Listening and output screen with output devices, playback profile, priority ducking, and saved volumes](docs/images/1.4.0/en/audio-devices.png) |
 
-| Voice playback | Local microphone test | Local chat history |
+| Sound cues and haptics | Floating PTT | Background and notifications |
 | :---: | :---: | :---: |
-| ![1.3.0 Voice playback showing Stability first default and Audio devices in use](docs/images/1.3.0/en/voice-playback.png) | ![1.3.0 Local microphone test confirmation dialog](docs/images/1.3.0/en/microphone-test.png) | ![1.3.0 Local chat history settings showing off-by-default toggle and retention limits](docs/images/1.3.0/en/local-chat-history.png) |
+| ![1.4.0 Sound cues and haptics settings with Classic English voice, Compact short tones, and event previews](docs/images/1.4.0/en/sound-cues.png) | ![1.4.0 Floating PTT settings with pinned live preview, edge snapping, and idle opacity slider](docs/images/1.4.0/en/floating-ptt.png) | ![1.4.0 Unified Background and notifications screen with health summary and notification channels](docs/images/1.4.0/en/background-notifications.png) |
 
-> Captured directly from the signed **TS3 Mobile 1.3.0 (versionCode 17)** release APK on an Android 15 emulator (offline, no server connected, no capture started, synthetic data only). See the [screenshot index](docs/images/README.md) for the full set.
+> Captured from the **TS3 Mobile 1.4.0 (versionCode 19)** release UI on a clean Android 15 emulator (offline, no server connected, no capture started, synthetic data only). See the [screenshot index](docs/images/README.md) for the full 11-screen bilingual set.
 
 TS3 Mobile is an open-source, unofficial client with a warm cream/terracotta interface, outline icons,
 English and Simplified Chinese. Connect directly to your TeamSpeak server; there is no project account
@@ -61,7 +60,7 @@ to register.
 | Browse and join channels | Channel hierarchy, expandable members, public/password-protected joins, and local search |
 | Invite teammates | Open, paste, or share server and channel invites; preview the destination before connecting |
 | Send text and read offline | Channel/private chat, separate drafts, unread counts, BBCode, link confirmation, and opt-in encrypted local chat history |
-| Save files and view avatars | Read-only channel files and same-server chat attachments (20 MiB limit, verified save) plus session-scoped avatar/icon previews |
+| Channel files and avatars | Upload and download channel files up to 20 MiB, save same-server chat attachments, and change your avatar |
 | Get someone's attention | Member-list poke icon, optional reason, in-app notices, and generic background notifications |
 | Keep servers handy | Up to 50 named bookmarks, credential isolation, offline channel lists, Connect, Edit, Delete, and opt-in encrypted passwords |
 | Control listening & devices | Separate mic/playback selection (LE Audio & explicit Bluetooth call headset mic), Stability-first/Balanced profiles, actual-device panel, Bluetooth safeguards, per-user volume |
@@ -81,7 +80,7 @@ For checksum commands, signing compatibility, and safe in-place upgrades, see [I
 
 ### In-app update check
 
-Open **More options → Settings → Check for updates**. Stable releases are the default; **Include prereleases** is an optional, remembered choice. Release notes render Markdown with a six-line preview and a fixed **Show less** action in the full reader; **Download APK** opens the official asset in your browser. Checks run only when you open the page, switch channels, or tap retry—there is no background polling or automatic installation. Updates compare Android `versionCode`, including same-name repair releases.
+Open **More options → Settings → About and updates → Check for updates**. Stable releases are the default; **Include prereleases** is an optional, remembered choice. Release notes render Markdown in your device language with a six-line preview and a fixed **Show less** action in the full reader. For compatible official upgrades, **Download & install** downloads the official GitHub Release APK in-app, verifies its `BUILDINFO.json` SHA-256 digest and signing certificates, and opens Android's system installer for confirmation (with a browser download fallback). Checks and downloads run only when you initiate them—there is no background polling or silent installation. Updates compare Android `versionCode`, including same-name repair releases.
 
 ### Requirements and upgrade safety
 
@@ -91,7 +90,7 @@ Open **More options → Settings → Check for updates**. Stable releases are th
 
 ## First use
 
-Open **More options → Settings → Help and about → Feature help** at any time for offline guides and highlighted controls covering setup, invites, floating PTT, files, and troubleshooting. Help never opens automatically on launch.
+Open **More options → Settings → Help and support → Feature help** at any time for offline guides and highlighted controls covering setup, invites, floating PTT, files, and troubleshooting. Help never opens automatically on launch.
 
 ### Get the connection details
 
@@ -135,9 +134,9 @@ Tabs scroll horizontally on narrow/large-text layouts, and microphone modes coll
 
 ## Voice and audio
 
-Use **More options → Settings → Voice playback** to choose **Stability first (default)** or **Balanced**. Stability first tolerates more late packets in exchange for a small extra delay; existing saved choices are never overwritten. Changing profiles resets incoming playback immediately without disconnecting or changing microphone settings.
+Use **More options → Settings → Listening and output** to choose **Stability first (default)** or **Balanced**. Stability first tolerates more late packets in exchange for a small extra delay; existing saved choices are never overwritten. Changing profiles resets incoming playback immediately without disconnecting or changing microphone settings.
 
-The **Audio devices in use** panel (shown in both **Voice playback** and **Input and output devices**) separately reports selected output, confirmed actual output (distinguishing Bluetooth media A2DP, Bluetooth call SCO, and Bluetooth LE Audio), actual recording input, and system microphone mute state—an idle microphone is never reported as muted.
+The collapsible **Audio devices in use** panel on that page separately reports selected output, confirmed actual output (distinguishing Bluetooth media A2DP, Bluetooth call SCO, and Bluetooth LE Audio), actual recording input, and system microphone mute state—an idle microphone is never reported as muted.
 
 ### Choose a microphone mode
 
@@ -150,7 +149,13 @@ The **Audio devices in use** panel (shown in both **Voice playback** and **Input
 
 **A quiet gate still uses the microphone.** Listening is not Off; choose **Off** to stop capture completely. With the chat keyboard open, the compact voice bar's mic-off icon stops capture directly.
 
+Per-user volume and mute are remembered across sessions by default for up to 200 stable TeamSpeak UIDs in Android Keystore-encrypted storage. Turn off remembering in **Listening and output**, or clear the saved overrides there or in **Local data**. An audible priority speaker in your channel lowers other voices by about 10 dB. The switch is in **Listening and output**.
+
+Under **Settings → Sound cues and haptics**, choose sound with haptics, haptics only, or off, switch between **Classic English voice** (built-in offline female announcements + crisp PTT mic clicks) and **Compact short tones**, and preview individual event categories. Pending Bluetooth routing and Bluetooth safety mute allow haptics only.
+
 ### Use floating PTT
+
+Floating PTT settings offer edge snapping, independent portrait and landscape positions, and a 35%–100% idle opacity preview. The expanded overlay can mute or resume listening in one tap. During Bluetooth safety mute, it prompts you to check the route.
 
 While joined to a channel, open **More options → Settings → Floating PTT**, grant **Display over other apps**, and tap **Show PTT** (or recall it from the active connection notification):
 
@@ -165,7 +170,7 @@ Tap the **microphone icon in the voice controls** for a quick vertical input-vol
 
 Choose **Test microphone** on that page for a local level and gate check offline or while connected (set microphone mode to **Off** first when connected). The local test stops after 30 seconds and never sends or saves audio—unlike **Hold to talk**, which transmits to the current channel.
 
-By default, TS3 voice mixes with videos, music, and games without taking audio focus or switching Android into call mode, using media volume and per-user controls. Available Bluetooth media headsets are selected at session start and on hot-plug, with automatic microphone preferring the phone mic to preserve media quality. To pick a specific microphone or use a Bluetooth headset mic, open **More options → Settings → Input and output devices** (supports separate **LE Audio headset microphone** / **Bluetooth LE Audio** output when available, or an explicit **Bluetooth call (use headset microphone)** playback choice; classic call mode may lower audio quality, is never auto-selected or persisted, and releases when switching back or disconnecting). Device removal or Bluetooth route fallback (including unnotified auto-route fallbacks) triggers a listening safety mute to prevent speaker output; confirm the route and unmute manually after reconnecting. Bluetooth first-utterance protection gives a waking Bluetooth output extra time before rebuilding the track without delaying already-ready outputs. Prefer headphones if speaker echo occurs.
+By default, TS3 voice mixes with videos, music, and games without taking audio focus or switching Android into call mode, using media volume and per-user controls. Available Bluetooth media headsets are selected at session start and on hot-plug, with automatic microphone preferring the phone mic to preserve media quality. To pick a specific microphone or use a Bluetooth headset mic, open **More options → Settings → Listening and output** or **Microphone settings** (supports separate **LE Audio headset microphone** / **Bluetooth LE Audio** output when available, or an explicit **Bluetooth call (use headset microphone)** playback choice; classic call mode may lower audio quality, is never auto-selected or persisted, and releases when switching back or disconnecting). Device removal or Bluetooth route fallback (including unnotified auto-route fallbacks) triggers a listening safety mute to prevent speaker output; confirm the route and unmute manually after reconnecting. Bluetooth first-utterance protection gives a waking Bluetooth output extra time before rebuilding the track without delaying already-ready outputs. Prefer headphones if speaker echo occurs.
 
 ## Channels and users
 
@@ -188,7 +193,7 @@ On **Users**, another member's row provides a down-arrow menu, speaker, sliders,
 | Per-user volume | Open sliders and adjust playback from 0–200% (perceptual curve below 100%) |
 | Preview avatar / icon | Tap an available avatar in the Users list or a displayed custom channel icon |
 
-Per-user mute and volume change only your local playback (kept in service memory), not server talk permissions. Avatars and icons are cached in memory for the current session only.
+Per-user mute and volume affect local playback. Stable UID settings can be remembered across sessions. Avatars and icons are cached in memory for the current session only.
 
 ## Chat and pokes
 
@@ -202,9 +207,9 @@ Per-user mute and volume change only your local playback (kept in service memory
 
 Each conversation keeps its own draft, unread count, and scroll position. Status distinguishes sending, server-accepted, rejected, and unknown (**server acceptance is not a read receipt**; unknown sends are never retried automatically). Input is capped at 1,024 UTF-8 bytes.
 
-Background private messages use the dedicated **Private message alerts** channel with a generic summary (no sender or body) and never mark messages read on tap; manage system settings via **More options → Settings → Private message notifications**.
+Background private messages use the dedicated **Private message alerts** channel with a generic summary (no sender or body) and never mark messages read on tap; manage system settings via **More options → Settings → Background and notifications**.
 
-- **Opt-in local chat history:** **More options → Settings → Local chat history** is off by default. When enabled, it saves eligible new text in a separately encrypted local archive (newest 7 days, max 500 messages / 512 KiB encoded total). Use **Browse saved messages** offline to read the current identity's records, or delete one conversation or all records. It never backfills older messages, archives drafts/pokes/passwords/attachment contents, or syncs to the cloud.
+- **Opt-in local chat history:** **More options → Settings → Local data** keeps local chat history off by default. When enabled, it saves eligible new text in a separately encrypted local archive (newest 7 days, max 500 messages / 512 KiB encoded total). Use **Browse saved messages** offline to read the current identity's records, or delete one conversation or all records. It never backfills older messages, archives drafts/pokes/passwords/attachment contents, or syncs to the cloud.
 
 ### Poke a member
 
@@ -214,16 +219,17 @@ Foreground pokes display an in-app notice; background/locked pokes use the dedic
 
 ## Files and attachments
 
-- **Channel files:** Join a channel and open **More options → Channel files** to browse and pick a file to download.
+- **Channel files:** Join a channel and open **More options → Channel files**. Browse folders, select a file to download, or tap **Upload file** to choose a local file up to 20 MiB. Replacing an existing file requires confirmation.
 - **Same-server chat attachments:** Tap a supported attachment in chat and confirm **Download attachment**.
 - **Verify and save:** Downloads are limited to **20 MiB per file** and always come from the currently connected server. After verifying the exact byte length, choose **Save verified file…** to pick a destination in Android's file picker. Verified downloads survive screen recreation; if a destination write may be incomplete, TS3 warns you and lets you retry to a different file.
-- **Limits:** Server permissions govern access. Uploads, renaming, deletion, automatic downloads, and cross-server retrieval are not supported. Reopen the browser if you change channels or reconnect.
+- **My avatar:** Choose **More options → My avatar**. Choose an image, review the square crop, and upload it, or remove your current avatar.
+- **Permissions:** Server permissions and quotas govern uploads and downloads. Reopen the browser if you change channels or reconnect.
 
 See [User Guide — Files and server images](docs/USER_GUIDE.md#files-and-server-images) for step-by-step instructions.
 
 ## Server bookmarks
 
-![TS3 Mobile 1.3.0 in English: saved servers and the Edit bookmark dialog (synthetic sample data)](docs/images/1.3.0/en/bookmarks-and-editor.png)
+![TS3 Mobile 1.4.0 in English: saved servers and the Edit bookmark dialog (synthetic sample data)](docs/images/1.4.0/en/bookmarks-and-editor.png)
 
 Open **Choose a saved server** on the connection form or **More options → Server bookmarks**. Each card separates name, address, and nickname; **Connect now** is the primary action (it will not replace an active session), and the top-right ellipsis holds management actions.
 
@@ -243,19 +249,19 @@ Open **Choose a saved server** on the connection form or **More options → Serv
 
 - **Away status:** Tap the coffee-cup/clock icon → select **Away** with an optional message → **Apply status**. Warm emphasis appears after server confirmation. Away never stops voice capture or listening; use the microphone controls when stepping away.
 - **Wi-Fi ↔ mobile data handoff:** Home, switching apps, and screen lock preserve the active session. During brief default-network drops (up to 8 seconds unless explicitly blocked), TS3 keeps the original session and audio while tolerating transient UDP routing errors and probes the server on the returning network; if the original session responds, it continues without reconnecting (voice may briefly pause). Otherwise normal recovery runs, including a single 60-second deferred retry when a confirmed network switch hits a clone-limit (`521`) refusal.
-- **Background voice check:** Incoming speech temporarily keeps the CPU awake during a connection. Open **More options → Settings → Background voice check** to review system battery settings and optionally enable **CPU awake** during quiet periods. Android and device battery policies still apply.
+- **Background and notifications:** Incoming speech temporarily keeps the CPU awake during a connection. Open **More options → Settings → Background and notifications** to review the unified battery/notification health conclusion card, open Android settings, and optionally enable **CPU awake** during quiet periods. Android and device battery policies still apply.
 - **Clean disconnect:** The connection notification offers **Mute listening**, **Resume listening**, **Show PTT**, and **Disconnect**. Always disconnect via the app or notification rather than swiping the task away; if you hit an identity connection-limit refusal, wait at least 60 seconds before manually retrying.
 
 ## Settings and the More menu
 
-**More options** keeps session actions close at hand: **Share invite**, **Away and status**, **Find channels and users**, **Channel files** (when in a channel), and **Server bookmarks**. Opening **Settings** from the same menu never disconnects you from the server or channel:
+**More options** keeps session actions close at hand: **Share invite**, **Away and status**, **Find channels and users**, **Channel files** (when in a channel), **My avatar** (when connected), and **Server bookmarks**. Opening **Settings** from the same menu never disconnects you from the server or channel:
 
 | Settings section | What it contains |
 | --- | --- |
-| Voice | **Input and output devices** (separate mic & playback selection), **Microphone settings** (tuning & local mic test), **Voice playback** (Stability first / Balanced & actual-device panel), **Floating PTT** |
-| Notifications | **Private message notifications** (managed by Android) |
-| Personalization & identity | **Appearance** (Light / Dark / System; Light by default), **Identity and backups**, **Local chat history** (off by default) |
-| Help & about | **Background voice check**, **Diagnostics**, **Feature help**, **Check for updates**, and the GitHub project link |
+| Voice and audio | **Listening and output**, **Microphone settings**, **Floating PTT**, **Sound cues and haptics** |
+| Reliability, identity and data | **Background and notifications** (battery health, connection, private messages and pokes), **Identity and backups**, **Local data** (chat history and saved per-user volumes) |
+| Appearance (inline) | Miniature-preview theme cards directly on Settings Overview (**Light**, **Dark**, **Follow system**) |
+| Help and support | **Feature help** (searchable), **Diagnostics**, and inline **About and updates** |
 
 English or Simplified Chinese follows Android's system/app locale; there is no in-app language toggle.
 
@@ -291,7 +297,7 @@ See [User Guide — Offline audio diagnostics](docs/USER_GUIDE.md#offline-audio-
 
 No ads, analytics SDK, or automatic project crash backend. Read [Privacy](PRIVACY.md) for complete details.
 
-**Current limits:** One active server at a time; channel files and chat attachments are read-only downloads (20 MiB per file); Whisper, file uploads, server administration, and multi-server tabs are not supported. Tested device and Android coverage is recorded in [Compatibility & Validation](docs/COMPATIBILITY.md#english).
+**Current limits:** One active server at a time. Chat attachments can be downloaded from that server. Whisper, server administration, and multi-server tabs are unsupported. Tested device and Android coverage is recorded in [Compatibility & Validation](docs/COMPATIBILITY.md#english).
 
 ## Frequently asked questions
 
@@ -302,7 +308,7 @@ No ads, analytics SDK, or automatic project crash backend. Read [Privacy](PRIVAC
 | Quiet gate shows a mic indicator | Expected continuous capture; choose **Off** to stop completely |
 | Floating PTT does not auto-show | Grant overlay permission and enable **Auto-show when leaving the app** in **Settings → Floating PTT**; join a channel with mic idle (Back gesture requires Android 12+), or tap **Show PTT** in the notification |
 | No incoming poke alert | Notification permission, app notifications, **Poke alerts** channel, DND, and background policy |
-| Chat gone after restart | Live chat resets; if you opted in under **Settings → Local chat history**, browse saved new messages there |
+| Chat gone after restart | Live chat resets; if you opted in under **Settings → Local data**, browse saved new messages there |
 | Bookmark passwords cleared after editing | Expected 1.3.0 credential isolation when changing host, port, or channel; re-enter passwords for the new target |
 | APK conflicts with existing app | Compare package ID and signing certificate; keep current data and avoid immediate uninstall |
 

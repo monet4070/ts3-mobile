@@ -1,6 +1,8 @@
 package io.github.ts3mobile.app.updates
 
 import android.content.res.Configuration
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +24,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.core.view.descendants
 import io.github.ts3mobile.app.ui.theme.Ts3MobileTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -48,10 +53,10 @@ class UpdatesScreenTest {
         }
         rule.onNodeWithText("An update is available").performScrollTo().assertIsDisplayed()
         save("updates-en-available")
-        rule.onNodeWithText("Download APK").performScrollTo().performClick()
+        rule.onNodeWithText("Download & install").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(1, downloads) }
         rule.onNodeWithText("Include prereleases").performScrollTo().performClick()
-        rule.onNodeWithText("Download APK").assertDoesNotExist()
+        rule.onNodeWithText("Download & install").assertDoesNotExist()
         rule.onNodeWithText("Checking GitHub Releases…").assertIsDisplayed()
     }
 
@@ -65,9 +70,9 @@ class UpdatesScreenTest {
             )
         rule.setContent { Ts3MobileTheme(false) { UpdatesScreen(state.value, installed, {}, {}, {}, {}, {}, {}) } }
         rule.onNodeWithText("Your installed version is current or newer").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Download APK").assertDoesNotExist()
+        rule.onNodeWithText("Download & install").assertDoesNotExist()
         rule.runOnIdle { state.value = state.value.copy(check = UpdateCheck.Complete(updateUiRelease().copy(versionCode = 13))) }
-        rule.onNodeWithText("Download APK").assertDoesNotExist()
+        rule.onNodeWithText("Download & install").assertDoesNotExist()
     }
 
     @Test fun failuresAndUnavailablePreferencesCannotLookLikeSuccessfulChecks() {
@@ -77,7 +82,7 @@ class UpdatesScreenTest {
         rule.setContent { Ts3MobileTheme(false) { UpdatesScreen(state.value, installed, {}, {}, { retries++ }, {}, {}, {}) } }
         rule.onNodeWithText("Could not reach GitHub. Check your connection and try again.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Your installed version is current or newer").assertDoesNotExist()
-        rule.onNodeWithText("Download APK").assertDoesNotExist()
+        rule.onNodeWithText("Download & install").assertDoesNotExist()
         rule.runOnIdle { state.value = UpdateState(preferenceStatus = UpdatePreferenceStatus.READ_FAILED) }
         rule.onNodeWithText("Include prereleases").assertIsNotEnabled()
         rule.onNodeWithText("Check again").assertIsNotEnabled()
@@ -115,7 +120,7 @@ class UpdatesScreenTest {
             }
         }
         val backTop = rule.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot.top
-        rule.onNodeWithText("下载 APK").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("下载并安装").performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("展开更新说明").performScrollTo().performClick()
         repeat(3) { rule.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
         rule.onNodeWithContentDescription("返回").assertIsDisplayed()
@@ -243,8 +248,48 @@ class UpdatesScreenTest {
         rule.onNodeWithText("Show less").assertDoesNotExist()
         rule.onNodeWithText("Checking GitHub Releases…").performScrollTo().assertIsDisplayed()
         rule.runOnIdle { state.value = state.value.copy(check = UpdateCheck.Complete(updateUiRelease().copy(versionCode = 16))) }
-        rule.onNodeWithText("Download APK").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Download & install").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Show less").assertDoesNotExist()
+    }
+
+    @Test fun inAppInstallProgressPermissionAndFailureFallbackStayReachable() {
+        val release = updateUiRelease()
+        val installState = mutableStateOf<UpdateInstallState>(UpdateInstallState.Downloading(release, 5_000_000L, 10_000_000L))
+        var cancels = 0
+        var permissionRequests = 0
+        var browserDownloads = 0
+        rule.setContent {
+            Ts3MobileTheme(false) {
+                UpdatesScreen(
+                    state = UpdateState(preferenceStatus = UpdatePreferenceStatus.SAVED, check = UpdateCheck.Complete(release)),
+                    installed = installed,
+                    onSelect = {},
+                    onCheck = {},
+                    onRetryPreference = {},
+                    onReleasePage = {},
+                    onDownload = {},
+                    onClose = {},
+                    installState = installState.value,
+                    onCancelInstall = { cancels++ },
+                    onOpenInstallPermission = { permissionRequests++ },
+                    onBrowserDownload = { browserDownloads++ },
+                )
+            }
+        }
+        rule.onNodeWithText("Downloading update… 50%", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals(1, cancels)
+            installState.value = UpdateInstallState.PermissionRequired(release, File("cached.apk"), promptPending = false)
+        }
+        rule.onNodeWithText("Allow app installs").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals(1, permissionRequests)
+            installState.value = UpdateInstallState.Failed(release, UpdateInstallFailure.NETWORK)
+        }
+        rule.onNodeWithText("Try again").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Download in browser").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, browserDownloads) }
     }
 
     @Test fun unsupportedAndroidDisablesDownloadAndDifferentSigningExplainsCompatibility() {
@@ -274,6 +319,147 @@ class UpdatesScreenTest {
                 "Do not uninstall or clear app data to resolve this.",
         ).performScrollTo().assertIsDisplayed()
     }
+
+    @Test fun starCalloutAppearsWhenRepositoryCallbackIsProvided() {
+        var repositoryOpens = 0
+        rule.setContent {
+            Ts3MobileTheme(false) {
+                UpdatesScreen(
+                    UpdateState(preferenceStatus = UpdatePreferenceStatus.SAVED, check = UpdateCheck.Complete(updateUiRelease())),
+                    installed,
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    onOpenRepository = { repositoryOpens++ },
+                )
+            }
+        }
+        rule.onNodeWithText("Star on GitHub").performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, repositoryOpens) }
+    }
+
+    @Test fun bilingualReleaseNotesMatchDeviceLocaleAndCanToggleInReader() {
+        val bilingualNotes =
+            """
+            [English](#english) · [简体中文](#简体中文)
+
+            <!-- lang:en -->
+            ## English
+
+            - English release highlight.
+
+            ---
+
+            <!-- lang:zh -->
+            ## 简体中文
+
+            - 中文更新重点说明。
+            """.trimIndent()
+        rule.setContent {
+            val base = LocalContext.current
+            val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.US) }
+            CompositionLocalProvider(
+                LocalContext provides base.createConfigurationContext(config),
+                LocalConfiguration provides config,
+            ) {
+                Ts3MobileTheme(false) {
+                    UpdatesScreen(
+                        UpdateState(
+                            preferenceStatus = UpdatePreferenceStatus.SAVED,
+                            check = UpdateCheck.Complete(updateUiRelease().copy(notes = bilingualNotes)),
+                        ),
+                        installed,
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Show full notes").performScrollTo()
+        rule.runOnIdle {
+            val previewText = renderedNotesText()
+            assertTrue(previewText.contains("English release highlight."))
+            assertFalse(previewText.contains("中文更新重点说明"))
+        }
+        rule.onNodeWithText("Show full notes").performClick()
+        rule.onNodeWithText("English").assertIsDisplayed()
+        rule.onNodeWithText("简体中文").assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            val zhText = renderedNotesText()
+            assertTrue(zhText.contains("中文更新重点说明"))
+            assertFalse(zhText.contains("English release highlight."))
+        }
+        rule.onNodeWithText("English").performClick()
+        rule.runOnIdle {
+            val enText = renderedNotesText()
+            assertTrue(enText.contains("English release highlight."))
+            assertFalse(enText.contains("中文更新重点说明"))
+        }
+    }
+
+    @Test fun chineseLocaleDefaultsToChineseSectionAndSingleLanguageHidesLanguageChips() {
+        val bilingualNotes =
+            """
+            <!-- lang:en -->
+            ## English
+            - English summary.
+            <!-- lang:zh -->
+            ## 简体中文
+            - 中文摘要内容。
+            """.trimIndent()
+        val notes = mutableStateOf(bilingualNotes)
+        rule.setContent {
+            val base = LocalContext.current
+            val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.SIMPLIFIED_CHINESE) }
+            CompositionLocalProvider(
+                LocalContext provides base.createConfigurationContext(config),
+                LocalConfiguration provides config,
+            ) {
+                Ts3MobileTheme(false) {
+                    UpdatesScreen(
+                        UpdateState(
+                            preferenceStatus = UpdatePreferenceStatus.SAVED,
+                            check = UpdateCheck.Complete(updateUiRelease().copy(notes = notes.value)),
+                        ),
+                        installed,
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("展开更新说明").performScrollTo()
+        rule.runOnIdle {
+            val previewText = renderedNotesText()
+            assertTrue(previewText.contains("中文摘要内容"))
+            assertFalse(previewText.contains("English summary."))
+        }
+        rule.onNodeWithText("展开更新说明").performClick()
+        rule.onNodeWithText("English").assertIsDisplayed()
+        rule.onNodeWithText("简体中文").assertIsDisplayed()
+        rule.runOnIdle { notes.value = "## Notes\n\n- Single language release only." }
+        rule.onNodeWithText("展开更新说明").performScrollTo().performClick()
+        rule.onNodeWithText("收起更新说明").assertIsDisplayed()
+        rule.onNodeWithText("English").assertDoesNotExist()
+        rule.onNodeWithText("简体中文").assertDoesNotExist()
+    }
+
+    private fun renderedNotesText(): String =
+        (rule.activity.window.decorView as ViewGroup)
+            .descendants
+            .filterIsInstance<TextView>()
+            .joinToString("\n") { it.text.toString() }
 
     private fun save(name: String) {
         val dir = File(rule.activity.getExternalFilesDir(null), "updates-ui").apply { mkdirs() }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -33,6 +34,7 @@ internal fun IconTile(
     icon: UiIcon,
     modifier: Modifier = Modifier,
     accented: Boolean = true,
+    animatedSpeaking: Boolean = false,
 ) {
     Surface(
         modifier = modifier.size(40.dp),
@@ -40,7 +42,17 @@ internal fun IconTile(
         color = if (accented) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         contentColor = if (accented) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
-        Box(contentAlignment = Alignment.Center) { AppIcon(icon, contentDescription = null) }
+        Box(contentAlignment = Alignment.Center) {
+            if (animatedSpeaking) {
+                SpeakingWaveIcon(
+                    contentDescription = null,
+                    tint = LocalContentColor.current,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                AppIcon(icon, contentDescription = null)
+            }
+        }
     }
 }
 
@@ -60,9 +72,10 @@ internal fun SectionLabel(
 @Composable
 internal fun connectionFieldColors() =
     OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+        focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
     )

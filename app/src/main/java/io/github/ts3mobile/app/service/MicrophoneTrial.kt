@@ -32,6 +32,8 @@ internal interface MicrophoneTrialSource : AutoCloseable {
 
     fun start(settings: MicrophoneSettings)
 
+    fun reconfigure(settings: MicrophoneSettings) = Unit
+
     fun requestStop() = Unit
 
     fun reading(): MicrophoneTrialState
@@ -45,6 +47,10 @@ internal class LocalMicrophoneTrialSource(private val capture: OpusMicrophoneCap
     override fun start(settings: MicrophoneSettings) {
         capture.configure(settings, volumeGate = true)
         capture.start()
+    }
+
+    override fun reconfigure(settings: MicrophoneSettings) {
+        capture.configure(settings, volumeGate = true)
     }
 
     override fun requestStop() = capture.requestStop()
@@ -90,6 +96,11 @@ internal class MicrophoneTrial(
                     source == null && startingToken == null && pendingStop?.isCompleted != false
                 }
             }
+
+    fun reconfigure(settings: MicrophoneSettings) {
+        val active = synchronized(lifecycleLock) { source } ?: return
+        runCatching { active.reconfigure(settings) }
+    }
 
     fun start(settings: MicrophoneSettings) {
         if (captureDispatcher == null) {

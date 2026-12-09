@@ -1,15 +1,24 @@
 package io.github.ts3mobile.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.AudioDiagnosticStatus
@@ -71,22 +80,42 @@ internal fun DiagnosticsPanel(
             }
         }
 
+        var showCounters by rememberSaveable { mutableStateOf(false) }
         SettingsSection(stringResource(R.string.diagnostics_title), UiIcon.Server) {
-            SettingsReadout(stringResource(R.string.diagnostics_uptime), formatDuration(diagnostics.uptimeMs))
-            SettingsReadout(stringResource(R.string.diagnostics_connection_attempts), diagnostics.connectionAttempts.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_reconnect_attempts), diagnostics.reconnectAttempts.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_successful_connections), diagnostics.successfulConnections.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_failed_connections), diagnostics.failedConnections.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_retryable_failures), diagnostics.retryableFailures.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_voice_frames_received), diagnostics.voiceFramesReceived.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_voice_frames_dropped), diagnostics.voiceFramesDropped.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_microphone_errors), diagnostics.microphoneErrors.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_channel_join_attempts), diagnostics.channelJoinAttempts.toString())
-            SettingsReadout(stringResource(R.string.diagnostics_channel_join_failures), diagnostics.channelJoinFailures.toString())
-            SettingsReadout(
-                stringResource(R.string.diagnostics_last_failure),
-                diagnostics.lastFailure?.name ?: stringResource(R.string.diagnostics_no_failure),
-            )
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { showCounters = !showCounters }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.diagnostics_counters_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(if (showCounters) R.string.audio_device_hide_details else R.string.audio_device_show_details),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (showCounters) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsReadout(stringResource(R.string.diagnostics_uptime), formatDuration(diagnostics.uptimeMs))
+                SettingsReadout(stringResource(R.string.diagnostics_connection_attempts), diagnostics.connectionAttempts.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_reconnect_attempts), diagnostics.reconnectAttempts.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_successful_connections), diagnostics.successfulConnections.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_failed_connections), diagnostics.failedConnections.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_retryable_failures), diagnostics.retryableFailures.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_voice_frames_received), diagnostics.voiceFramesReceived.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_voice_frames_dropped), diagnostics.voiceFramesDropped.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_microphone_errors), diagnostics.microphoneErrors.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_channel_join_attempts), diagnostics.channelJoinAttempts.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_channel_join_failures), diagnostics.channelJoinFailures.toString())
+                SettingsReadout(
+                    stringResource(R.string.diagnostics_last_failure),
+                    diagnostics.lastFailure?.name ?: stringResource(R.string.diagnostics_no_failure),
+                )
+            }
         }
     }
 }

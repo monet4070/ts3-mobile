@@ -10,10 +10,11 @@
     <string name="ptt_overlay_collapse">Tap to collapse · Drag to move</string>
     <string name="ptt_overlay_close">Close floating PTT</string>
     <string name="settings_floating_ptt">Floating PTT</string>
-    <string name="settings_floating_ptt_summary">Talk and see who’s speaking over other apps</string>
     <string name="ptt_settings_display">Display</string>
     <string name="ptt_auto_show">Auto-show when leaving the app</string>
     <string name="ptt_auto_show_summary">From a joined channel, go Home or use Back on the main screen (Android 12+). The mic must be idle and stays off.</string>
+    <string name="ptt_auto_show_needs_permission_summary">Preference saved; takes effect once overlay permission is allowed.</string>
+    <string name="ptt_show_reason_permission">Allow overlay permission above before showing the floating button</string>
     <string name="ptt_minimal_style">Minimal overlay</string>
     <string name="ptt_style_title">Overlay style</string>
     <string name="ptt_standard_style">Standard overlay</string>

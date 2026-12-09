@@ -14,13 +14,15 @@ internal class MicrophoneFeedback(
 ) {
     fun captureChanged(
         capture: MicrophoneCaptureState,
-        sendingEnabled: Boolean,
+        enabledMode: MicrophoneMode?,
     ) {
+        val transmissionMode = enabledMode.takeIf { capture.transmitting }
         state.update {
             val previouslyRecording = it.actualAudioDevices.recording
             it.copy(
                 isCapturing = capture.capturing,
-                isTransmitting = sendingEnabled && capture.transmitting,
+                isTransmitting = transmissionMode != null,
+                transmissionMode = transmissionMode,
                 echoCancellationState = capture.echoCancellation,
                 actualAudioDevices =
                     it.actualAudioDevices.copy(

@@ -87,6 +87,23 @@ class MicrophoneTrialTest {
             assertTrue(trial.stop())
         }
 
+    @Test fun reconfigureUpdatesRunningSourceInPlaceAndIsSafeWhileIdle() =
+        runTest {
+            val capture = SampleSource()
+            val trial = MicrophoneTrial(this) { capture }
+            val initial = MicrophoneSettings(volumePercent = 100, gateThresholdDb = -40)
+            val updated = MicrophoneSettings(volumePercent = 140, gateThresholdDb = -32, noiseSuppression = false)
+            trial.reconfigure(updated)
+            assertNull(capture.settings)
+            trial.start(initial)
+            assertEquals(initial, capture.settings)
+            trial.reconfigure(updated)
+            assertEquals(updated, capture.settings)
+            assertTrue(capture.isCapturing)
+            assertEquals(0, capture.closes)
+            assertTrue(trial.stop())
+        }
+
     @Test fun asyncDispatcherOffloadsStartAndCloseAndStopAndAwaitTracksRelease() =
         runBlocking {
             val started = CountDownLatch(1)
@@ -292,6 +309,10 @@ class MicrophoneTrialTest {
             startError?.let { throw it }
             this.settings = settings
             isCapturing = true
+        }
+
+        override fun reconfigure(settings: MicrophoneSettings) {
+            this.settings = settings
         }
 
         override fun reading() = MicrophoneTrialState(MicrophoneTrialPhase.RUNNING, device)

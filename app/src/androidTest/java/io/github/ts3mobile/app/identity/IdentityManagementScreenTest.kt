@@ -37,7 +37,11 @@ class IdentityManagementScreenTest {
         val label = "Password (at least 12 characters)"
         val create = rule.onNodeWithText("Create encrypted backup")
         rule.onNodeWithText(label).assertDoesNotExist()
-        rule.onNodeWithText("UID: synthetic-uid").assertDoesNotExist()
+        rule.onNodeWithText("UID: synthetic-uid").assertIsDisplayed()
+        create.performScrollTo().performClick()
+        rule.onNodeWithText(label).performScrollTo().performTextInput("short")
+        rule.onNodeWithText("Choose where to save").assertIsNotEnabled()
+        rule.onNodeWithText("Cancel").performClick()
         create.performScrollTo().performClick()
         rule.onNodeWithText(label).performScrollTo().performTextInput("synthetic passphrase")
         rule.onNodeWithText("Confirm password").performScrollTo().performTextInput("synthetic passphrase")
@@ -49,8 +53,6 @@ class IdentityManagementScreenTest {
         rule.onNodeWithText("Cancel").performClick()
         rule.runOnIdle { state.value = state.value.copy(status = IdentityExportStatus.VERIFIED, exported = summary) }
         rule.onNodeWithText("Backup saved and verified").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("View identity details").performScrollTo().performClick()
-        rule.onNodeWithText("UID: synthetic-uid").assertIsDisplayed()
     }
 
     @Test fun connectionWorkAndUnreadableIdentityDisableExportEvenWhenUiHasASummary() {

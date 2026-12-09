@@ -8,9 +8,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** One bounded operation at a time; visual preferences have no service or audio collaborator. */
-internal class ThemePreferenceController(private val scope: CoroutineScope, private val store: ThemePreferenceStore) : AutoCloseable {
+internal class ThemePreferenceController(
+    private val scope: CoroutineScope,
+    private val store: ThemePreferenceStore,
+    initialMode: ThemeMode = ThemeMode.LIGHT,
+    private val onModeConfirmed: (ThemeMode) -> Unit = {},
+) : AutoCloseable {
     private val lock = Any()
-    private val mutable = MutableStateFlow(ThemePreferenceState())
+    private val mutable = MutableStateFlow(ThemePreferenceState(mode = initialMode))
     val state = mutable.asStateFlow()
     private var closed = false
     private var operation: Job? = null
@@ -52,7 +57,16 @@ internal class ThemePreferenceController(private val scope: CoroutineScope, priv
             scope.launch {
                 try {
                     val mode = store.read()
-                    synchronized(lock) { if (!closed) mutable.value = ThemePreferenceState(mode, ThemePreferenceStatus.SAVED) }
+                    val confirmed =
+                        synchronized(lock) {
+                            if (closed) {
+                                false
+                            } else {
+                                mutable.value = ThemePreferenceState(mode, ThemePreferenceStatus.SAVED)
+                                true
+                            }
+                        }
+                    if (confirmed) onModeConfirmed(mode)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     synchronized(lock) { if (!closed) mutable.value = mutable.value.copy(status = ThemePreferenceStatus.READ_FAILED) }
@@ -71,12 +85,17 @@ internal class ThemePreferenceController(private val scope: CoroutineScope, priv
             scope.launch {
                 try {
                     store.write(mode, shouldReset)
-                    synchronized(lock) {
-                        if (!closed) {
-                            pendingReset = false
-                            mutable.value = ThemePreferenceState(mode, ThemePreferenceStatus.SAVED)
+                    val confirmed =
+                        synchronized(lock) {
+                            if (closed) {
+                                false
+                            } else {
+                                pendingReset = false
+                                mutable.value = ThemePreferenceState(mode, ThemePreferenceStatus.SAVED)
+                                true
+                            }
                         }
-                    }
+                    if (confirmed) onModeConfirmed(mode)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     synchronized(lock) { if (!closed) mutable.value = ThemePreferenceState(mode, ThemePreferenceStatus.WRITE_FAILED) }

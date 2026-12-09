@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
+internal const val MAX_RELEASE_NOTES_LENGTH = 16_000
+
 internal data class ReleaseAsset(val name: String, val url: String, val digest: String?)
 
 internal data class GitHubRelease(
@@ -44,7 +46,7 @@ internal fun parseGitHubRelease(
         release.getBoolean("prerelease"),
         release.getString("published_at"),
         page,
-        release.optString("body").takeUnless { it == "null" }.orEmpty().take(8_000),
+        release.optString("body").takeUnless { it == "null" }.orEmpty().take(MAX_RELEASE_NOTES_LENGTH),
         (0 until assets.length()).map { index ->
             val asset = assets.getJSONObject(index)
             ReleaseAsset(

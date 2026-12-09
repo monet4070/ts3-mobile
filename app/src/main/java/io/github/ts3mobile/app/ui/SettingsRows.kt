@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +22,32 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+internal enum class SettingsBadgeTone { OK, WARNING, ERROR, NEUTRAL }
+
+@Composable
+internal fun SettingsStatusBadge(
+    text: String,
+    tone: SettingsBadgeTone,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val (container, content) =
+        when (tone) {
+            SettingsBadgeTone.OK -> colors.secondaryContainer to colors.onSecondaryContainer
+            SettingsBadgeTone.WARNING -> colors.tertiaryContainer to colors.onTertiaryContainer
+            SettingsBadgeTone.ERROR -> colors.errorContainer to colors.onErrorContainer
+            SettingsBadgeTone.NEUTRAL -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+        }
+    Surface(modifier = modifier, shape = MaterialTheme.shapes.small, color = container) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+        )
+    }
+}
+
 @Composable
 internal fun SettingsToggleRow(
     title: String,
@@ -29,14 +57,21 @@ internal fun SettingsToggleRow(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val alpha = if (enabled) 1f else 0.48f
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                )
+            }
         }
         Switch(checked, onCheckedChange = null, enabled = enabled)
     }

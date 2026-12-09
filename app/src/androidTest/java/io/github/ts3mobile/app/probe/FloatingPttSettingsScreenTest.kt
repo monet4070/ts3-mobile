@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -70,11 +71,42 @@ class FloatingPttSettingsScreenTest {
                 )
             }
         }
-        val toggle = rule.onNodeWithText(rule.activity.getString(R.string.ptt_auto_show))
+        val toggle = rule.onNodeWithText(rule.activity.getString(R.string.ptt_auto_show)).performScrollTo()
         toggle.assertIsOff().performClick()
         toggle.assertIsOn()
         toggle.performClick()
         toggle.assertIsOff()
+    }
+
+    @Test fun livePreviewReactsToStyleAndExpandsListeningMuteOnTap() {
+        val style = mutableStateOf(FloatingPttStyle.STANDARD)
+        rule.setContent {
+            Ts3MobileTheme {
+                FloatingPttSettingsScreen(
+                    overlayAllowed = true,
+                    channelReady = false,
+                    onBack = {},
+                    onPermissionSettings = {},
+                    onShow = {},
+                    autoShow = false,
+                    onAutoShowChanged = {},
+                    style = style.value,
+                    onStyleChanged = { style.value = it },
+                    notificationBlock = null,
+                    onNotificationSettings = {},
+                )
+            }
+        }
+        val speakerLabel = rule.activity.getString(R.string.ptt_live_preview_sample_speaker)
+        rule.onNodeWithTag(FLOATING_PTT_LIVE_PREVIEW_PILL_TAG).assertIsDisplayed()
+        rule.onNodeWithText(speakerLabel).assertIsDisplayed()
+        rule.onNodeWithTag(FLOATING_PTT_LIVE_PREVIEW_MUTE_TAG).assertDoesNotExist()
+
+        rule.onNodeWithTag(FLOATING_PTT_LIVE_PREVIEW_PILL_TAG).performClick()
+        rule.onNodeWithTag(FLOATING_PTT_LIVE_PREVIEW_MUTE_TAG).assertIsDisplayed().performClick()
+
+        rule.onNodeWithText(rule.activity.getString(R.string.ptt_minimal_style)).performScrollTo().performClick()
+        rule.onNodeWithText(speakerLabel).assertDoesNotExist()
     }
 
     @Test fun bothStylesCanBeSelectedWithoutArmingTheOverlay() {

@@ -20,6 +20,7 @@ import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
 import io.github.ts3mobile.app.ui.guideRoute
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
+import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 
 /** Private in-memory operation survives rotation, never process death or SavedStateHandle. */
 internal class IdentityManagementViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,6 +83,7 @@ class IdentityManagementActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val desktopImportEnabled = resources.getBoolean(R.bool.desktop_identity_import_enabled)
         enableEdgeToEdge()
+        applyInitialWindowTheme()
         setContent {
             ApplicationTheme {
                 val state by model.exports.state.collectAsStateWithLifecycle()

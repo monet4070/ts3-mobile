@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -22,9 +25,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.service.ParticipantAudioSettings
+import io.github.ts3mobile.app.service.audioControlKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,7 +61,7 @@ class SessionLayoutTest {
         rule.onNodeWithText("Close").performClick()
         rule.onNodeWithContentDescription("Push to talk").performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.onNodeWithContentDescription("Away and status").performClick()
-        rule.onNodeWithText("Apply status").assertIsDisplayed()
+        rule.onNodeWithText("Set away").assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(true, false, true, false), fixture.transmission) }
     }
 
@@ -101,8 +108,7 @@ class SessionLayoutTest {
     @Test fun narrowMicrophoneSelectorUsesItsActualAvailableWidth() {
         val fixture = UiFixture(connected = true)
         rule.setContent { Box(Modifier.width(320.dp)) { fixture.Render() } }
-        rule.onNodeWithText("Microphone").assertIsDisplayed()
-        rule.onNodeWithText("Hold").performClick()
+        rule.onNodeWithText("Hold").assertIsDisplayed().performClick()
         rule.onNodeWithText("Gate").performClick()
         assertTextFits("Gate")
         rule.runOnIdle { assertEquals(MicrophoneMode.VOLUME_GATE, fixture.state.value.microphoneMode) }
@@ -117,6 +123,67 @@ class SessionLayoutTest {
         if (usesMenu) rule.onNodeWithText("音量门控").assertIsDisplayed().performClick()
         listOf("关闭", "按住", "常开", "音量门控").forEach { assertTextFits(it, inPopup = usesMenu) }
         savePreview("session-gate-zh", inPopup = usesMenu)
+    }
+
+    @Test fun liveSpeakerRailReflectsActiveVoiceAndOwnTransmission() {
+        val fixture = UiFixture(connected = true)
+        fixture.state.value =
+            fixture.state.value.copy(
+                snapshot =
+                    fixture.state.value.snapshot.copy(
+                        participants = fixture.state.value.snapshot.participants.map { it.copy(isTalking = false) },
+                    ),
+            )
+        rule.setContent { fixture.Render() }
+        rule.onNodeWithContentDescription("Adjust volume for Sam").assert(!hasStateDescription("Talking"))
+        rule.onNodeWithContentDescription("Me").assert(!hasStateDescription("Talking"))
+
+        rule.runOnIdle {
+            fixture.state.value = fixture.state.value.copy(activeSpeakerIds = setOf(2), isTransmitting = true)
+        }
+        rule.onNodeWithContentDescription("Adjust volume for Sam").assert(hasStateDescription("Talking"))
+        rule.onNodeWithContentDescription("Me").assert(hasStateDescription("Talking"))
+    }
+
+    @Test fun stagePillVolumeBarTracksContinuousDrag() {
+        val fixture = UiFixture(connected = true)
+        rule.setContent { fixture.Render() }
+        rule.onNodeWithContentDescription("Adjust volume for Sam").performClick()
+        rule.onNode(
+            hasContentDescription("Adjust volume for Sam") and
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress),
+        ).performTouchInput {
+            swipeRight(startX = width * 0.25f, endX = width * 0.85f, durationMillis = 120L)
+        }
+        rule.runOnIdle {
+            val updated = fixture.state.value.participantAudioSettings.values.single().volumePercent
+            assertTrue("Expected volume > 140 after right drag, got $updated", updated > 140)
+        }
+    }
+
+    @Test fun channelMemberRowShowsOnlyCustomizedLocalVolumeOrMute() {
+        val fixture = UiFixture(connected = true)
+        val samKey = fixture.state.value.snapshot.participants[1].audioControlKey()
+        rule.setContent { fixture.Render() }
+        rule.onNodeWithText("100%").assertDoesNotExist()
+        rule.onNodeWithText("Muted").assertDoesNotExist()
+
+        rule.runOnIdle {
+            fixture.state.value =
+                fixture.state.value.copy(
+                    participantAudioSettings = mapOf(samKey to ParticipantAudioSettings(volumePercent = 145)),
+                )
+        }
+        rule.onNodeWithText("145%").assertIsDisplayed()
+
+        rule.runOnIdle {
+            fixture.state.value =
+                fixture.state.value.copy(
+                    participantAudioSettings = mapOf(samKey to ParticipantAudioSettings(volumePercent = 145, muted = true)),
+                )
+        }
+        rule.onNodeWithText("Muted").assertIsDisplayed()
+        rule.onNodeWithText("145%").assertDoesNotExist()
     }
 
     private fun assertTextFits(

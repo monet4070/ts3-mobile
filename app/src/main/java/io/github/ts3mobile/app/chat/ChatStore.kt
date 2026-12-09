@@ -254,10 +254,22 @@ class ChatStore(
                 else -> return null
             }
         val bounded = event.body.boundedText(MAX_TEXT_EVENT_BYTES)
+        val invokerId = event.invokerId
+        val resolvedChannelId =
+            if (event.mode == TextTargetMode.CHANNEL) {
+                event.targetId ?: current.binding?.channelId?.takeIf { channelId ->
+                    channelId > 0 &&
+                        !current.switching &&
+                        invokerId != null &&
+                        directory.isInChannel(invokerId, event.invokerUid, channelId)
+                }
+            } else {
+                null
+            }
         val incoming =
             message(
                 ChatMessageKind.INCOMING,
-                if (event.mode == TextTargetMode.CHANNEL) event.targetId else null,
+                resolvedChannelId,
                 event.invokerName?.boundedText(256),
                 bounded,
             )

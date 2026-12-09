@@ -7,6 +7,20 @@ import org.junit.Test
 
 class ChannelRestoreTrackerTest {
     @Test
+    fun fileBrowserUsesPasswordOnlyForTheCurrentConfirmedVisit() {
+        val tracker = ChannelRestoreTracker()
+        tracker.rememberManualJoin(7, "fixture-password")
+        assertEquals("fixture-password", tracker.passwordForCurrentVisit(7))
+        assertEquals("", tracker.passwordForCurrentVisit(8))
+        tracker.beginRestore()
+        assertEquals("", tracker.passwordForCurrentVisit(7))
+        tracker.endRestore()
+        tracker.rememberSnapshot(8)
+        tracker.rememberSnapshot(7)
+        assertEquals("", tracker.passwordForCurrentVisit(7))
+    }
+
+    @Test
     fun remembersObservedChannelAndKeepsPendingTarget() {
         val tracker = ChannelRestoreTracker()
         tracker.rememberSnapshot(10)

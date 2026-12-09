@@ -33,6 +33,9 @@ internal class ProbeOverlay(
     private val minimalStyle: Boolean = false,
     private val windowVisibilityChanged: ((Boolean) -> Unit)? = null,
     private val restoreTalk: (() -> Unit)? = null,
+    private val togglePlaybackMute: (() -> Unit)? = null,
+    private val edgeSnap: Boolean = true,
+    private val idleOpacityPercent: Int = FLOATING_PTT_DEFAULT_OPACITY,
 ) {
     private val windowContext by lazy {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -43,8 +46,7 @@ internal class ProbeOverlay(
         }
     }
     private val manager by lazy { windowContext.getSystemService(WindowManager::class.java) }
-    private val preferences by lazy { context.floatingPttPreferences() }
-    private var dock: OverlayDock? = null
+    private val preferences by lazy { FloatingPttPlacementPreferences(context.floatingPttPreferences()) }
     private var card: ProbeOverlayCard? = null
     private var layout: WindowManager.LayoutParams? = null
     private var active: Long? = null
@@ -67,6 +69,7 @@ internal class ProbeOverlay(
                     minimalStyle,
                     windowVisibilityChanged?.let { ::visibilityChanged },
                     restoreTalk,
+                    togglePlaybackMute,
                 )
             val params = buildLayout()
             attachGestures(view, params)
@@ -74,6 +77,7 @@ internal class ProbeOverlay(
             layout = params
             view.renderDetails(details())
             view.render(statusLabel, statusActive, statusTransmitting)
+            applyOpacity(view)
             placeAtDock(view, params)
             manager.addView(view, params)
             true
@@ -116,7 +120,11 @@ internal class ProbeOverlay(
             if (view.reconnecting || view.listenOnly) return@setOnTouchListener false
             if (view.mode != null && view.mode != MicrophoneMode.PUSH_TO_TALK) return@setOnTouchListener false
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (event.pointerCount == 1 && target.isShown && active == null) active = press()
+                MotionEvent.ACTION_DOWN ->
+                    if (event.pointerCount == 1 && target.isShown && active == null) {
+                        active = press()
+                        applyOpacity(view)
+                    }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP, MotionEvent.ACTION_OUTSIDE -> cancel()
                 MotionEvent.ACTION_MOVE -> if (event.x !in 0f..target.width.toFloat() || event.y !in 0f..target.height.toFloat()) cancel()
             }
@@ -125,6 +133,7 @@ internal class ProbeOverlay(
         view.handle.setOnClickListener {
             if (active == null) {
                 view.expand(!view.expanded)
+                applyOpacity(view)
                 placeAtDock(view, params)
                 update(view, params)
             }
@@ -182,9 +191,15 @@ internal class ProbeOverlay(
         view: ProbeOverlayCard,
         params: WindowManager.LayoutParams,
     ) {
-        val anchor = limits(view, safeBounds()).snap(OverlayPosition(params.x, params.y))
-        dock = anchor
-        preferences.edit().putBoolean("right", anchor.right).putFloat("height", anchor.height).apply()
+        val bounds = safeBounds()
+        val landscape = bounds.width() > bounds.height()
+        val overlayLimits = limits(view, bounds)
+        val position = OverlayPosition(params.x, params.y)
+        if (edgeSnap) {
+            preferences.save(landscape, overlayLimits.snap(position))
+        } else {
+            preferences.save(landscape, overlayLimits.captureFree(position))
+        }
         placeAtDock(view, params)
         update(view, params)
     }
@@ -194,14 +209,16 @@ internal class ProbeOverlay(
         params: WindowManager.LayoutParams,
     ) {
         val bounds = safeBounds()
+        val landscape = bounds.width() > bounds.height()
         params.width = minOf(view.preferredWidth(), bounds.width().coerceAtLeast(1))
         view.measure(
             View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(bounds.height().coerceAtLeast(1), View.MeasureSpec.AT_MOST),
         )
         params.height = view.measuredHeight
-        val anchor = dock ?: OverlayDock(preferences.getBoolean("right", true), preferences.getFloat("height", .5f))
-        val position = limits(view, bounds).place(anchor)
+        val overlayLimits = limits(view, bounds)
+        val position =
+            if (edgeSnap) overlayLimits.place(preferences.dock(landscape)) else overlayLimits.placeFree(preferences.free(landscape))
         params.x = position.left
         params.y = position.top
     }
@@ -281,7 +298,12 @@ internal class ProbeOverlay(
         card?.let {
             it.renderDetails(details())
             it.render(label, activeTone, transmitting)
+            applyOpacity(it)
         }
+    }
+
+    private fun applyOpacity(view: ProbeOverlayCard) {
+        view.alpha = floatingPttOpacity(idleOpacityPercent, view.expanded, statusActive || statusTransmitting || active != null)
     }
 
     fun hide() {
@@ -300,5 +322,6 @@ internal class ProbeOverlay(
         val token = active ?: return
         active = null
         release(token)
+        card?.let(::applyOpacity)
     }
 }

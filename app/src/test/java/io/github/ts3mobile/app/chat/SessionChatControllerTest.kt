@@ -224,6 +224,36 @@ class SessionChatControllerTest {
             assertTrue(saved.last().outgoing)
         }
 
+    @Test fun archiveRecordsOmittedTargetChannelMessageOnlyWhenSenderIsConfirmedInCurrentChannel() =
+        runTest {
+            val history = ChatHistoryController(backgroundScope, FixtureHistoryStore())
+            val client = FakeClient()
+            val chat = SessionChatController(this, history = history)
+            val account = checkNotNull(ChatHistoryAccount.parse("voice.example.com", 9987, "own-uid"))
+            val inCurrentChannel = Ts3Participant(11, 10, "Fixture", false, false, false, "fixture-uid")
+            val inOtherChannel = Ts3Participant(12, 20, "Other", false, false, false, "other-uid")
+            val omittedTarget = Ts3TextEvent(TextTargetMode.CHANNEL, null, 11, "fixture-uid", "Fixture", "confirmed omitted target")
+            runCurrent()
+            assertTrue(history.setEnabled(true))
+            chat.begin(binding.scope)
+            chat.bindWithHistory(binding, client, false, listOf(inCurrentChannel, inOtherChannel), account) { true }
+            chat.receive(binding.scope, binding.attempt, omittedTarget)
+            chat.receive(
+                binding.scope,
+                binding.attempt,
+                omittedTarget.copy(invokerId = 12, invokerUid = "other-uid", body = "wrong channel"),
+            )
+            chat.receive(binding.scope, binding.attempt, omittedTarget.copy(invokerUid = "stale-uid", body = "wrong uid"))
+            chat.bindWithHistory(binding, client, true, listOf(inCurrentChannel, inOtherChannel), account) { true }
+            chat.receive(binding.scope, binding.attempt, omittedTarget.copy(body = "during switch"))
+            runCurrent()
+            advanceTimeBy(61)
+            runCurrent()
+            val saved = history.read(account.ownUid)
+            assertEquals(listOf("confirmed omitted target"), saved.map { it.body })
+            assertEquals(listOf(ChatHistoryRoom.Channel(10)), saved.map { it.conversation.room })
+        }
+
     private class FakeClient : Ts3SessionClient {
         val bodies = mutableListOf<String>()
         val targets = mutableListOf<TextTarget>()

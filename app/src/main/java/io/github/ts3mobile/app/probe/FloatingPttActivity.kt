@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -30,6 +31,7 @@ import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
 import io.github.ts3mobile.app.ui.guideRoute
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
+import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 
 internal class FloatingPttActivity : ComponentActivity() {
     private var session by mutableStateOf<TeamSpeakService.SessionBinder?>(null)
@@ -37,6 +39,8 @@ internal class FloatingPttActivity : ComponentActivity() {
     private var notificationBlock by mutableStateOf<FloatingPttNotificationBlock?>(null)
     private var autoShow by mutableStateOf(false)
     private var style by mutableStateOf(FloatingPttStyle.STANDARD)
+    private var edgeSnap by mutableStateOf(true)
+    private var idleOpacityPercent by mutableIntStateOf(FLOATING_PTT_DEFAULT_OPACITY)
     private var recallPending = false
     private var bound = false
     private val permissions =
@@ -62,6 +66,7 @@ internal class FloatingPttActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         recallPending = savedInstanceState == null && intent.action == ACTION_RECALL
         enableEdgeToEdge()
+        applyInitialWindowTheme()
         setContent {
             ApplicationTheme {
                 val state = session?.state?.collectAsStateWithLifecycle()?.value
@@ -78,6 +83,10 @@ internal class FloatingPttActivity : ComponentActivity() {
                         onStyleChanged = ::changeStyle,
                         notificationBlock = notificationBlock,
                         onNotificationSettings = ::openNotificationSettings,
+                        edgeSnap = edgeSnap,
+                        onEdgeSnapChanged = ::changeEdgeSnap,
+                        idleOpacityPercent = idleOpacityPercent,
+                        onIdleOpacityChanged = ::changeIdleOpacity,
                     )
                 }
             }
@@ -95,6 +104,8 @@ internal class FloatingPttActivity : ComponentActivity() {
         refreshNotificationStatus()
         autoShow = autoShowFloatingPtt
         style = floatingPttStyle
+        edgeSnap = floatingPttEdgeSnap
+        idleOpacityPercent = floatingPttIdleOpacityPercent
         recallIfReady()
     }
 
@@ -130,6 +141,17 @@ internal class FloatingPttActivity : ComponentActivity() {
     private fun changeStyle(selected: FloatingPttStyle) {
         floatingPttStyle = selected
         style = selected
+    }
+
+    private fun changeEdgeSnap(enabled: Boolean) {
+        floatingPttEdgeSnap = enabled
+        edgeSnap = enabled
+    }
+
+    private fun changeIdleOpacity(percent: Int) {
+        val clamped = percent.coerceIn(FLOATING_PTT_MIN_OPACITY, FLOATING_PTT_MAX_OPACITY)
+        floatingPttIdleOpacityPercent = clamped
+        idleOpacityPercent = clamped
     }
 
     private fun openOverlaySettings() {

@@ -4,13 +4,22 @@ import io.github.ts3mobile.app.chat.ChatBinding
 import io.github.ts3mobile.app.chat.ChatStore
 import io.github.ts3mobile.protocol.Ts3Participant
 import io.github.ts3mobile.protocol.Ts3PokeEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PokeAlertObserverTest {
@@ -115,6 +124,23 @@ class PokeAlertObserverTest {
             observer.close()
         }
 
+    @Test fun queuedPokeFeedbackCanReadVisibilityChangesWithoutDispatchingThePokeAgain() =
+        runTest {
+            val store = store()
+            val received = mutableListOf<StateFlow<Boolean>>()
+            PokeAlertObserver(backgroundScope, store.state, clearAlert = {}, onPoke = { received.add(it) }).use { observer ->
+                observer.setAppVisible(true)
+                runCurrent()
+                store.poke()
+                runCurrent()
+                assertTrue(received.single().value)
+
+                observer.setAppVisible(false)
+                runCurrent()
+                assertFalse(received.single().value)
+            }
+        }
+
     @Test fun staleAndOwnEventsCannotTriggerAnAlert() =
         runTest {
             val store = store()
@@ -147,4 +173,47 @@ class PokeAlertObserverTest {
             assertEquals(1, shown)
             assertFalse(active)
         }
+
+    @Test fun foregroundAndCloseDoNotWaitForPostingAndClearAfterItCompletes() {
+        for (closeWhilePosting in listOf(false, true)) {
+            val store = store()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val lifecycle = Executors.newSingleThreadExecutor()
+            val posting = CountDownLatch(1)
+            val finishPosting = CountDownLatch(1)
+            val clearedAfterPost = CountDownLatch(1)
+            val posted = AtomicBoolean(false)
+            val observer =
+                PokeAlertObserver(
+                    scope,
+                    store.state,
+                    showAlert = {
+                        posting.countDown()
+                        check(finishPosting.await(5, TimeUnit.SECONDS))
+                        posted.set(true)
+                    },
+                    clearAlert = { if (posted.getAndSet(false)) clearedAfterPost.countDown() },
+                )
+            try {
+                store.poke()
+                assertTrue(posting.await(3, TimeUnit.SECONDS))
+                lifecycle.submit {
+                    if (closeWhilePosting) {
+                        observer.close()
+                    } else {
+                        observer.setAppVisible(true)
+                        observer.setAppVisible(false)
+                    }
+                }.get(2, TimeUnit.SECONDS)
+                finishPosting.countDown()
+                assertTrue(clearedAfterPost.await(3, TimeUnit.SECONDS))
+                assertFalse(posted.get())
+            } finally {
+                finishPosting.countDown()
+                observer.close()
+                scope.cancel()
+                lifecycle.shutdownNow()
+            }
+        }
+    }
 }

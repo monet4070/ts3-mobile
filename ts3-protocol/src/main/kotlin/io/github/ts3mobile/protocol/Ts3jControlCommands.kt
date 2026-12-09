@@ -7,6 +7,16 @@ import com.github.manevolent.ts3j.util.Ts3String
 import java.util.concurrent.atomic.AtomicReference
 
 internal class Ts3jControlCommands(private val commands: Ts3jTextCommands) {
+    fun updateAvatarFlag(
+        version: String,
+        canSubmit: () -> Boolean,
+    ): TextSendOutcome =
+        commands.execute(
+            SingleCommand("clientupdate", ProtocolRole.CLIENT, escapedParameter("client_flag_avatar", version)),
+            5_000,
+            canSubmit,
+        )
+
     fun virtualServerUid(
         clientId: Int,
         canSubmit: () -> Boolean,

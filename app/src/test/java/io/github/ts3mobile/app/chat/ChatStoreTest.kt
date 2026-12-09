@@ -4,6 +4,7 @@ import io.github.ts3mobile.protocol.MAX_TEXT_EVENT_BYTES
 import io.github.ts3mobile.protocol.TextEventIssue
 import io.github.ts3mobile.protocol.TextSendOutcome
 import io.github.ts3mobile.protocol.TextTargetMode
+import io.github.ts3mobile.protocol.Ts3Participant
 import io.github.ts3mobile.protocol.Ts3TextEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -173,5 +174,28 @@ class ChatStoreTest {
         assertFalse(store.state.value.toString().contains("private-draft"))
         assertFalse(message.toString().contains("Fixture"))
         assertFalse(message.toString().contains("😀"))
+    }
+
+    @Test fun missingTargetChannelResolvesOnlyWhenSenderIsConfirmedInCurrentChannel() {
+        val sam = Ts3Participant(8, 10, "Sam", false, false, false, "sam-uid")
+        val otherChannelPeer = Ts3Participant(9, 20, "Morgan", false, false, false, "morgan-uid")
+        store.begin(1)
+        store.bind(1, 1, binding, switching = false, participants = listOf(sam, otherChannelPeer))
+
+        store.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 8, "sam-uid", "Sam", "confirmed"))
+        assertEquals(10, store.state.value.messages.last().channelId)
+
+        store.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 9, "morgan-uid", "Morgan", "other-channel"))
+        assertNull(store.state.value.messages.last().channelId)
+
+        store.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 8, "wrong-uid", "Sam", "uid-mismatch"))
+        assertNull(store.state.value.messages.last().channelId)
+
+        store.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, null, null, "Server", "no-invoker"))
+        assertNull(store.state.value.messages.last().channelId)
+
+        store.bind(1, 1, binding, switching = true, participants = listOf(sam))
+        store.receive(1, 1, Ts3TextEvent(TextTargetMode.CHANNEL, null, 8, "sam-uid", "Sam", "while-switching"))
+        assertNull(store.state.value.messages.last().channelId)
     }
 }

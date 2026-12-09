@@ -1,7 +1,9 @@
 package io.github.ts3mobile.protocol
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -10,12 +12,29 @@ import java.util.concurrent.atomic.AtomicReference
 internal class BoundChannelFiles(
     private val transport: Ts3jChannelFiles,
     private val channelId: Int,
+    override val supportsUpload: Boolean = false,
+    private val passwordHash: String = "",
     private val current: () -> Boolean,
 ) : ChannelFiles {
     override fun isCurrent(): Boolean = current()
 
     override suspend fun list(directory: String): ChannelFileResult<List<ChannelFileEntry>> {
-        val result = runInterruptible(Dispatchers.IO) { transport.list(channelId, directory, current) }
+        val result = runInterruptible(Dispatchers.IO) { transport.list(channelId, directory, passwordHash, current) }
+        return if (current()) result else ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED)
+    }
+
+    override suspend fun upload(
+        remotePath: String,
+        stagedFile: Path,
+        overwrite: Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ): ChannelFileResult<Unit> {
+        if (!supportsUpload) return ChannelFileResult.Failed(ChannelFileFailure.UNSUPPORTED)
+        val result =
+            withContext(Dispatchers.IO) {
+                // Cancel transfer promptly, while the bounded commit/rollback can still use this live session.
+                transport.upload(channelId, remotePath, stagedFile, overwrite, passwordHash, current, { isActive && current() }, onProgress)
+            }
         return if (current()) result else ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED)
     }
 
@@ -27,7 +46,7 @@ internal class BoundChannelFiles(
         try {
             val result =
                 runInterruptible(Dispatchers.IO) {
-                    transport.download(channelId, remotePath, privateDirectory, current).also {
+                    transport.download(channelId, remotePath, privateDirectory, passwordHash, current).also {
                         if (it is ChannelFileResult.Success) staged.set(it.value)
                     }
                 }

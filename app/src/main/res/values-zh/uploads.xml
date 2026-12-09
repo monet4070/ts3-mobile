@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_upload_action">上传文件</string>
+    <string name="channel_upload_name">文件名</string>
+    <string name="channel_upload_preparing">正在准备文件…</string>
+    <string name="channel_upload_progress">正在上传 · %1$d%%</string>
+    <string name="channel_upload_confirming">正在等待服务器完成传输…</string>
+    <string name="channel_upload_done">文件已上传</string>
+    <string name="channel_upload_overwrite_title">覆盖已有文件？</string>
+    <string name="channel_upload_overwrite_body">此目录已有名为“%1$s”的文件。确认后将覆盖原有内容。</string>
+    <string name="channel_upload_overwrite">覆盖</string>
+    <string name="channel_upload_exists">已存在同名文件或文件夹。</string>
+    <string name="channel_upload_too_large">文件超出 20 MiB 或服务器允许的大小。</string>
+    <string name="upload_permission_denied">服务器拒绝了此操作所需的权限。</string>
+    <string name="channel_files_invalid_password">服务器要求当前频道的密码。请使用频道密码重新加入后重试。</string>
+    <string name="upload_quota_exceeded">已达到服务器的文件配额或存储上限。</string>
+    <string name="upload_unavailable">此操作暂不可用。</string>
+    <string name="upload_busy">正在传输其他文件或头像，请稍后重试。</string>
+    <string name="own_avatar_title">我的头像</string>
+    <string name="own_avatar_choose">选择图片</string>
+    <string name="own_avatar_upload">上传头像</string>
+    <string name="own_avatar_clear">移除头像</string>
+    <string name="own_avatar_clear_confirm">移除</string>
+    <string name="own_avatar_clear_body">你的头像将从此服务器的成员列表中移除。</string>
+    <string name="own_avatar_working">正在处理头像…</string>
+    <string name="own_avatar_invalid_image">无法读取这张图片，请选择其他图片。</string>
+    <string name="own_avatar_too_large">头像超出允许的大小。</string>
+    <string name="own_avatar_update_failed">图片已发送，但服务器未确认头像变更。可以重新上传。</string>
+    <string name="channel_upload_replacement_unconfirmed">服务器未确认覆盖结果。请在该目录检查原文件或以 .ts3m-backup 开头的备份。</string>
+</resources>

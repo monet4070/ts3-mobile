@@ -1,24 +1,25 @@
 package io.github.ts3mobile.app.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.audio.opus.AudioInputKind
 import io.github.ts3mobile.audio.opus.AudioInputOption
+import io.github.ts3mobile.audio.opus.AudioRouteKind
+import io.github.ts3mobile.audio.opus.AudioRouteOption
 import io.github.ts3mobile.audio.opus.AudioRoutingErrorKind
 import io.github.ts3mobile.audio.opus.BuiltInMicrophonePosition
 
@@ -29,57 +30,109 @@ internal fun AudioDeviceSettingsScreen(
     onOutputSelected: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
-    val routing = state.audioRouting
-    val context = LocalContext.current
     SettingsPage(R.string.audio_device_settings_title, onBack) {
-        SettingsSection(stringResource(R.string.audio_device_input_title), UiIcon.Mic) {
-            if (routing.selectedRoute.bluetoothCall) {
-                ListItem(headlineContent = { Text(stringResource(R.string.audio_device_bluetooth_call_mic)) })
-            } else {
-                Column(Modifier.selectableGroup()) {
-                    routing.input.routes.labeledInputs(context).forEach { (device, label) ->
-                        key(device.id) {
-                            DeviceChoice(label, device.id == routing.input.selectedId) { onInputSelected(device.id) }
-                        }
-                    }
-                }
-                routing.input.error?.let { error ->
-                    val message =
-                        if (error == AudioRoutingErrorKind.DEVICE_DISCONNECTED) {
-                            R.string.audio_device_input_disconnected
-                        } else {
-                            R.string.audio_device_input_unavailable
-                        }
-                    Text(stringResource(message), color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-        SettingsSection(stringResource(R.string.audio_device_output_title), UiIcon.Headphones) {
-            Column(Modifier.selectableGroup()) {
-                routing.routes.forEach { device ->
-                    key(device.id) {
-                        DeviceChoice(device.resolveLabel(context), device.id == routing.selectedRouteId) { onOutputSelected(device.id) }
-                    }
-                }
-            }
-            routing.error?.let { Text(it.resolve(context), color = MaterialTheme.colorScheme.error) }
-        }
+        MicrophoneInputSection(state, onInputSelected)
+        PlaybackOutputSection(state, onOutputSelected)
         ActualAudioDevicesPanel(state)
     }
 }
 
 @Composable
-private fun DeviceChoice(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+internal fun MicrophoneInputSection(
+    state: TeamSpeakServiceState,
+    onInputSelected: (Int) -> Unit,
 ) {
-    ListItem(
-        headlineContent = { Text(label) },
-        leadingContent = { RadioButton(selected, onClick = null) },
-        modifier = Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick),
-    )
+    val routing = state.audioRouting
+    val context = LocalContext.current
+    SettingsSection(stringResource(R.string.audio_device_input_title), UiIcon.Mic) {
+        if (routing.selectedRoute.bluetoothCall) {
+            Text(
+                stringResource(R.string.audio_device_bluetooth_call_mic),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                stringResource(R.string.audio_device_bluetooth_call_mic_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            val labeled = routing.input.routes.labeledInputs(context)
+            Column(Modifier.selectableGroup()) {
+                labeled.forEachIndexed { index, (device, label) ->
+                    key(device.id) {
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        SettingsFlatRadioRow(label, device.id == routing.input.selectedId) { onInputSelected(device.id) }
+                    }
+                }
+            }
+            routing.input.error?.let { error ->
+                val message =
+                    if (error == AudioRoutingErrorKind.DEVICE_DISCONNECTED) {
+                        R.string.audio_device_input_disconnected
+                    } else {
+                        R.string.audio_device_input_unavailable
+                    }
+                Text(stringResource(message), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
 }
+
+@Composable
+internal fun PlaybackOutputSection(
+    state: TeamSpeakServiceState,
+    onOutputSelected: (Int) -> Unit,
+) {
+    val routing = state.audioRouting
+    val context = LocalContext.current
+    SettingsSection(stringResource(R.string.audio_device_output_title), UiIcon.Headphones) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            routing.routes.forEach { device ->
+                key(device.id) {
+                    val selected = device.id == routing.selectedRouteId
+                    SettingsOptionCard(
+                        title = device.resolveLabel(context),
+                        summary = device.outputSummary()?.let { stringResource(it) },
+                        selected = selected,
+                        leading = {
+                            AppIcon(
+                                device.outputIcon(),
+                                null,
+                                Modifier.size(18.dp),
+                                tint =
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                            )
+                        },
+                        onSelect = { onOutputSelected(device.id) },
+                    )
+                }
+            }
+        }
+        routing.error?.let { Text(it.resolve(context), color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+private fun AudioRouteOption.outputIcon(): UiIcon =
+    when (kind) {
+        AudioRouteKind.SPEAKER -> UiIcon.Volume
+        AudioRouteKind.BLUETOOTH -> UiIcon.Radio
+        AudioRouteKind.WIRED, AudioRouteKind.USB, AudioRouteKind.EARPIECE -> UiIcon.Headphones
+        AudioRouteKind.SYSTEM, AudioRouteKind.OTHER -> UiIcon.Audio
+    }
+
+private fun AudioRouteOption.outputSummary(): Int? =
+    when {
+        kind == AudioRouteKind.SYSTEM -> R.string.audio_route_system_summary
+        kind == AudioRouteKind.BLUETOOTH && bluetoothCall -> R.string.audio_route_bluetooth_call_summary
+        kind == AudioRouteKind.BLUETOOTH -> R.string.audio_route_bluetooth_media_summary
+        kind == AudioRouteKind.SPEAKER -> R.string.audio_route_speaker_summary
+        kind == AudioRouteKind.EARPIECE -> R.string.audio_route_earpiece_summary
+        else -> null
+    }
 
 private fun List<AudioInputOption>.labeledInputs(context: Context): List<Pair<AudioInputOption, String>> {
     val entries = map { it to it.inputLabel(context) }

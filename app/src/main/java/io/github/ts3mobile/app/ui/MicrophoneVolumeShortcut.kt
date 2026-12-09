@@ -50,10 +50,19 @@ internal fun MicrophoneInputVolumeSlider(
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.microphone_input_volume)
+    var dragValue by remember { mutableStateOf<Float?>(null) }
+    val activeValue = dragValue ?: volumePercent.toFloat()
     Slider(
-        value = volumePercent.toFloat(),
-        onValueChange = { onVolumeChanged(it.roundToInt().coerceIn(0, 200)) },
-        onValueChangeFinished = onCommit,
+        value = activeValue,
+        onValueChange = { raw ->
+            dragValue = raw
+            val target = raw.roundToInt().coerceIn(0, 200)
+            if (target != volumePercent) onVolumeChanged(target)
+        },
+        onValueChangeFinished = {
+            dragValue = null
+            onCommit()
+        },
         valueRange = 0f..200f,
         modifier = modifier.semantics { contentDescription = label },
     )
@@ -69,6 +78,7 @@ internal fun MicrophoneVolumeShortcut(
     onOpen: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val openPopup = rememberImeSafePopupOpener { expanded = true }
     val spacing = with(LocalDensity.current) { 6.dp.roundToPx() }
     val placement = remember(spacing) { AboveVolumeControl(spacing) }
     val currentCommit by rememberUpdatedState(onCommit)
@@ -80,33 +90,44 @@ internal fun MicrophoneVolumeShortcut(
             else -> null
         }
     Box {
-        IconButton(
-            onClick = {
-                onOpen()
-                expanded = true
-            },
-            enabled = preferenceStatus != MicrophonePreferenceStatus.LOADING,
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color =
+                when {
+                    failureLabel != null -> MaterialTheme.colorScheme.errorContainer
+                    expanded || volumePercent != 100 -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
         ) {
-            AppIcon(
-                UiIcon.Mic,
-                stringResource(R.string.microphone_quick_volume),
-                tint =
-                    when {
-                        failureLabel != null -> MaterialTheme.colorScheme.error
-                        expanded -> MaterialTheme.colorScheme.primary
-                        preferenceStatus == MicrophonePreferenceStatus.LOADING -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-            )
+            IconButton(
+                onClick = {
+                    onOpen()
+                    openPopup()
+                },
+                enabled = preferenceStatus != MicrophonePreferenceStatus.LOADING,
+            ) {
+                AppIcon(
+                    UiIcon.Sliders,
+                    stringResource(R.string.microphone_quick_volume),
+                    tint =
+                        when {
+                            failureLabel != null -> MaterialTheme.colorScheme.error
+                            expanded || volumePercent != 100 -> MaterialTheme.colorScheme.primary
+                            preferenceStatus == MicrophonePreferenceStatus.LOADING ->
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+            }
         }
         if (expanded) {
             Popup(placement, onDismissRequest = { expanded = false }, properties = PopupProperties(focusable = true)) {
                 DisposableEffect(Unit) { onDispose { currentCommit() } }
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shadowElevation = 6.dp,
+                    shadowElevation = 8.dp,
                 ) {
                     Column(
                         Modifier.widthIn(min = 64.dp, max = 176.dp).padding(horizontal = 8.dp, vertical = 10.dp),

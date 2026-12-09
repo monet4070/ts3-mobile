@@ -75,14 +75,14 @@ class SettingsNavigationTest {
         val fixture = UiFixture()
         rule.setContent { fixture.Render(locale = "zh-CN") }
         rule.openAppSettings("更多选项", "设置")
-        rule.onNodeWithText("TS3 Mobile").assertDoesNotExist()
+        rule.onNodeWithText("连接服务器").assertDoesNotExist()
         rule.onNodeWithText("麦克风设置").assertIsDisplayed()
         savePreview("settings-zh-light")
-        rule.onNodeWithText("检查更新").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("关于与更新").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("查看是否有新版本").assertDoesNotExist()
         rule.onNodeWithText("麦克风设置").performScrollTo()
         rule.onNodeWithText("麦克风设置").assertHasClickAction().performClick()
-        rule.onNodeWithText("本机试麦").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithText("开始试麦").assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithText("请等待连接或音频设备切换完成").assertIsDisplayed()
         savePreview("microphone-zh-light")
         rule.runOnIdle { assertFalse(fixture.state.value.isCapturing) }
@@ -93,11 +93,31 @@ class SettingsNavigationTest {
         rule.setContent { Box(Modifier.width(320.dp)) { fixture.Render(dark = true, fontScale = 1.8f) } }
         rule.openAppSettings()
         savePreview("settings-en-dark-large")
-        for (label in listOf("Microphone settings", "Private message notifications", "Appearance", "Help and about", "Check for updates")) {
+        val labels =
+            listOf(
+                "Listening and output",
+                "Microphone settings",
+                "Background and notifications",
+                "Appearance",
+                "Light",
+                "Dark",
+                "Follow system",
+                "Help and support",
+                "About and updates",
+            )
+        for (label in labels) {
             rule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
         rule.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         rule.onNodeWithContentDescription("More options").assertIsDisplayed()
+    }
+
+    @Test fun savedMemberAudioIsReachableFromLocalChatHistory() {
+        val fixture = UiFixture()
+        rule.setContent { fixture.Render() }
+        rule.openAppSettings()
+        rule.onNodeWithText("Local data").performScrollTo().performClick()
+        rule.onNodeWithText("Saved member audio").performScrollTo().assertIsDisplayed()
     }
 
     private fun openMenu() = rule.onNodeWithContentDescription("More options").performClick()

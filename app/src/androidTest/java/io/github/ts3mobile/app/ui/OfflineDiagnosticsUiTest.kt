@@ -56,6 +56,7 @@ class OfflineDiagnosticsUiTest {
         rule.openAppSettings("更多选项", "设置")
         rule.onNodeWithText("诊断").performScrollTo().performClick()
         rule.onNodeWithText("尚未保存").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("底层连接计数", substring = true).performScrollTo().performClick()
         rule.onNodeWithText("无失败记录").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("NONE").assertDoesNotExist()
     }

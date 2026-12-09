@@ -6,13 +6,14 @@
 
 | 版本 / Version | versionCode | 状态 / Status | 中文说明 | English Notes | 验收与清单 / Verification |
 | --- | :---: | --- | --- | --- | --- |
-| [**1.3.1**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.1) | `18` | 稳定版 / Stable (2026-12-07) | [1.3.1 更新说明](1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 Release Notes](1.3.1/RELEASE_NOTES.md) | [1.3.1 验证记录与门禁](CANDIDATE_STATUS_2026-12-06.md) |
+| [**1.4.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.4.0) | `19` | 稳定版 / Stable (2026-12-10) | [1.4.0 更新说明](1.4.0/RELEASE_NOTES_ZH.md) | [1.4.0 Release Notes](1.4.0/RELEASE_NOTES.md) | [1.4.0 验证记录与门禁](CANDIDATE_STATUS_2026-12-10.md) |
+| [**1.3.1**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.1) | `18` | 历史稳定版 / Previous stable (2026-12-07) | [1.3.1 更新说明](1.3.1/RELEASE_NOTES_ZH.md) | [1.3.1 Release Notes](1.3.1/RELEASE_NOTES.md) | [1.3.1 验证记录与门禁](CANDIDATE_STATUS_2026-12-06.md) |
 | [**1.3.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.3.0) | `17` | 历史稳定版 / Previous stable (2026-11-28) | [1.3.0 更新说明](1.3.0/RELEASE_NOTES_ZH.md) | [1.3.0 Release Notes](1.3.0/RELEASE_NOTES.md) | [验证记录与剩余范围](CANDIDATE_STATUS_2026-11-25.md) · [11-26 交接](HANDOFF_1.3.0_2026-11-26_ZH.md) |
 | [**1.2.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.2.0) | `16` | 历史稳定版 / Previous stable (2026-11-20) | [1.2.0 更新说明](1.2.0/RELEASE_NOTES_ZH.md) | [1.2.0 Release Notes](1.2.0/RELEASE_NOTES.md) | [兼容性](../COMPATIBILITY.md) |
 | [**1.1.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.1.0) | `15` | 历史稳定版 / Previous stable (2026-11-09) | [1.1.0 更新说明](1.1.0/RELEASE_NOTES_ZH.md) | [1.1.0 Release Notes](1.1.0/RELEASE_NOTES.md) | [1.1.0 发布清单](1.1.0/CHECKLIST.md) |
 | [**1.0.0**](https://github.com/monet4070/ts3-mobile/releases/tag/v1.0.0) | `14` | 首个稳定版（重发）/ First stable reissue (2026-11-05) | [1.0.0 更新说明](1.0.0/RELEASE_NOTES_ZH.md) | [1.0.0 Release Notes](1.0.0/RELEASE_NOTES.md) | [重发记录](1.0.0/REISSUE_2026-11-05.md) · [1.0.0 清单](1.0.0/CHECKLIST.md) |
 
-> **说明 / Note:** 下载以 [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases) 为准。1.3.1（code 18）的验证范围与剩余正式签名包门禁记录在[1.3.1 验证记录](CANDIDATE_STATUS_2026-12-06.md)；独立 QA 包或早期候选的结果不归入最终正式工件。
+> **说明 / Note:** 下载以 [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases) 为准。1.4.0（code 19）的验证范围与剩余正式签名包门禁记录在[1.4.0 验证记录](CANDIDATE_STATUS_2026-12-10.md)；独立 QA 包或早期候选的结果不归入最终正式工件。
 
 ---
 
@@ -25,6 +26,8 @@
 - **构建元数据**：`BUILDINFO.json`（schemaVersion 1，记录 `applicationId`、`versionName`、`versionCode`、`minSdk`、实际源码提交、发布提交、`apkFile`、`apkSha256` 和 `signingCertificateSha256`）。应用内 **检查更新** 依赖该文件校验更新来源（见 [ADR-0036](../decisions/0036-manual-update-checks.md)）。
 
 Every public release attaches the signed APK (`io.github.ts3mobile.app`), `SHA256SUMS.txt`, and `BUILDINFO.json` (schemaVersion 1). `versionCode` increases strictly for every distributed build. Debug/QA sideload packages, mapping files, unsigned handoff APKs, keystores, and private diagnostic logs are never distributed as public release updates.
+
+- **双语 GitHub Release 模板 / Bilingual Release Notes Template:** 使用 [RELEASE_NOTES_TEMPLATE.md](RELEASE_NOTES_TEMPLATE.md)（英文在前、顶部双语锚点、`<!-- lang:en -->` / `<!-- lang:zh -->` 标记），使 GitHub 网页端对英文用户友好，同时让应用内 **检查更新** 自动按系统语言过滤对应说明。
 
 ---
 

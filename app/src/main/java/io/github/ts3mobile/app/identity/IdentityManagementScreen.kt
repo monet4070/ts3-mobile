@@ -1,33 +1,45 @@
 package io.github.ts3mobile.app.identity
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.identity.backup.validateBackupPassphrase
 import io.github.ts3mobile.app.ui.AppIcon
 import io.github.ts3mobile.app.ui.GuideAnchor
 import io.github.ts3mobile.app.ui.SettingsPage
@@ -36,6 +48,7 @@ import io.github.ts3mobile.app.ui.UiIcon
 import io.github.ts3mobile.app.ui.connectionFieldColors
 import io.github.ts3mobile.app.ui.guideAnchor
 import io.github.ts3mobile.protocol.Ts3IdentitySummary
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun IdentityManagementScreen(
@@ -49,14 +62,32 @@ internal fun IdentityManagementScreen(
     restoreContent: (@Composable () -> Unit)? = null,
 ) {
     var creatingBackup by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val copiedLabel = stringResource(R.string.identity_uid_copied)
     val idle = !state.working && !state.pickerOutstanding && !restoreActive
     val canExport = idle && useState == IdentityUseState.IDLE && state.snapshot?.active != null && !state.snapshot.unreadable
-    SettingsPage(R.string.identity_title, onBack = onClose) {
+
+    SettingsPage(R.string.identity_title, onBack = onClose, snackbar = snackbar) {
+        CurrentIdentitySection(
+            snapshot = state.snapshot,
+            idle = idle,
+            onRefresh = onRefresh,
+            onCopyUid = { uid ->
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("TeamSpeak UID", uid))
+                scope.launch { snackbar.showSnackbar(copiedLabel) }
+            },
+        )
         SettingsSection(
             stringResource(R.string.identity_operations),
             UiIcon.Lock,
             Modifier.guideAnchor(GuideAnchor.IDENTITY_OPERATIONS),
         ) {
+            if (useState == IdentityUseState.CONNECTION) {
+                IdentityStatusLine(R.string.identity_disconnect_first, UiIcon.Info)
+            }
             Button(onClick = { creatingBackup = true }, enabled = canExport, modifier = Modifier.fillMaxWidth()) {
                 IdentityActionLabel(UiIcon.Download, R.string.identity_export)
             }
@@ -70,13 +101,25 @@ internal fun IdentityManagementScreen(
             }
             restoreContent?.invoke()
         }
-        CurrentIdentitySection(state.snapshot, idle, onRefresh)
     }
     if (creatingBackup) {
         CreateBackupDialog(canExport, onDismiss = { creatingBackup = false }, onExport = { secret, repeated ->
             creatingBackup = false
             onExport(secret, repeated)
         })
+    }
+}
+
+private fun isBackupPassphraseValid(password: String): Boolean {
+    if (password.isEmpty()) return false
+    val chars = password.toCharArray()
+    return try {
+        validateBackupPassphrase(chars)
+        true
+    } catch (_: Exception) {
+        false
+    } finally {
+        chars.fill('\u0000')
     }
 }
 
@@ -88,6 +131,8 @@ private fun CreateBackupDialog(
 ) {
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
+    val passwordValid = isBackupPassphraseValid(password)
+    val passwordsMatch = password.isNotEmpty() && password == confirmation
     val title = stringResource(R.string.identity_new_backup_password)
     val passwordLabel = stringResource(R.string.identity_password)
     val confirmationLabel = stringResource(R.string.identity_password_confirm)
@@ -98,11 +143,37 @@ private fun CreateBackupDialog(
         title = { Text(title) },
         text = {
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BackupPasswordField(password, passwordLabel, enabled) { password = it }
-                BackupPasswordField(confirmation, confirmationLabel, enabled) { confirmation = it }
+                BackupPasswordField(
+                    value = password,
+                    label = passwordLabel,
+                    enabled = enabled,
+                    isError = password.isNotEmpty() && !passwordValid,
+                    onValue = { password = it },
+                )
+                if (password.isNotEmpty() && !passwordValid) {
+                    Text(
+                        stringResource(R.string.identity_invalid_password),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                BackupPasswordField(
+                    value = confirmation,
+                    label = confirmationLabel,
+                    enabled = enabled,
+                    isError = confirmation.isNotEmpty() && !passwordsMatch,
+                    onValue = { confirmation = it },
+                )
+                if (confirmation.isNotEmpty() && !passwordsMatch) {
+                    Text(
+                        stringResource(R.string.identity_password_mismatch),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -114,7 +185,7 @@ private fun CreateBackupDialog(
                     confirmation = ""
                     onExport(secret, repeated)
                 },
-                enabled = enabled && password.isNotEmpty() && confirmation.isNotEmpty(),
+                enabled = enabled && passwordValid && passwordsMatch,
             ) { Text(saveLabel) }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text(cancelLabel) } },
@@ -126,8 +197,8 @@ private fun CurrentIdentitySection(
     snapshot: IdentitySnapshot?,
     idle: Boolean,
     onRefresh: () -> Unit,
+    onCopyUid: (String) -> Unit,
 ) {
-    var showDetails by remember { mutableStateOf(false) }
     val summary = snapshot?.active
     SettingsSection(stringResource(R.string.identity_current), UiIcon.Shield) {
         when {
@@ -136,20 +207,44 @@ private fun CurrentIdentitySection(
                 IdentityStatusLine(R.string.identity_unreadable, UiIcon.Info, error = true)
                 OutlinedButton(onClick = onRefresh, enabled = idle) { IdentityActionLabel(UiIcon.Refresh, R.string.identity_refresh) }
             }
-            summary != null ->
-                OutlinedButton(onClick = { showDetails = true }) {
-                    Text(stringResource(R.string.identity_view_details))
+            summary != null -> {
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.identity_uid, summary.uid),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(onClick = { onCopyUid(summary.uid) }, modifier = Modifier.size(48.dp)) {
+                            AppIcon(
+                                UiIcon.Copy,
+                                stringResource(R.string.identity_copy_uid),
+                                Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
+                Text(
+                    stringResource(R.string.identity_security, summary.keyOffset, summary.securityLevel),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             else -> Text(stringResource(R.string.identity_empty), style = MaterialTheme.typography.titleSmall)
         }
-    }
-    if (showDetails && summary != null && !snapshot.unreadable) {
-        AlertDialog(
-            onDismissRequest = { showDetails = false },
-            title = { Text(stringResource(R.string.identity_current)) },
-            text = { IdentitySummaryView(summary) },
-            confirmButton = { Button(onClick = { showDetails = false }) { Text(stringResource(R.string.action_close)) } },
-        )
     }
 }
 
@@ -197,15 +292,27 @@ internal fun BackupPasswordField(
     value: String,
     label: String,
     enabled: Boolean,
+    isError: Boolean = false,
     onValue: (String) -> Unit,
 ) {
+    var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = { if (it.length <= 2_048) onValue(it) },
         label = { Text(label) },
         enabled = enabled,
+        isError = isError,
         singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }, enabled = enabled) {
+                AppIcon(
+                    if (visible) UiIcon.EyeOff else UiIcon.Eye,
+                    stringResource(if (visible) R.string.action_hide_password else R.string.action_show_password),
+                    Modifier.size(18.dp),
+                )
+            }
+        },
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
         colors = connectionFieldColors(),
         shape = MaterialTheme.shapes.small,

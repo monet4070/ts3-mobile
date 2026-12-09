@@ -1,6 +1,5 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,14 +91,13 @@ internal fun ChatMessageRow(
                     modifier = Modifier.testTag("chat_bubble_" + message.id).combinedClickable(onClick = {}, onLongClick = { menu = true }),
                     shape =
                         RoundedCornerShape(
-                            topStart = if (outgoing) 16.dp else 4.dp,
-                            topEnd = if (outgoing) 4.dp else 16.dp,
-                            bottomEnd = 16.dp,
-                            bottomStart = 16.dp,
+                            topStart = if (outgoing) 14.dp else 4.dp,
+                            topEnd = if (outgoing) 4.dp else 14.dp,
+                            bottomEnd = 14.dp,
+                            bottomStart = 14.dp,
                         ),
-                    color = if (outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    color = if (outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                     contentColor = if (outgoing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    border = if (outgoing) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (message.type == ChatMessageType.POKE) {

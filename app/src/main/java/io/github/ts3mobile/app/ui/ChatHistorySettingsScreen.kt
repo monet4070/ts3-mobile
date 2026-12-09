@@ -26,6 +26,8 @@ internal fun ChatHistorySettingsScreen(
     identity: IdentityReadVersion,
     readIdentity: suspend () -> IdentitySnapshot,
     onBack: () -> Unit,
+    titleRes: Int = R.string.chat_history_title,
+    localAudioSettings: (@Composable () -> Unit)? = null,
 ) {
     val status by history.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -35,9 +37,14 @@ internal fun ChatHistorySettingsScreen(
         ChatHistoryBrowser(history, status, identity, readIdentity) { browsing = false }
         return
     }
-    SettingsPage(R.string.chat_history_title, onBack) {
+    SettingsPage(titleRes, onBack) {
         val canToggle = status.ready && !status.busy
-        SettingsSection(stringResource(R.string.chat_history_storage), UiIcon.Lock) {
+        SettingsSection(
+            stringResource(R.string.chat_history_storage),
+            UiIcon.Lock,
+            infoTitle = stringResource(R.string.chat_history_title),
+            infoBody = stringResource(R.string.chat_history_explanation),
+        ) {
             SettingsToggleRow(
                 stringResource(R.string.chat_history_enable),
                 status.enabled,
@@ -48,7 +55,7 @@ internal fun ChatHistorySettingsScreen(
                 modifier = Modifier.guideAnchor(GuideAnchor.HISTORY_TOGGLE),
             )
             Text(
-                stringResource(R.string.chat_history_explanation),
+                stringResource(R.string.chat_history_short_summary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -84,6 +91,7 @@ internal fun ChatHistorySettingsScreen(
                 enabled = !status.busy,
             )
         }
+        localAudioSettings?.invoke()
     }
     action?.let { confirmed ->
         val title =

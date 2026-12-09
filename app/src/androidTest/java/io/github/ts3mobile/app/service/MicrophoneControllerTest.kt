@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.service
 import android.media.AudioDeviceInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.bookmarks.BookmarkConnection
+import io.github.ts3mobile.app.settings.FeedbackEvent
 import io.github.ts3mobile.audio.opus.EchoCancellationState
 import io.github.ts3mobile.audio.opus.MicrophoneCapture
 import io.github.ts3mobile.audio.opus.MicrophoneCaptureState
@@ -157,6 +158,44 @@ class MicrophoneControllerTest {
             assertEquals(listOf(true), fixture.foreground.filter { it })
             preparation.disarm()
             assertNull(preparation.press())
+        }
+
+    @Test fun floatingHoldEmitsPairedCuesWithTheMainMicrophoneOff() =
+        Fixture().use { fixture ->
+            fixture.bindFloatingSource()
+            fixture.controller.setMode(MicrophoneMode.OFF)
+            val preparation = fixture.preparation()
+            assertTrue(preparation.arm {})
+            val observer = SessionFeedbackObserver()
+            observer.observe(fixture.state.value)
+
+            assertTrue(preparation.selectMode(MicrophoneMode.PUSH_TO_TALK))
+            val press = checkNotNull(preparation.press())
+            assertEquals(MicrophoneMode.OFF, fixture.state.value.microphoneMode)
+            assertEquals(listOf(FeedbackEvent.PTT_START), observer.observe(fixture.state.value))
+            preparation.release(press)
+            assertEquals(listOf(FeedbackEvent.PTT_STOP), observer.observe(fixture.state.value))
+        }
+
+    @Test fun floatingContinuousAndGateDoNotEmitPttCuesWithTheMainMicrophoneSetToHold() =
+        Fixture().use { fixture ->
+            fixture.bindFloatingSource()
+            val preparation = fixture.preparation()
+            assertTrue(preparation.arm {})
+            val observer = SessionFeedbackObserver()
+            observer.observe(fixture.state.value)
+
+            assertTrue(preparation.selectMode(MicrophoneMode.CONTINUOUS))
+            assertTrue(fixture.state.value.isTransmitting)
+            assertTrue(observer.observe(fixture.state.value).isEmpty())
+            assertTrue(preparation.selectMode(MicrophoneMode.VOLUME_GATE))
+            assertTrue(observer.observe(fixture.state.value).isEmpty())
+            fixture.capture.speech(true)
+            assertTrue(fixture.state.value.isTransmitting)
+            assertTrue(observer.observe(fixture.state.value).isEmpty())
+            assertTrue(preparation.selectMode(MicrophoneMode.OFF))
+            assertFalse(fixture.state.value.isTransmitting)
+            assertTrue(observer.observe(fixture.state.value).isEmpty())
         }
 
     @Test fun releaseWhileCaptureIsOpeningClosesVoiceAndRejectsNextPressUntilTeardown() =

@@ -8,6 +8,18 @@ interface ServerImages {
     suspend fun download(image: ServerImage): ChannelFileResult<ByteArray>
 }
 
+interface OwnAvatarControl {
+    fun isCurrent(): Boolean = true
+
+    suspend fun uploadAvatar(imageBytes: ByteArray): ChannelFileResult<ServerImage.Avatar>
+
+    suspend fun clearAvatar(): ChannelFileResult<Unit>
+
+    companion object {
+        const val MAX_UPLOAD_BYTES = 180 * 1024
+    }
+}
+
 sealed class ServerImage {
     internal abstract val path: String
 
@@ -25,17 +37,14 @@ sealed class ServerImage {
         override fun hashCode(): Int = id.hashCode()
     }
 
-    class Avatar internal constructor(private val encodedUid: String, private val version: String) : ServerImage() {
+    class Avatar internal constructor(private val encodedUid: String, internal val version: String) : ServerImage() {
         init {
             require(encodedUid.length == 40 && encodedUid.all { it in 'a'..'p' } && avatarVersion.matches(version))
         }
 
         override val path: String get() = "/avatar_$encodedUid"
 
-        override fun matchesVersion(bytes: ByteArray): Boolean {
-            val digest = MessageDigest.getInstance("MD5").digest(bytes)
-            return digest.toNibbles("0123456789abcdef") == version
-        }
+        override fun matchesVersion(bytes: ByteArray): Boolean = digestVersion(bytes) == version
 
         override fun equals(other: Any?): Boolean = other is Avatar && encodedUid == other.encodedUid && version == other.version
 
@@ -66,6 +75,14 @@ sealed class ServerImage {
             if (bytes.size != 20 || Base64.getEncoder().encodeToString(bytes) != uid) return null
             return Avatar(bytes.toNibbles("abcdefghijklmnop"), version.lowercase(Locale.ROOT))
         }
+
+        /** Identifies the avatar version TeamSpeak will advertise for these encoded bytes. */
+        fun avatar(
+            uid: String,
+            bytes: ByteArray,
+        ): Avatar? = avatar(uid, digestVersion(bytes))
+
+        private fun digestVersion(bytes: ByteArray): String = MessageDigest.getInstance("MD5").digest(bytes).toNibbles("0123456789abcdef")
 
         private fun ByteArray.toNibbles(alphabet: String): String =
             buildString(size * 2) {

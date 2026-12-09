@@ -16,6 +16,12 @@ import java.util.concurrent.locks.ReentrantLock
 
 internal interface Ts3jClientSocket {
     val channelFiles: Ts3jChannelFiles? get() = null
+
+    fun updateAvatarFlag(
+        version: String,
+        canSubmit: () -> Boolean,
+    ): TextSendOutcome = TextSendOutcome.Unsupported
+
     val serverIcon: ServerImage.Icon? get() = null
     val serverUid: VirtualServerUid? get() = null
     val handshakeRejection: Ts3jHandshakeRejectedException? get() = null
@@ -150,6 +156,12 @@ internal class LocalTeamspeakClientSocketAdapter(
     private val channelCommands =
         Ts3jChannelCommands(BoundedSessionCommands(delegate, commandOperation, submissionLock), { clientId }, channelCommandTimeoutMs)
     private val controlCommands = Ts3jControlCommands(textCommands)
+
+    override fun updateAvatarFlag(
+        version: String,
+        canSubmit: () -> Boolean,
+    ) = controlCommands.updateAvatarFlag(version, canSubmit)
+
     override val serverIcon: ServerImage.Icon? get() = (delegate as? StateAwareTeamspeakClientSocket)?.serverIcon
     override val handshakeRejection: Ts3jHandshakeRejectedException?
         get() = (delegate as? StateAwareTeamspeakClientSocket)?.handshakeRejection

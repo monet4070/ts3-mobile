@@ -70,7 +70,7 @@ internal class MicrophoneController(
             },
         )
 
-    @Volatile private var lastCaptureState = MicrophoneCaptureState()
+    private var lastCaptureState = MicrophoneCaptureState()
 
     fun attachTo(session: Ts3SessionClient) {
         session.setVoiceSource(voiceSource)
@@ -139,13 +139,19 @@ internal class MicrophoneController(
     }
 
     private fun onCaptureState(capture: MicrophoneCaptureState) {
-        lastCaptureState = capture
-        synchronized(transmitPublicationLock) { feedback.captureChanged(capture, voiceSource.isEnabled()) }
+        publishCaptureState(capture)
         if (!capture.capturing && microphone.isReleased) {
             updateForegroundType(false)
             afterRelease.getAndSet(null)?.invoke()
         }
         scope.launch { updateNotification() }
+    }
+
+    private fun publishCaptureState(capture: MicrophoneCaptureState? = null) {
+        synchronized(transmitPublicationLock) {
+            if (capture != null) lastCaptureState = capture
+            feedback.captureChanged(lastCaptureState, voiceSource.enabledMode(state.value.microphoneMode))
+        }
     }
 
     fun setPushToTalkPressed(pressed: Boolean) {
@@ -290,10 +296,12 @@ internal class MicrophoneController(
                     val authorized = floatingPress?.let { token -> { shouldCapture(token) && trialInputReleased() } }
                     val countFrame: (() -> Unit)? = if (floatingPress != null) ({ floatingFrames.incrementAndGet() }) else null
                     val stillAuthorized = shouldCapture(floatingPress) && !stopPending.get() && checkTrialInputReleased()
-                    if (!stillAuthorized || !voiceSource.tryEnable(sendRevision, authorized, countFrame)) {
+                    val sendingEnabled =
+                        stillAuthorized && voiceSource.tryEnable(sendRevision, authorized, countFrame, floatingMode = floatingPress?.mode)
+                    if (!sendingEnabled) {
                         if (stopSafely() && shouldCapture()) reconcile()
                     } else {
-                        synchronized(transmitPublicationLock) { feedback.captureChanged(lastCaptureState, voiceSource.isEnabled()) }
+                        publishCaptureState()
                         state.update {
                             it.copy(microphoneError = null)
                         }

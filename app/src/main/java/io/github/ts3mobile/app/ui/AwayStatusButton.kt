@@ -21,6 +21,7 @@ internal fun AwayStatusButton(
     presence: PresenceSyncState,
     enabled: Boolean,
     onClick: () -> Unit,
+    onDarkStage: Boolean = false,
 ) {
     val away = presence.confirmed?.away == true
     val description =
@@ -32,6 +33,7 @@ internal fun AwayStatusButton(
                 else -> R.string.presence_state_available
             },
         )
+    val stageAccent = Color(0xFFEE8964)
     IconButton(
         onClick = onClick,
         enabled = enabled,
@@ -40,14 +42,25 @@ internal fun AwayStatusButton(
         Surface(
             modifier = Modifier.size(36.dp),
             shape = MaterialTheme.shapes.small,
-            color = if (away) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            color =
+                when {
+                    away && onDarkStage -> stageAccent.copy(alpha = 0.24f)
+                    away -> MaterialTheme.colorScheme.primaryContainer
+                    else -> Color.Transparent
+                },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 AppIcon(
                     UiIcon.Away,
                     stringResource(R.string.presence_title),
-                    Modifier.size(24.dp),
-                    tint = if (away) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.size(20.dp),
+                    tint =
+                        when {
+                            away && onDarkStage -> stageAccent
+                            away -> MaterialTheme.colorScheme.primary
+                            onDarkStage -> Color(0xFFFAF6F0).copy(alpha = 0.84f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                 )
             }
         }

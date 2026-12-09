@@ -91,7 +91,7 @@ class IntegratedScreenTest {
             check(rule.onNode(isPopup()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         rule.onNodeWithText(text(R.string.settings_title)).performClick()
-        rule.onNodeWithText(text(R.string.background_runtime_title)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.background_and_notifications_title)).performScrollTo().performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.runOnIdle {
             assertEquals(1, fixture.refreshes)
@@ -99,14 +99,14 @@ class IntegratedScreenTest {
             assertEquals(false, fixture.transmission.last())
         }
         rule.onNode(isToggleable()).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.background_open_battery_settings)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.background_battery_exempt)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.background_open_app_settings)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.background_copy_diagnostics)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.private_message_notification_settings)).performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals(listOf(true), fixture.keepCpuAwakeRequests)
             assertEquals(1, fixture.batterySettings)
             assertEquals(1, fixture.appSettings)
-            assertEquals(1, fixture.copies)
+            assertEquals(1, fixture.notificationSettings)
         }
         rule.onNodeWithContentDescription(text(R.string.settings_back)).performClick()
         rule.onNodeWithText(text(R.string.settings_title)).assertIsDisplayed()

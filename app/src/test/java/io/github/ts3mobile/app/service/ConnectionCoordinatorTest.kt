@@ -85,6 +85,21 @@ class ConnectionCoordinatorTest {
         host.scope.cancel()
     }
 
+    @Test fun eachManualConnectionStartsWithSavedParticipantAudio() {
+        val saved = mapOf("uid-member" to ParticipantAudioSettings(135, true))
+        host.initialParticipantAudio = saved
+        connectEstablished()
+        assertEquals(saved, host.state.value.participantAudioSettings)
+        host.mutableState.value =
+            host.state.value.copy(
+                participantAudioSettings = saved + ("session:12" to ParticipantAudioSettings(40)),
+            )
+        coordinator.requestDisconnect()
+        host.advance()
+        connectEstablished()
+        assertEquals(saved, host.state.value.participantAudioSettings)
+    }
+
     @Test fun nextManualConnectionUsesTheConfirmedReplacementAndThenTheConfirmedRollback() =
         runBlocking {
             val fixture = IdentityStoreFixture()
@@ -2148,6 +2163,11 @@ class ConnectionCoordinatorTest {
         override fun updateNotification() = Unit
 
         override fun refreshDiagnostics() = Unit
+
+        var initialParticipantAudio = emptyMap<String, ParticipantAudioSettings>()
+
+        override fun beginParticipantAudioSession(replaceState: (Map<String, ParticipantAudioSettings>) -> Unit) =
+            replaceState(initialParticipantAudio)
 
         override fun resetParticipantGains() = Unit
 

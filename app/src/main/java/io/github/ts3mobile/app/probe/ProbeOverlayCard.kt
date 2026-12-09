@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.toArgb
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.ui.SpeakingWaveDrawable
 import io.github.ts3mobile.app.ui.theme.tailSyncColors
 import kotlin.math.roundToInt
 
@@ -29,6 +30,8 @@ internal data class ProbeOverlayDetails(
     val mode: MicrophoneMode? = null,
     val listenOnly: Boolean = false,
     val reconnecting: Boolean = false,
+    val playbackMuted: Boolean = false,
+    val safetyMuted: Boolean = false,
 )
 
 internal class ProbeOverlayCard(
@@ -42,6 +45,7 @@ internal class ProbeOverlayCard(
     private val minimalStyle: Boolean = false,
     private val visibilityChanged: ((ProbeOverlayCard, Boolean) -> Unit)? = null,
     private val onRestoreTalk: (() -> Unit)? = null,
+    private val onTogglePlaybackMute: (() -> Unit)? = null,
 ) : LinearLayout(context) {
     private val colors =
         tailSyncColors(
@@ -52,13 +56,31 @@ internal class ProbeOverlayCard(
     private val headline = text(14f, colors.onSurface.toArgb(), bold = true).apply { gravity = Gravity.CENTER }
     private val memberCount = text(11f, colors.onSurfaceVariant.toArgb())
     private val speakerPreview = text(11f, colors.onPrimaryContainer.toArgb(), bold = true)
-    private val speakerPreviewIcon = icon(R.drawable.ic_lucide_audio_lines, colors.onPrimaryContainer.toArgb())
+    private val speakerPreviewWave = SpeakingWaveDrawable(colors.onPrimaryContainer.toArgb())
+    private val speakerPreviewIcon =
+        ImageView(context).apply {
+            setImageDrawable(speakerPreviewWave)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setColorFilter(colors.onPrimaryContainer.toArgb())
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    private val minimalSpeakerWave = SpeakingWaveDrawable(colors.primary.toArgb())
     private val minimalHandleIcon = icon(R.drawable.ic_ptt_grip, colors.onSurfaceVariant.toArgb())
     private val chevron = icon(R.drawable.ic_lucide_chevron_down, colors.onSurfaceVariant.toArgb())
     private val speakerStrip = ProbeSpeakerStrip(context, colors)
     private val localLines =
         listOf(text(16f, colors.onSurface.toArgb(), bold = true), text(13f, colors.onSurface.toArgb()))
     private val modeControls = selectMode?.let { ProbeModeControls(context, colors, it) }
+    private val playbackMuteButton =
+        onTogglePlaybackMute?.let { toggle ->
+            icon(R.drawable.ic_lucide_volume_2, colors.onSurfaceVariant.toArgb()).apply {
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+                contentDescription = context.getText(R.string.notification_mute_playback)
+                tooltipText = contentDescription
+                setOnClickListener { if (isEnabled) toggle() }
+            }
+        }
     private var details: ProbeOverlayDetails? = null
     private var wasVisible = false
     private var occluded = false
@@ -186,6 +208,9 @@ internal class ProbeOverlayCard(
         if (current.listenOnly != previous?.listenOnly || current.reconnecting != previous.reconnecting) {
             modeControls?.setInteractive(!current.listenOnly && !current.reconnecting)
         }
+        if (current.playbackMuted != previous?.playbackMuted || current.safetyMuted != previous.safetyMuted) {
+            renderPlaybackMute(current.playbackMuted, current.safetyMuted)
+        }
         if (headline.text != current.title) headline.text = current.title
         val count = current.membersLabel.orEmpty()
         if (memberCount.text != count) memberCount.text = count
@@ -211,19 +236,49 @@ internal class ProbeOverlayCard(
         val visible = !expanded && preview.isNotEmpty()
         speakerPreview.visibility = if (visible) VISIBLE else GONE
         speakerPreviewIcon.visibility = speakerPreview.visibility
+        if (visible) speakerPreviewWave.start() else speakerPreviewWave.stop()
         if (iconOnly) {
-            minimalHandleIcon.setImageResource(if (visible) R.drawable.ic_lucide_audio_lines else R.drawable.ic_ptt_grip)
+            if (visible) {
+                minimalHandleIcon.setImageDrawable(minimalSpeakerWave)
+                minimalSpeakerWave.start()
+            } else {
+                minimalSpeakerWave.stop()
+                minimalHandleIcon.setImageResource(R.drawable.ic_ptt_grip)
+            }
             minimalHandleIcon.setColorFilter(if (visible) colors.primary.toArgb() else colors.onSurfaceVariant.toArgb())
+        } else {
+            minimalSpeakerWave.stop()
         }
         val hint = context.getText(if (expanded) R.string.ptt_overlay_collapse else R.string.ptt_overlay_expand)
         val description = listOfNotNull(current?.title, current?.membersLabel, preview.takeIf { visible }, hint)
         handle.contentDescription = description.joinToString("\n")
     }
 
+    private fun renderPlaybackMute(
+        playbackMuted: Boolean,
+        safetyMuted: Boolean,
+    ) {
+        val button = playbackMuteButton ?: return
+        val muted = playbackMuted || safetyMuted
+        button.setImageResource(if (muted) R.drawable.ic_lucide_volume_x else R.drawable.ic_lucide_volume_2)
+        button.setColorFilter(if (muted) colors.error.toArgb() else colors.onSurfaceVariant.toArgb())
+        button.isEnabled = !safetyMuted
+        button.alpha = if (safetyMuted) 0.45f else 1f
+        val label =
+            when {
+                safetyMuted -> R.string.notification_check_route
+                muted -> R.string.notification_resume_playback
+                else -> R.string.notification_mute_playback
+            }
+        button.contentDescription = context.getText(label)
+        button.tooltipText = button.contentDescription
+    }
+
     private fun makeFooter(stop: () -> Unit) =
         LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             modeControls?.let { addView(it, LayoutParams(0, dp(46), 1f)) }
+            playbackMuteButton?.let { addView(it, LayoutParams(dp(44), LayoutParams.MATCH_PARENT)) }
             addView(
                 icon(R.drawable.ic_close, colors.onSurfaceVariant.toArgb()).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

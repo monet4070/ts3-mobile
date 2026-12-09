@@ -70,6 +70,7 @@ data class Ts3Participant(
     val isAway: Boolean = false,
     val awayMessage: String = "",
     val avatar: ServerImage.Avatar? = null,
+    val isPrioritySpeaker: Boolean = false,
 )
 
 data class SessionSnapshot(

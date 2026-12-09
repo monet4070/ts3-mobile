@@ -2,11 +2,14 @@ package io.github.ts3mobile.protocol
 
 import com.github.manevolent.ts3j.audio.Microphone
 import com.github.manevolent.ts3j.command.CommandProcessException
+import com.github.manevolent.ts3j.command.SingleCommand
 import com.github.manevolent.ts3j.event.ClientJoinEvent
 import com.github.manevolent.ts3j.event.DisconnectedEvent
+import com.github.manevolent.ts3j.event.TS3Event
 import com.github.manevolent.ts3j.event.TS3Listener
 import com.github.manevolent.ts3j.identity.LocalIdentity
 import com.github.manevolent.ts3j.protocol.PacketKind
+import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
 import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
 import com.github.manevolent.ts3j.protocol.packet.statistics.PacketStatistics
@@ -731,6 +734,24 @@ class Ts3jSessionClientTest {
         client.close()
     }
 
+    @Test fun prioritySpeakerFromInitialClientViewAndDynamicUpdateReachesSnapshots() {
+        val socket = FakeSocket()
+        socket.beforeSubscription = {
+            socket.fireCommand(
+                "notifycliententerview clid=20 ctid=1 client_type=0 client_nickname=Priority " +
+                    "client_unique_identifier=fixture-priority client_input_muted=0 client_output_muted=0 " +
+                    "client_flag_talking=0 client_is_priority_speaker=1",
+            )
+        }
+        val listener = RecordingListener()
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { client ->
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+            assertTrue(listener.snapshots.last().participants.single { it.id == 20 }.isPrioritySpeaker)
+            socket.fireCommand("notifyclientupdated clid=20 client_is_priority_speaker=0")
+            assertFalse(listener.snapshots.last().participants.single { it.id == 20 }.isPrioritySpeaker)
+        }
+    }
+
     private fun ts3jHandshakeWidthError(): ArrayIndexOutOfBoundsException =
         ArrayIndexOutOfBoundsException("Index 128 out of bounds for length 128").apply {
             stackTrace =
@@ -950,6 +971,11 @@ class Ts3jSessionClientTest {
 
         fun emitException(error: Throwable) {
             exceptionHandler?.invoke(error)
+        }
+
+        fun fireCommand(text: String) {
+            val command = SingleCommand.parse(ProtocolRole.SERVER, text)
+            TS3Event.createEvent(command).fire(checkNotNull(eventListener))
         }
 
         fun fireClientJoin(

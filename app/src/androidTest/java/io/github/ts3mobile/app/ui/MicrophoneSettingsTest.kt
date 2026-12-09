@@ -122,7 +122,10 @@ class MicrophoneSettingsTest {
         fixture.state.value = fixture.state.value.copy(microphoneSettings = MicrophoneSettings(170, false, false, -20))
         rule.setContent { fixture.Render() }
         openSettings()
+        rule.onNodeWithText("Reset 100%").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(100, fixture.state.value.microphoneSettings.volumePercent) }
         rule.onNodeWithText("Restore tuning defaults").performScrollTo().performClick()
+        rule.onNodeWithText("Restore defaults").performClick()
         rule.runOnIdle { assertEquals(MicrophoneSettings(), fixture.state.value.microphoneSettings) }
         rule.onNodeWithContentDescription("Back").performClick()
         rule.runOnIdle {

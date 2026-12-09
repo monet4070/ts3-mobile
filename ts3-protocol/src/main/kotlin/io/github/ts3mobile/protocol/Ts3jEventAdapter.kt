@@ -127,6 +127,7 @@ internal class Ts3jEventAdapter(
             isAway = map["client_away"] == "1",
             awayMessage = map["client_away_message"].orEmpty().boundedText(256),
             avatar = map.toAvatar(uniqueClientIdentifier),
+            isPrioritySpeaker = map["client_is_priority_speaker"] == "1",
         )
 
     private companion object {
