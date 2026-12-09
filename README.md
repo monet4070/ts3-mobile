@@ -37,6 +37,10 @@
 
 ## Interface tour
 
+| Channels and members | Channel files & upload |
+| :---: | :---: |
+| ![1.4.0 connected channel tree and member list with microphone off on local demo server](docs/images/1.4.0/en/channels.png) | ![1.4.0 channel files dialog showing synthetic channel files and the Upload file button](docs/images/1.4.0/en/channel-files.png) |
+
 | Settings overview | Microphone workbench | Listening and output |
 | :---: | :---: | :---: |
 | ![1.4.0 Settings overview with status badges, inline theme preview cards, and consolidated groups](docs/images/1.4.0/en/settings.png) | ![1.4.0 Microphone settings workbench with inline local mic test, mode selector, and tuning controls](docs/images/1.4.0/en/microphone-test.png) | ![1.4.0 Listening and output screen with output devices, playback profile, priority ducking, and saved volumes](docs/images/1.4.0/en/audio-devices.png) |
@@ -45,7 +49,7 @@
 | :---: | :---: | :---: |
 | ![1.4.0 Sound cues and haptics settings with Classic English voice, Compact short tones, and event previews](docs/images/1.4.0/en/sound-cues.png) | ![1.4.0 Floating PTT settings with pinned live preview, edge snapping, and idle opacity slider](docs/images/1.4.0/en/floating-ptt.png) | ![1.4.0 Unified Background and notifications screen with health summary and notification channels](docs/images/1.4.0/en/background-notifications.png) |
 
-> Captured from the **TS3 Mobile 1.4.0 (versionCode 19)** release UI on a clean Android 15 emulator (offline, no server connected, no capture started, synthetic data only). See the [screenshot index](docs/images/README.md) for the full 11-screen bilingual set.
+> Captured from the **TS3 Mobile 1.4.0 (versionCode 19)** release UI on a clean Android 15 emulator with synthetic data only and no microphone capture: the two channel screens were captured from the published `1.4.0` APK against an isolated local demo TeamSpeak server (microphone set to Off), while the settings gallery was captured offline with no server connected. See the [screenshot index](docs/images/README.md) for the full 13-screen-per-language (26 total) bilingual set.
 
 TS3 Mobile is an open-source, unofficial client with a warm cream/terracotta interface, outline icons,
 English and Simplified Chinese. Connect directly to your TeamSpeak server; there is no project account
