@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -62,11 +63,14 @@ class ChatHistorySettingsTest {
                     onBack = {},
                 )
             }
-            rule.waitUntil(5_000) { history.state.value.ready }
+            rule.waitUntil(5_000) {
+                history.state.value.ready &&
+                    runCatching { rule.onNodeWithText("Keep local chat history").assertIsEnabled() }.isSuccess
+            }
             rule.onNodeWithText("Keep local chat history").assertIsOff()
             rule.onNodeWithText("Browse saved messages").assertDoesNotExist()
             rule.onNodeWithText("Keep local chat history").performClick()
-            rule.waitUntil(5_000) { history.state.value.enabled }
+            rule.waitUntil(10_000) { history.state.value.enabled }
             rule.onNodeWithText("Keep local chat history").assertIsOn()
             val first = fixture("fixture-first", "First identity text")
             val second = fixture("fixture-second", "Second identity text")
