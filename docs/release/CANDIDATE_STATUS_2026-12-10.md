@@ -19,8 +19,9 @@ Target release: **TS3 Mobile 1.4.0 (versionCode 19)** on top of public [v1.3.1](
 
 ## 已完成证据 / Completed Evidence
 
-### 自动化与本地门禁（2026-12-09 / 2026-12-10）
+### 自动化与 GitHub CI 验证（2026-12-09 / 2026-12-10）
 
+- **GitHub Actions Android CI**：PR #34 提交 `e3b0e5d` 通过 [Linux / x86_64 Android CI（#48360542667）](https://github.com/monet4070/ts3-mobile/actions/runs/48360542667)（23m01s），涵盖 ktlint、隐私扫描、Python 工具 34/34、Opus 48 组合兼容、身份备份向量、固定 TS3j 离线源码回退构建、三模块 JVM 1,235 项单测、Debug/Release Lint、发布构建、Release 身份与 `libopus 1.6.1` 探针，以及 API 35 模拟器 45 项音频测试与 408 项应用仪器测试全部通过。
 - **Gradle 质量与构建**：`quality`（ktlint）、`:audio-opus:lintDebug`、`:app:lintDebug`、`:app:lintRelease`、`:app:compileDebugAndroidTestKotlin`、`:app:assembleDebug`、`:app:assembleRelease` 全部通过（Release APK 核对 `versionName = 1.4.0`、`versionCode = 19`、`minSdk = 26`、四 ABI 完整）。
 - **JVM 单元测试**：三模块共 **1,235 项通过、7 项跳过、0 失败**（`ts3-protocol` 208 通过 / 7 跳过、`audio-opus` 365 通过、`app` 662 通过），覆盖覆盖上传回滚、非覆盖中断清理、单人音量写盘竞态、优先发言人闪避包络、提示音安全静音门禁、应用内下载并发取消与立即断连、缓存被回收后权限续装、双语发布说明过滤等全部新逻辑。
 - **Python 工具与隐私扫描**：`tools/tests` **34/34 通过**（含按钮样式规则）；仓库 **1,236 个文件** 隐私扫描 **0 违规**。
@@ -37,7 +38,7 @@ Target release: **TS3 Mobile 1.4.0 (versionCode 19)** on top of public [v1.3.1](
 
 | 门禁 / Gate | 当前状态 / Status & Required Action |
 | --- | --- |
-| GitHub Android CI | 随 `release/1.4.0` PR 触发完整 Linux / x86_64 Android CI（含 TS3j 离线源码回退构建与 API 35 模拟器全套回归），需确认全绿后合入 `main`。 |
+| GitHub Android CI | 已通过：PR #34（`e3b0e5d`）通过 [Android CI #48360542667](https://github.com/monet4070/ts3-mobile/actions/runs/48360542667)（23m01s）；后续合入仅含文档更新，已核验全部编译源码与构建配置输入不变。 |
 | 正式签名 APK 与资产生成 | 需使用维护者持有的公开沿用正式签名证书（`e2391024…`）对 `app-release-unsigned.apk` 完成 16 KiB 对齐签名，生成 `ts3-mobile-1.4.0-release.apk`、`SHA256SUMS.txt` 与 `BUILDINFO.json`（含 `apksigner verify`、`zipalign -c -P 16 4` 与 `libopus 1.6.1` 探针核验）。 |
 | 正式签名覆盖升级（`18 → 19`）与线上下载 | 使用最终签名 `1.4.0 (19)` 验证从官方 `1.3.1 (18)` 覆盖升级保留身份／收藏／本地聊天历史，并在发布后实测 GitHub Releases 实际下载与主流国产 ROM 安装器行为。 |
 | 真机蓝牙路由与厂商后台保活 | 真机蓝牙音频路由、提示音防外放实听、国产 ROM 后台保活与 Android 8–11 覆盖继续在 [COMPATIBILITY.md](../COMPATIBILITY.md) 中如实标注，不以模拟器结果代签。 |

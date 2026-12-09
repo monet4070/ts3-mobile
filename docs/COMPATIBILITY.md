@@ -20,7 +20,7 @@
 
 | 领域 | 已完成的验证证据 | 保留边界（尚未代签） |
 | --- | --- | --- |
-| 自动化与软件回归 | 本地全套质量门禁通过：ktlint、隐私扫描、Python 工具测试 34/34、三模块 JVM 单测 1,235 项通过（7 项跳过）、Debug/Release Lint 与构建通过；API 35 模拟器应用测试 401 项通过、音频测试 45 项通过、更新模块仪器测试 34/34 通过（GitHub Android CI 随 PR 运行并记录） | CI 与模拟器结果不代替真机全场景验收 |
+| 自动化与软件回归 | PR #34（`e3b0e5d`）通过 [GitHub Linux/x86_64 Android CI（#48360542667）](https://github.com/monet4070/ts3-mobile/actions/runs/48360542667)（23m01s，含 ktlint、隐私扫描、Python 工具 34/34、Opus 48 组合、三模块 JVM 1,235 项、TS3j 回退构建、Lint、Release 探针以及 API 35 模拟器 45 项音频与 408 项应用测试） | CI 与模拟器结果不代替真机全场景验收 |
 | 文件上传、头像与应用内更新 | 本机 TeamSpeak Server 3.13.7 夹具实测通过频道文件正常上传、完整覆盖、中途取消保留原件逐字节一致、密码频道、权限拒绝与头像往返；API 35 模拟器实测通过系统选择器旋转恢复以及同调试签名 `1.4.0 (19) → 测试包 (20)` 的权限杀进程续装、取消不重复建页、缓存复用与覆盖后自动清理 | 正式签名包上的真实 GitHub Releases 下载链路及主流国产 ROM 安装器行为待发版后实机复验 |
 | 签名与保留数据升级 | 沿用 `io.github.ts3mobile.app` 与公开证书 `e2391024…`，`versionCode` 递增至 `19`，四 ABI 与 16 KiB 对齐要求保持不变；最终签名包升级冒烟与摘要以发布资产 `BUILDINFO.json` 与 `SHA256SUMS.txt` 为准 | 从官方 `1.3.1 (18)` 到正式签名 `1.4.0 (19)` 的真实用户数据真机覆盖升级留作发布验收项 |
 | 蓝牙、切网与浮窗真机 | 继承 1.3.1 已验证的标准蓝牙输出、8 秒切网宽限与浮窗长空闲架构；1.4.0 新增提示音蓝牙防外放互斥、优先发言人闪避、单人音量持久化与浮窗贴边／透明度／一键静音 | 真机蓝牙路由、厂商后台保活及 Android 8–11 覆盖仍待实机验收 |
@@ -62,7 +62,7 @@ This page records platform requirements, protocol scope, verified coverage, and 
 
 | Area | Verified evidence | Remaining limits |
 | --- | --- | --- |
-| Automated regressions | Full local gates passed: ktlint, privacy scan, Python tool tests 34/34, three-module JVM tests 1,235 passed (7 skipped), Debug/Release Lint & builds; API 35 emulator app tests 401 passed, audio tests 45 passed, updates instrumentation 34/34 passed (GitHub Android CI runs on PR) | CI and emulator runs do not substitute for full physical-device coverage |
+| Automated regressions | PR #34 (`e3b0e5d`) passed [GitHub Linux/x86_64 Android CI (#48360542667)](https://github.com/monet4070/ts3-mobile/actions/runs/48360542667) (23m01s: ktlint, privacy scan, Python tools 34/34, Opus 48-case compat, 1,235 JVM tests, TS3j fallback build, Lint, release probes, plus API 35 emulator 45 audio and 408 app instrumentation tests) | CI and emulator runs do not substitute for full physical-device coverage |
 | Uploads, avatars & in-app updates | Local TeamSpeak Server 3.13.7 fixture verified normal uploads, full overwrite, byte-exact original preservation after mid-transfer cancel, passworded channels, permission denials, and avatar round-trip; API 35 emulator verified picker rotation survival and same-debug-signer `1.4.0 (19) → test APK (20)` process-kill permission resume, cancel without duplicate Activity, cache reuse, and post-upgrade cleanup | Live GitHub Release download on the final signed APK and OEM ROM package installer variations remain to be verified on physical devices |
 | Signing & upgrades | Keeps `io.github.ts3mobile.app` and public cert `e2391024…`, increments `versionCode` to `19`, and preserves 4-ABI packaging and 16 KiB alignment; final digests are published in `BUILDINFO.json` and `SHA256SUMS.txt` | Physical-device in-place upgrade from official `1.3.1 (18)` to signed `1.4.0 (19)` with real user data remains a release acceptance check |
 | Physical Bluetooth, handoff & floating PTT | Retains 1.3.1's verified standard Bluetooth output, 8-second handoff grace, and split floating-PTT lifecycle; adds sound-cue Bluetooth safety-mute gating, priority speaker ducking, persistent per-user audio, and floating PTT ergonomics | Physical-device Bluetooth routing, OEM background keep-alive, and Android 8–11 coverage remain open gates |
