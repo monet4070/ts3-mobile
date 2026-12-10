@@ -35,6 +35,7 @@ internal fun ChannelParticipantRow(
     inCurrentChannel: Boolean = false,
     isSpeaking: Boolean = participant.isTalking,
     audioSettings: ParticipantAudioSettings = ParticipantAudioSettings(),
+    channelNeededTalkPower: Int = 0,
     onPoke: () -> Unit,
 ) {
     val ancestorGuideColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -123,6 +124,7 @@ internal fun ChannelParticipantRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        ParticipantRoleBadge(participant, channelNeededTalkPower)
         if (isOwnClient) {
             Text(
                 stringResource(R.string.participant_self),
@@ -187,5 +189,33 @@ internal fun ChannelParticipantRow(
                 AppIcon(UiIcon.Poke, description, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+@Composable
+private fun ParticipantRoleBadge(
+    participant: Ts3Participant,
+    channelNeededTalkPower: Int,
+) {
+    val labelRes =
+        when {
+            participant.talkRequest -> R.string.participant_badge_talk_request
+            participant.isPrioritySpeaker -> R.string.participant_badge_priority
+            channelNeededTalkPower > 0 && participant.isTalker -> R.string.participant_badge_talker
+            else -> return
+        }
+    Spacer(Modifier.width(6.dp))
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        contentColor = MaterialTheme.colorScheme.primary,
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }

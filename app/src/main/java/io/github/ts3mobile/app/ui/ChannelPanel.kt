@@ -61,6 +61,7 @@ internal fun ChannelList(
     onJoinChannel: (Int, String) -> Unit,
     onPoke: (Ts3Participant) -> Unit = {},
     previews: ServerImagePreviewScope? = null,
+    onOpenChannelDetails: ((Ts3Channel) -> Unit)? = null,
 ) {
     var passwordChannel by remember(state.bookmarkConnection?.token) { mutableStateOf<Ts3Channel?>(null) }
     var expandedChannelIds by rememberSaveable { mutableStateOf(intArrayOf()) }
@@ -150,6 +151,7 @@ internal fun ChannelList(
             val participants = participantsByChannel[row.channel.id].orEmpty()
             val isExpanded = row.channel.id in expandedChannelIds
             val joinDescription = stringResource(R.string.channel_join_named, row.channel.name)
+            val detailsDescription = stringResource(R.string.channel_details_named, row.channel.name)
             val canJoin = !isCurrent && state.switchingChannelId == null && state.status.phase == ConnectionPhase.CONNECTED
             val currentChannelDesc = stringResource(R.string.label_current_channel)
 
@@ -212,17 +214,25 @@ internal fun ChannelList(
                                         }
                                 },
                                 onDoubleClick = { requestJoin(row.channel) },
+                                onLongClick = onOpenChannelDetails?.let { open -> { open(row.channel) } },
                             )
                             .semantics {
+                                val actions = mutableListOf<CustomAccessibilityAction>()
                                 if (canJoin) {
-                                    customActions =
-                                        listOf(
-                                            CustomAccessibilityAction(joinDescription) {
-                                                requestJoin(row.channel)
-                                                true
-                                            },
-                                        )
+                                    actions +=
+                                        CustomAccessibilityAction(joinDescription) {
+                                            requestJoin(row.channel)
+                                            true
+                                        }
                                 }
+                                if (onOpenChannelDetails != null) {
+                                    actions +=
+                                        CustomAccessibilityAction(detailsDescription) {
+                                            onOpenChannelDetails(row.channel)
+                                            true
+                                        }
+                                }
+                                if (actions.isNotEmpty()) customActions = actions
                             }
                             .padding(
                                 start = rowIndent,
@@ -342,6 +352,7 @@ internal fun ChannelList(
                                 audioSettings = audioSettings,
                                 depth = row.depth,
                                 inCurrentChannel = isCurrent,
+                                channelNeededTalkPower = row.channel.neededTalkPower,
                                 onPoke = { onPoke(participant) },
                             )
                         }

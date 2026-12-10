@@ -82,6 +82,8 @@ internal fun ConnectedContent(
     serverImages: ServerImagePreviewScope? = null,
     openChatAttachment: OpenChatAttachment? = null,
     guideNavigation: GuideNavigation? = null,
+    onOpenChannelDetails: ((io.github.ts3mobile.protocol.Ts3Channel) -> Unit)? = null,
+    onOpenTalkPower: (() -> Unit)? = null,
     moreMenu: @Composable () -> Unit = {},
 ) {
     ChatSessionState(chat) { conversations ->
@@ -196,7 +198,7 @@ internal fun ConnectedContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 } else {
-                                    ChannelList(state, onJoinChannel, openPoke, images)
+                                    ChannelList(state, onJoinChannel, openPoke, images, onOpenChannelDetails)
                                 }
                             SessionTab.PARTICIPANTS ->
                                 if (recovering) {
@@ -241,6 +243,25 @@ internal fun ConnectedContent(
                     if (selectedTab == SessionTab.CHAT) {
                         CompactChatVoiceBar(state, onMicrophoneModeChanged, onPushToTalkChanged, microphoneVolumeShortcut)
                     } else {
+                        if (!recovering && onOpenTalkPower != null) {
+                            val currentChannel = state.snapshot.channels.firstOrNull { it.id == state.snapshot.currentChannelId }
+                            val ownParticipant = state.snapshot.participants.firstOrNull { it.id == state.snapshot.ownClientId }
+                            if (currentChannel != null &&
+                                currentChannel.neededTalkPower > 0 &&
+                                ownParticipant != null &&
+                                !ownParticipant.isTalker &&
+                                ownParticipant.talkPower < currentChannel.neededTalkPower
+                            ) {
+                                TalkPowerBanner(
+                                    neededTalkPower = currentChannel.neededTalkPower,
+                                    alreadyRequested = ownParticipant.talkRequest,
+                                    onOpenDialog = {
+                                        onPushToTalkChanged(false)
+                                        onOpenTalkPower()
+                                    },
+                                )
+                            }
+                        }
                         MicrophoneControl(
                             mode = state.microphoneMode,
                             isTransmitting = state.isTransmitting,

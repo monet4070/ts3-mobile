@@ -51,6 +51,22 @@ internal class Ts3jControlCommands(private val commands: Ts3jTextCommands) {
         return commands.execute(command, timeoutMs, canSubmit).toControlOutcome()
     }
 
+    fun updateTalkPowerRequest(
+        request: TalkPowerRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome {
+        if (!request.valid()) return ControlOutcome(ControlStatus.NOT_SENT)
+        val command =
+            SingleCommand(
+                "clientupdate",
+                ProtocolRole.CLIENT,
+                CommandSingleParameter("client_talk_request", if (request.requested) "1" else "0"),
+                escapedParameter("client_talk_request_msg", if (request.requested) request.message else ""),
+            )
+        return commands.execute(command, timeoutMs, canSubmit).toControlOutcome()
+    }
+
     fun channelInfo(
         channelId: Int,
         timeoutMs: Long,
@@ -98,6 +114,7 @@ internal fun Map<String, String>.toChannelDetails(id: Int) =
                 else -> null
             }
         },
+        get("channel_needed_talk_power")?.toIntOrNull()?.takeIf { it >= 0 },
     )
 
 private fun escapedParameter(

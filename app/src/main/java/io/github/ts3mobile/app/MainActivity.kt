@@ -255,6 +255,8 @@ class MainActivity : ComponentActivity() {
                     openOwnAvatar =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::currentOwnAvatar },
+                    onLoadChannelDetails = serviceBinder?.let { binder -> binder::loadChannelDetails },
+                    onSetTalkPowerRequest = serviceBinder?.let { binder -> binder::setTalkPowerRequest },
                     openChatAttachment =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::openChatAttachment },

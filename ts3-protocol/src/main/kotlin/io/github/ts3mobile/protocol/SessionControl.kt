@@ -11,6 +11,19 @@ data class OwnPresence(
     override fun toString() = "OwnPresence(away=$away, inputMuted=$inputMuted, outputMuted=$outputMuted, message=<redacted>)"
 }
 
+data class TalkPowerRequest(
+    val requested: Boolean,
+    val message: String = "",
+) {
+    fun valid(): Boolean = message.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES
+
+    override fun toString(): String = "TalkPowerRequest(requested=$requested, message=<redacted>)"
+
+    companion object {
+        const val MAX_MESSAGE_BYTES = 256
+    }
+}
+
 enum class ControlStatus { ACCEPTED, REJECTED, UNKNOWN, NOT_SENT, BUSY, UNSUPPORTED }
 
 data class ControlOutcome(val status: ControlStatus, val errorCode: Int? = null)
@@ -22,6 +35,7 @@ data class ChannelDetails(
     val description: String?,
     val maxClients: Int?,
     val unlimitedClients: Boolean?,
+    val neededTalkPower: Int? = null,
 )
 
 data class ChannelInfoResult(val outcome: ControlOutcome, val details: ChannelDetails? = null)

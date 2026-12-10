@@ -102,6 +102,15 @@ internal interface Ts3jClientSocket {
             ControlStatus.UNSUPPORTED,
         )
 
+    fun updateTalkPowerRequest(
+        request: TalkPowerRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome =
+        ControlOutcome(
+            ControlStatus.UNSUPPORTED,
+        )
+
     fun channelInfo(
         channelId: Int,
         timeoutMs: Long,
@@ -181,6 +190,16 @@ internal class LocalTeamspeakClientSocketAdapter(
         canSubmit: () -> Boolean,
     ) = controlCommands.updatePresence(
         presence,
+        timeoutMs,
+        canSubmit,
+    )
+
+    override fun updateTalkPowerRequest(
+        request: TalkPowerRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = controlCommands.updateTalkPowerRequest(
+        request,
         timeoutMs,
         canSubmit,
     )

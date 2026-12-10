@@ -113,6 +113,70 @@ class Ts3jControlCommandsTest {
         assertFalse(participant.withTeamSpeakUpdates(mapOf("client_away" to "0", "client_away_message" to "")).isAway)
     }
 
+    @Test fun talkPowerRequestEncodesEscapesRedactsAndClearsOnCancel() {
+        socket.onWrite = { reply("error id=0 msg=ok") }
+        val req = TalkPowerRequest(requested = true, message = "请给麦 | ready / now")
+        assertEquals(ControlStatus.ACCEPTED, adapter.updateTalkPowerRequest(req, 1000) { true }.status)
+        val first = SingleCommand.parse(ProtocolRole.CLIENT, socket.writes[0])
+        assertEquals("clientupdate", first.name)
+        assertEquals("1", first.get("client_talk_request").value)
+        assertEquals(req.message, first.get("client_talk_request_msg").value)
+        assertFalse(req.toString().contains("请给麦"))
+
+        assertEquals(ControlStatus.ACCEPTED, adapter.updateTalkPowerRequest(TalkPowerRequest(false, "stale"), 1000) { true }.status)
+        val second = SingleCommand.parse(ProtocolRole.CLIENT, socket.writes[1])
+        assertEquals("0", second.get("client_talk_request").value)
+        assertEquals("", second.get("client_talk_request_msg").value)
+    }
+
+    @Test fun invalidOrStaleTalkPowerRequestNeverSubmits() {
+        assertEquals(
+            ControlStatus.NOT_SENT,
+            adapter.updateTalkPowerRequest(TalkPowerRequest(true, "中".repeat(86)), 1000) { true }.status,
+        )
+        assertEquals(
+            ControlStatus.NOT_SENT,
+            adapter.updateTalkPowerRequest(TalkPowerRequest(true, "ok"), 1000) { false }.status,
+        )
+        assertTrue(socket.writes.isEmpty())
+    }
+
+    @Test fun channelDetailsAndParticipantUpdatesMapTalkPowerFields() {
+        socket.onWrite = {
+            reply(
+                "channelinfo cid=9 channel_name=Command channel_topic=Briefing " +
+                    "channel_description=[b]Rules[/b] channel_needed_talk_power=50",
+            )
+            reply("error id=0 msg=ok")
+        }
+        val info = adapter.channelInfo(9, 1000) { true }
+        assertEquals(ControlStatus.ACCEPTED, info.outcome.status)
+        assertEquals(50, info.details?.neededTalkPower)
+
+        val channel = mapOf("channel_name" to "Command", "channel_needed_talk_power" to "25").toTs3Channel(9)
+        assertEquals(25, channel.neededTalkPower)
+        assertEquals(50, channel.withTeamSpeakUpdates(mapOf("channel_needed_talk_power" to "50")).neededTalkPower)
+
+        val peer =
+            Ts3Participant(2, 9, "Peer", false, false, false).withTeamSpeakUpdates(
+                mapOf(
+                    "client_talk_power" to "10",
+                    "client_is_talker" to "1",
+                    // Real TeamSpeak 3 servers broadcast client_talk_request as a positive Unix timestamp.
+                    "client_talk_request" to "1765335919",
+                    "client_talk_request_msg" to "Question",
+                ),
+            )
+        assertEquals(10, peer.talkPower)
+        assertTrue(peer.isTalker)
+        assertTrue(peer.talkRequest)
+        assertEquals("Question", peer.talkRequestMessage)
+
+        val cleared = peer.withTeamSpeakUpdates(mapOf("client_talk_request" to "0"))
+        assertFalse(cleared.talkRequest)
+        assertEquals("", cleared.talkRequestMessage)
+    }
+
     private fun reply(text: String) {
         socket.process(socket, SingleCommand.parse(ProtocolRole.SERVER, text))
     }

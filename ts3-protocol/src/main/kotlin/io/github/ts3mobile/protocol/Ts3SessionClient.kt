@@ -60,6 +60,14 @@ interface Ts3SessionClient : AutoCloseable {
         },
     ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
 
+    suspend fun updateTalkPowerRequest(
+        request: TalkPowerRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = {
+            true
+        },
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
     suspend fun channelInfo(
         channelId: Int,
         timeoutMs: Long,

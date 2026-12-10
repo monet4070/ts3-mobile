@@ -70,6 +70,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     private val binder = SessionBinder()
     private lateinit var chatController: SessionChatController
     private lateinit var sessionControls: SessionControlsController
+    private lateinit var channelActions: SessionChannelActions
     private lateinit var connectionCoordinator: ConnectionCoordinator
 
     private lateinit var identities: IdentityRepository
@@ -152,6 +153,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             SessionControlsController(serviceScope, mutableState) {
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
+        channelActions = SessionChannelActions(state)
         val playbackStatus =
             PlaybackStatusController(
                 mutableState,
@@ -383,6 +385,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         networkMonitor.close()
         sessionDiagnostics.close()
         sessionControls.close()
+        channelActions.close()
         pokeAlerts.close()
         privateMessageAlerts.close()
         microphonePreferences.close()
@@ -509,6 +512,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     override fun attachMicrophoneTo(session: Ts3SessionClient) {
         sessionControls.attach(session)
+        channelActions.attach(session)
         microphoneController.attachTo(session)
     }
 
@@ -794,6 +798,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         ) = sessionControls.setAway(away, message)
 
         fun retryPresence() = sessionControls.retryPresence()
+
+        suspend fun loadChannelDetails(channelId: Int) = channelActions.loadChannelDetails(channelId)
+
+        suspend fun setTalkPowerRequest(
+            requested: Boolean,
+            message: String,
+        ) = channelActions.setTalkPowerRequest(requested, message)
 
         fun setMicrophoneSettings(settings: MicrophoneSettings) = microphonePreferences.replace(settings)
 

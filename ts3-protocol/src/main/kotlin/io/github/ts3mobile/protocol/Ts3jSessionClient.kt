@@ -354,6 +354,16 @@ class Ts3jSessionClient : Ts3SessionClient {
             ControlOutcome(ControlStatus.NOT_SENT),
         ) { client, valid -> client.updatePresence(presence, timeoutMs, valid) }
 
+    override suspend fun updateTalkPowerRequest(
+        request: TalkPowerRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome =
+        capturedControl(
+            canSubmit,
+            ControlOutcome(ControlStatus.NOT_SENT),
+        ) { client, valid -> client.updateTalkPowerRequest(request, timeoutMs, valid) }
+
     override suspend fun channelInfo(
         channelId: Int,
         timeoutMs: Long,

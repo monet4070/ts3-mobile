@@ -57,6 +57,7 @@ data class Ts3Channel(
     val maxClients: Int? = null,
     val unlimitedClients: Boolean? = null,
     val icon: ServerImage.Icon? = null,
+    val neededTalkPower: Int = 0,
 )
 
 data class Ts3Participant(
@@ -71,6 +72,10 @@ data class Ts3Participant(
     val awayMessage: String = "",
     val avatar: ServerImage.Avatar? = null,
     val isPrioritySpeaker: Boolean = false,
+    val talkPower: Int = 0,
+    val isTalker: Boolean = false,
+    val talkRequest: Boolean = false,
+    val talkRequestMessage: String = "",
 )
 
 data class SessionSnapshot(

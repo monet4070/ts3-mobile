@@ -131,6 +131,8 @@ fun MainScreen(
     onAudioInputSelected: (Int) -> Unit = {},
     onPreviewSoundCue: (FeedbackEvent) -> Unit = {},
     openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
+    onLoadChannelDetails: (suspend (Int) -> io.github.ts3mobile.protocol.ChannelInfoResult)? = null,
+    onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
 ) {
     val snackbar = remember { SnackbarHostState() }
     var guideVisit by rememberSaveable { mutableStateOf<GuideRoute?>(null) }
@@ -148,6 +150,8 @@ fun MainScreen(
     var showPresence by rememberSaveable { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var detailsChannelId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showTalkPower by rememberSaveable { mutableStateOf(false) }
     val pages = rememberSaveableStateHolder()
     LaunchedEffect(chatNotification) {
         if (chatNotification != null) {
@@ -156,6 +160,30 @@ fun MainScreen(
         }
     }
     val connected = serviceState.status.phase == ConnectionPhase.CONNECTED
+    LaunchedEffect(connected) {
+        if (!connected) {
+            detailsChannelId = null
+            showTalkPower = false
+        }
+    }
+    val currentChannel = serviceState.snapshot.channels.firstOrNull { it.id == serviceState.snapshot.currentChannelId }
+    val ownParticipant = serviceState.snapshot.participants.firstOrNull { it.id == serviceState.snapshot.ownClientId }
+    if (connected && onLoadChannelDetails != null) {
+        val targetDetailsChannel = detailsChannelId?.let { id -> serviceState.snapshot.channels.firstOrNull { it.id == id } }
+        targetDetailsChannel?.let { channel ->
+            ChannelDetailsDialog(channel, onLoadChannelDetails) { detailsChannelId = null }
+        }
+    }
+    if (connected && showTalkPower && currentChannel != null && onSetTalkPowerRequest != null) {
+        TalkPowerRequestDialog(
+            channelName = currentChannel.name,
+            neededTalkPower = currentChannel.neededTalkPower,
+            currentlyRequested = ownParticipant?.talkRequest == true,
+            currentMessage = ownParticipant?.talkRequestMessage.orEmpty(),
+            onSubmit = onSetTalkPowerRequest,
+            onDismiss = { showTalkPower = false },
+        )
+    }
     val imageConnectionToken = serviceState.bookmarkConnection?.token
     val currentOpenServerImages by rememberUpdatedState(openServerImages)
     val serverImages =
@@ -299,6 +327,16 @@ fun MainScreen(
                         },
                         if (connected) MainMenuAction(R.string.presence_title, UiIcon.Away) { showPresence = true } else null,
                         if (connected) MainMenuAction(R.string.discovery_title, UiIcon.Search) { showSearch = true } else null,
+                        if (connected && currentChannel != null && onLoadChannelDetails != null) {
+                            MainMenuAction(R.string.channel_details_title, UiIcon.Info) { detailsChannelId = currentChannel.id }
+                        } else {
+                            null
+                        },
+                        if (connected && currentChannel != null && onSetTalkPowerRequest != null) {
+                            MainMenuAction(R.string.talk_power_dialog_title, UiIcon.Mic) { showTalkPower = true }
+                        } else {
+                            null
+                        },
                         onOpenOwnAvatar?.let { MainMenuAction(R.string.own_avatar_title, UiIcon.User, action = it) },
                         filesEntry?.let { entry ->
                             MainMenuAction(R.string.channel_files_probe_title, UiIcon.Folder) {
@@ -394,6 +432,9 @@ fun MainScreen(
                                 serverImages = serverImages,
                                 openChatAttachment = openChatAttachment,
                                 guideNavigation = navigation,
+                                onOpenChannelDetails =
+                                    onLoadChannelDetails?.let { { channel -> detailsChannelId = channel.id } },
+                                onOpenTalkPower = onSetTalkPowerRequest?.let { { showTalkPower = true } },
                                 moreMenu = {
                                     MainScreenMoreMenu(
                                         openMenuCallback,
