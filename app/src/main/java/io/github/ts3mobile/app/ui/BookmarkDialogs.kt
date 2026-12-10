@@ -33,6 +33,7 @@ internal fun BookmarkDialogs(
     connection: BookmarkConnectionContext? = null,
     onSaveFromConnection: (ServerBookmark, BookmarkChannelSelection) -> Unit = { entry, _ -> onSave(entry) },
     onReset: (() -> Unit)? = null,
+    onOpenBackup: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<ServerBookmark?>(null) }
@@ -98,6 +99,7 @@ internal fun BookmarkDialogs(
         },
         onReload = onReload,
         onReset = onReset?.let { { confirmingReset = true } },
+        onOpenBackup = onOpenBackup,
         onDismiss = onDismiss,
         onSaveCurrent =
             connection?.let { active ->

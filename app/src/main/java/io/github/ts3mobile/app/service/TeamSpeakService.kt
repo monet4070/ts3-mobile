@@ -31,6 +31,7 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.app.settings.microphonePreferenceStore
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.audio.opus.AudioDeviceRouter
 import io.github.ts3mobile.audio.opus.AudioRoutingState
 import io.github.ts3mobile.audio.opus.MicrophoneSettings
@@ -138,6 +139,10 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     /** Re-checks request ownership on the main thread before teardown side effects. */
     private val mainHandler = Handler(Looper.getMainLooper())
     private var latestStartId = 0
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
 
     override fun onCreate() {
         super.onCreate()

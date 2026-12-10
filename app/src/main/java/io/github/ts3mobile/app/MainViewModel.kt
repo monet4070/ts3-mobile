@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.ts3mobile.app.bookmarks.BookmarkBackupController
 import io.github.ts3mobile.app.bookmarks.BookmarkController
 import io.github.ts3mobile.app.bookmarks.BookmarkVault
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
@@ -84,6 +85,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal var pendingMicrophoneMode: MicrophoneMode? = null
     private val bookmarkController = BookmarkController(viewModelScope, BookmarkVault(application))
     val bookmarks = bookmarkController.state
+    internal val bookmarkBackup =
+        BookmarkBackupController(
+            scope = viewModelScope,
+            readBookmarks = bookmarkController::readSnapshot,
+            importBookmarks = bookmarkController::importMerged,
+        )
 
     fun saveBookmark(entry: ServerBookmark) = bookmarkController.save(entry)
 
@@ -303,5 +310,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prefill = ServerHistoryPrefill.hostAndPort(entries, connectionFieldsEdited) ?: return
         mutableForm.update { it.copy(host = prefill.first, port = prefill.second) }
         if (!mutableForm.value.memoryError) saveRequests.trySend(Unit)
+    }
+
+    override fun onCleared() {
+        bookmarkBackup.close()
+        super.onCleared()
     }
 }

@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.ui
 
+import android.app.Activity
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +66,10 @@ internal fun SettingsOverviewScreen(
     val participantAudioPreference by app.participantAudioPreferences.state.collectAsStateWithLifecycle()
     val soundCuePreference by app.soundCuePreferences.state.collectAsStateWithLifecycle()
     val appearanceState by app.appearance.state.collectAsStateWithLifecycle()
+    val appLanguage by app.appLocale.language.collectAsStateWithLifecycle()
     val chatHistoryState by app.chatHistory.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(resumeTick) { app.appLocale.refresh(context) }
 
     val notificationStatus = remember(resumeTick, context) { context.readNotificationChannelStatus() }
     val overlayAllowed = remember(resumeTick, context) { Settings.canDrawOverlays(context) }
@@ -258,6 +262,16 @@ internal fun SettingsOverviewScreen(
                 onSelect = app.appearance::select,
                 onRetry = app.appearance::retry,
                 onReset = app.appearance::reset,
+                enabled = activeGuide == null,
+            )
+
+            InlineLanguageSection(
+                selected = appLanguage,
+                onSelect = { selected ->
+                    if (app.appLocale.select(context, selected)) {
+                        (context as? Activity)?.recreate()
+                    }
+                },
                 enabled = activeGuide == null,
             )
 

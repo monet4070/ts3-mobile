@@ -71,6 +71,7 @@ internal fun AppSettings(
     onPreviewSoundCue: (FeedbackEvent) -> Unit,
     onAudioInputSelected: (Int) -> Unit = {},
     onAudioOutputSelected: (Int) -> Unit = {},
+    onOpenBookmarkBackup: (() -> Unit)? = null,
 ) {
     var destination by rememberSaveable { mutableStateOf(SettingsDestination.OVERVIEW) }
     var guideDismissed by rememberSaveable(guideRoute) { mutableStateOf(false) }
@@ -201,6 +202,19 @@ internal fun AppSettings(
                             participantAudioPreference,
                             app.participantAudioPreferences::clearAll,
                             app.participantAudioPreferences::reload,
+                        )
+                    }
+                    if (onOpenBookmarkBackup != null) {
+                        SettingsActionGroup(
+                            listOf(
+                                SettingsAction(
+                                    R.string.bookmark_backup_title,
+                                    UiIcon.Archive,
+                                    detail = R.string.bookmark_backup_local_data_summary,
+                                    onClick = onOpenBookmarkBackup,
+                                ),
+                            ),
+                            R.string.bookmarks_title,
                         )
                     }
                 }

@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.identity
 
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -16,6 +17,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.identity.documents.AndroidBackupDocument
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
 import io.github.ts3mobile.app.ui.guideRoute
@@ -86,6 +88,10 @@ class IdentityManagementActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             model.restores.picked(uri?.let { AndroidBackupDocument(contentResolver, it) })
         }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

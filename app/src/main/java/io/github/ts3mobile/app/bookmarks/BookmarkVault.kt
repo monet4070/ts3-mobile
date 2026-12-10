@@ -46,6 +46,17 @@ internal class BookmarkVault(
 
     override suspend fun remove(entry: ServerBookmark) = mutate { BookmarkCodec.remove(it, entry) }
 
+    override suspend fun importMerged(incoming: List<ServerBookmark>): BookmarkImportPlan =
+        withContext(Dispatchers.IO) {
+            lateinit var plan: BookmarkImportPlan
+            store.edit { preferences ->
+                val existing = decrypt(preferences[payloadKey])
+                plan = planBookmarkImport(existing, incoming)
+                preferences[payloadKey] = encrypt(plan.merged)
+            }
+            plan
+        }
+
     override suspend fun clear() =
         withContext(Dispatchers.IO + NonCancellable) {
             reset.clear(store, payloadKey, deleteKey) { payload -> canClearBookmarkArchive(payload) { decrypt(it) } }

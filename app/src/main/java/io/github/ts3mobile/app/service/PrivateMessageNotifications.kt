@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 
 /** OS policy controls delivery. Notification content contains no conversation information. */
 internal class PrivateMessageNotifications(
@@ -70,11 +71,12 @@ internal class PrivateMessageNotifications(
     private fun build(
         intent: PendingIntent,
         onlyAlertOnce: Boolean,
-    ): Notification =
-        NotificationCompat.Builder(context, CHANNEL_ID)
+    ): Notification {
+        val strings = wrapAppLocaleContext(context)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_lucide_message_circle)
-            .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(context.getString(R.string.private_message_notification_received))
+            .setContentTitle(strings.getString(R.string.app_name))
+            .setContentText(strings.getString(R.string.private_message_notification_received))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -82,6 +84,7 @@ internal class PrivateMessageNotifications(
             .setOnlyAlertOnce(onlyAlertOnce)
             .setContentIntent(intent)
             .build()
+    }
 
     internal companion object {
         const val CHANNEL_ID = "ts3_private_messages"

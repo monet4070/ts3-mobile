@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.app.MainActivity
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 
 /** A generic alert: sender, server, reason and identity never enter notification content or extras. */
 internal class PokeNotifications(
@@ -56,11 +57,12 @@ internal class PokeNotifications(
 
     fun clear() = manager.cancel(NOTIFICATION_ID)
 
-    internal fun build(silent: Boolean = false): Notification =
-        NotificationCompat.Builder(context, CHANNEL_ID)
+    internal fun build(silent: Boolean = false): Notification {
+        val strings = wrapAppLocaleContext(context)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_poke)
-            .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(context.getString(R.string.poke_notification_received))
+            .setContentTitle(strings.getString(R.string.app_name))
+            .setContentText(strings.getString(R.string.poke_notification_received))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setSilent(silent)
@@ -76,6 +78,7 @@ internal class PokeNotifications(
                 ),
             )
             .build()
+    }
 
     internal companion object {
         const val CHANNEL_ID = "ts3_pokes"

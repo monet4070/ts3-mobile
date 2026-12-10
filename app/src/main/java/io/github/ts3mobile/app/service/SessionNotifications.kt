@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import io.github.ts3mobile.app.MainActivity
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.floatingPttRecallIntent
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.resolve
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
@@ -76,11 +77,12 @@ internal class SessionNotifications(
     @Synchronized
     fun rejectStart(message: Int): Boolean {
         if (foregroundActive) return false
+        val strings = wrapAppLocaleContext(service)
         val notification =
             NotificationCompat.Builder(service, channelId)
                 .setSmallIcon(R.drawable.ic_app)
-                .setContentTitle(service.getString(R.string.app_name))
-                .setContentText(service.getString(message))
+                .setContentTitle(strings.getString(R.string.app_name))
+                .setContentText(strings.getString(message))
                 .setOnlyAlertOnce(true)
                 .build()
         promote(notification, includeMicrophone = false)
@@ -174,28 +176,29 @@ internal class SessionNotifications(
         state: TeamSpeakServiceState,
         prepared: Boolean = pttPrepared,
     ): Notification {
+        val strings = wrapAppLocaleContext(service)
         val host = state.serverLabel.orEmpty()
         val onlineCount = state.snapshot.participants.size
         val text =
             when {
-                prepared && state.isCapturing -> service.getString(R.string.notification_floating_ptt_capture)
-                prepared -> service.getString(R.string.notification_floating_ptt_ready)
+                prepared && state.isCapturing -> strings.getString(R.string.notification_floating_ptt_capture)
+                prepared -> strings.getString(R.string.notification_floating_ptt_ready)
                 state.hasPlaybackFailure ->
-                    service.getString(R.string.playback_failed)
+                    strings.getString(R.string.playback_failed)
                 state.microphoneError == UserMessage.MicrophoneResumeInApp && state.status.phase == ConnectionPhase.CONNECTED ->
-                    service.getString(R.string.notification_resume_microphone)
+                    strings.getString(R.string.notification_resume_microphone)
                 state.isCapturing && !state.isTransmitting && state.microphoneMode == MicrophoneMode.VOLUME_GATE ->
-                    service.getString(R.string.notification_microphone_listening)
-                state.isTransmitting -> service.getString(R.string.notification_microphone_active, host, onlineCount)
+                    strings.getString(R.string.notification_microphone_listening)
+                state.isTransmitting -> strings.getString(R.string.notification_microphone_active, host, onlineCount)
                 else ->
                     when (state.status.phase) {
-                        ConnectionPhase.CONNECTING -> service.getString(R.string.notification_connecting, host)
+                        ConnectionPhase.CONNECTING -> strings.getString(R.string.notification_connecting, host)
                         ConnectionPhase.RECONNECTING ->
-                            state.statusMessage?.resolve(service)
-                                ?: service.getString(R.string.notification_reconnecting, host)
-                        ConnectionPhase.DISCONNECTING -> service.getString(R.string.notification_disconnecting, host)
+                            state.statusMessage?.resolve(strings)
+                                ?: strings.getString(R.string.notification_reconnecting, host)
+                        ConnectionPhase.DISCONNECTING -> strings.getString(R.string.notification_disconnecting, host)
                         ConnectionPhase.CONNECTED ->
-                            service.resources.getQuantityString(R.plurals.notification_connected, onlineCount, host, onlineCount)
+                            strings.resources.getQuantityString(R.plurals.notification_connected, onlineCount, host, onlineCount)
                         ConnectionPhase.DISCONNECTED,
                         ConnectionPhase.ERROR,
                         -> host
@@ -204,20 +207,20 @@ internal class SessionNotifications(
         val disconnect =
             NotificationCompat.Action(
                 0,
-                service.getString(R.string.notification_disconnect),
+                strings.getString(R.string.notification_disconnect),
                 serviceAction(1, TeamSpeakService.ACTION_DISCONNECT),
             )
-        val listening = listeningControl(state)
+        val listening = listeningControl(state, strings)
         val recall =
             if (!prepared && !state.isCapturing && state.floatingPttTarget() != null) {
-                NotificationCompat.Action(0, service.getString(R.string.notification_show_floating_ptt), recallIntent)
+                NotificationCompat.Action(0, strings.getString(R.string.notification_show_floating_ptt), recallIntent)
             } else {
                 null
             }
         val builder =
             NotificationCompat.Builder(service, channelId)
                 .setSmallIcon(R.drawable.ic_app)
-                .setContentTitle(service.getString(R.string.app_name))
+                .setContentTitle(strings.getString(R.string.app_name))
                 .setContentText(text)
                 .setContentIntent(openApp())
                 .addAction(disconnect)
@@ -227,29 +230,32 @@ internal class SessionNotifications(
         if (recall == null && state.microphoneMode.requiresContinuousCapture) {
             builder.addAction(
                 0,
-                service.getString(R.string.notification_mute_microphone),
+                strings.getString(R.string.notification_mute_microphone),
                 serviceAction(2, TeamSpeakService.ACTION_MUTE_MICROPHONE),
             )
         }
         listening?.let { builder.addAction(it) }
         recall?.let { builder.addAction(it) }
         if (state.status.phase == ConnectionPhase.CONNECTED) {
-            builder.showConnectedControls(service, text, disconnect, listening, recall)
+            builder.showConnectedControls(strings, text, disconnect, listening, recall)
         }
         return builder.build()
     }
 
-    private fun listeningControl(state: TeamSpeakServiceState): NotificationCompat.Action? {
+    private fun listeningControl(
+        state: TeamSpeakServiceState,
+        strings: android.content.Context,
+    ): NotificationCompat.Action? {
         val action = playbackActions.render(state)
         if (action !is PlaybackNotificationAction.SetMuted) listeningIntent.clear()
         return when (action) {
             PlaybackNotificationAction.CheckRoute ->
-                NotificationCompat.Action(0, service.getString(R.string.notification_check_route), openApp())
+                NotificationCompat.Action(0, strings.getString(R.string.notification_check_route), openApp())
             is PlaybackNotificationAction.SetMuted -> {
                 val label = if (action.muted) R.string.notification_mute_playback else R.string.notification_resume_playback
                 NotificationCompat.Action(
                     0,
-                    service.getString(label),
+                    strings.getString(label),
                     listeningIntent.get(action.id),
                 )
             }

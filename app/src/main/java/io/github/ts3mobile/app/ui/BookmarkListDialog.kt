@@ -37,6 +37,7 @@ internal fun BookmarkListDialog(
     onDismiss: () -> Unit,
     onSaveCurrent: (() -> Unit)? = null,
     onReset: (() -> Unit)? = null,
+    onOpenBackup: (() -> Unit)? = null,
 ) {
     val available = !state.loading && !state.busy
     InputDialog(
@@ -64,6 +65,15 @@ internal fun BookmarkListDialog(
                         stringResource(R.string.bookmark_save_current),
                         onSaveCurrent,
                         enabled = available && state.entries.size < BookmarkCodec.MAX_ENTRIES,
+                    )
+                }
+                if (onOpenBackup != null) {
+                    FeatureAction(
+                        UiIcon.Archive,
+                        stringResource(R.string.bookmark_backup_entry_action),
+                        onOpenBackup,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = available,
                     )
                 }
                 if (state.failed) {

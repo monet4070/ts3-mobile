@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.service
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -9,8 +10,13 @@ import android.service.quicksettings.TileService
 import io.github.ts3mobile.app.MainActivity
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 
 class Ts3QuickTileService : TileService() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
+
     override fun onStartListening() {
         super.onStartListening()
         renderTile()
@@ -34,8 +40,9 @@ class Ts3QuickTileService : TileService() {
 
     private fun renderTile() {
         val tile = qsTile ?: return
+        val strings = wrapAppLocaleContext(this)
         val snapshot = (applicationContext as? Ts3MobileApplication)?.quickTile?.snapshot?.value ?: QuickTileSnapshot()
-        tile.label = getString(R.string.quick_tile_label)
+        tile.label = strings.getString(R.string.quick_tile_label)
         tile.state =
             if (snapshot.connected && !snapshot.playbackMuted && !snapshot.safetyMuted) {
                 Tile.STATE_ACTIVE
@@ -45,11 +52,11 @@ class Ts3QuickTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle =
                 when {
-                    !snapshot.connected -> getString(R.string.quick_tile_disconnected)
-                    snapshot.safetyMuted -> getString(R.string.quick_tile_safety_muted)
-                    snapshot.playbackMuted -> getString(R.string.quick_tile_muted)
+                    !snapshot.connected -> strings.getString(R.string.quick_tile_disconnected)
+                    snapshot.safetyMuted -> strings.getString(R.string.quick_tile_safety_muted)
+                    snapshot.playbackMuted -> strings.getString(R.string.quick_tile_muted)
                     !snapshot.channelName.isNullOrBlank() -> snapshot.channelName
-                    else -> getString(R.string.quick_tile_listening)
+                    else -> strings.getString(R.string.quick_tile_listening)
                 }
         }
         tile.updateTile()

@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.updates
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -22,12 +23,17 @@ import androidx.lifecycle.viewModelScope
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.openProjectRepository
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 import kotlinx.coroutines.launch
 
 class UpdatesActivity : ComponentActivity() {
     private val model: UpdatesViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

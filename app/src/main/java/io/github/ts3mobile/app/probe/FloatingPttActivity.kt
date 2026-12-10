@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -27,6 +28,7 @@ import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.SessionNotificationChannel
 import io.github.ts3mobile.app.service.TeamSpeakService
 import io.github.ts3mobile.app.service.floatingPttTarget
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
 import io.github.ts3mobile.app.ui.guideRoute
@@ -61,6 +63,10 @@ internal class FloatingPttActivity : ComponentActivity() {
                 refreshNotificationStatus()
             }
         }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

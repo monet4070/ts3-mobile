@@ -97,6 +97,7 @@ fun MainScreen(
     onBookmarkConnect: (ServerBookmark) -> Unit = {},
     onBookmarkReload: () -> Unit = {},
     onBookmarkReset: (() -> Unit)? = null,
+    onOpenBookmarkBackup: (() -> Unit)? = null,
     onAwayChanged: (Boolean, String) -> Unit = { _, _ -> },
     onPresenceRetry: () -> Unit = {},
     onResolveUserChannel: (Int, String) -> Int? = { _, _ -> null },
@@ -247,6 +248,7 @@ fun MainScreen(
                 serviceState.bookmarkContext(),
                 onBookmarkSaveFromConnection,
                 onReset = onBookmarkReset,
+                onOpenBackup = onOpenBookmarkBackup,
                 onDismiss = closeBookmarks,
             )
         }
@@ -282,6 +284,7 @@ fun MainScreen(
             onOpenRepository = onOpenRepository,
             onAudioInputSelected = onAudioInputSelected,
             onAudioOutputSelected = onAudioRouteSelected,
+            onOpenBookmarkBackup = onOpenBookmarkBackup,
             guideRoute = guideVisit,
             onPreviewSoundCue = onPreviewSoundCue,
             onHelpTopicRequested = { title ->

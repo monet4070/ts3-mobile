@@ -25,6 +25,11 @@ internal interface BookmarkStore {
 
     suspend fun remove(entry: ServerBookmark): List<ServerBookmark>
 
+    suspend fun importMerged(incoming: List<ServerBookmark>): BookmarkImportPlan {
+        val current = read()
+        return planBookmarkImport(current, incoming)
+    }
+
     suspend fun clear()
 }
 
@@ -56,6 +61,29 @@ internal class BookmarkController(private val scope: CoroutineScope, private val
     ) = operation { store.saveValidated(entry, contextValid) }
 
     fun remove(entry: ServerBookmark) = operation { store.remove(entry) }
+
+    suspend fun readSnapshot(): List<ServerBookmark> = mutex.withLock { store.read() }
+
+    suspend fun importMerged(incoming: List<ServerBookmark>): BookmarkImportPreview =
+        mutex.withLock {
+            mutableState.update { it.copy(busy = true, failed = false, contextChanged = false, storageUnreadable = false) }
+            try {
+                val plan = store.importMerged(incoming)
+                mutableState.value = BookmarkState(plan.merged, loading = false)
+                plan.preview
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                mutableState.update {
+                    it.copy(
+                        loading = false,
+                        busy = false,
+                        failed = true,
+                        storageUnreadable = error is UnreadableBookmarkArchive || error is CorruptionException,
+                    )
+                }
+                throw error
+            }
+        }
 
     fun clear() =
         operation {

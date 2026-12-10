@@ -27,9 +27,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ts3mobile.app.bookmarks.BookmarkBackupDocumentBridge
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.documents.DocumentSavesViewModel
 import io.github.ts3mobile.app.invite.ServerInvite
@@ -48,7 +50,9 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceState
 import io.github.ts3mobile.app.settings.StarPromptPolicy
 import io.github.ts3mobile.app.settings.StarPromptPrefs
 import io.github.ts3mobile.app.settings.StarPromptRecord
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.ApplicationDocumentTheme
+import io.github.ts3mobile.app.ui.BookmarkBackupDialog
 import io.github.ts3mobile.app.ui.FirstConnectPermissionDialog
 import io.github.ts3mobile.app.ui.FirstConnectPermissionPrefs
 import io.github.ts3mobile.app.ui.InviteDialog
@@ -72,6 +76,7 @@ class MainActivity : ComponentActivity() {
     private var serviceBinder by mutableStateOf<TeamSpeakService.SessionBinder?>(null)
     private val diagnosticReports =
         DiagnosticReportActions(this, { documentSaves.diagnostics }) { serviceBinder?.redactedDiagnosticsJson() }
+    private val bookmarkBackupDocuments = BookmarkBackupDocumentBridge(this) { viewModel.bookmarkBackup }
     private var isBound = false
     private var pushToTalkPressed = false
     private var activityVisible = false
@@ -128,6 +133,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapAppLocaleContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         diagnosticReports.restorePicker()
@@ -148,6 +157,14 @@ class MainActivity : ComponentActivity() {
                 val chatNotification by viewModel.chatNotificationEntry.destination.collectAsStateWithLifecycle()
                 val history by viewModel.history.collectAsStateWithLifecycle()
                 val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+                val bookmarkBackupState by viewModel.bookmarkBackup.state.collectAsStateWithLifecycle()
+                var showBookmarkBackup by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(bookmarkBackupState.createDocumentRequest) {
+                    bookmarkBackupState.createDocumentRequest?.let(bookmarkBackupDocuments::launchExport)
+                }
+                LaunchedEffect(bookmarkBackupState.openDocumentRequest) {
+                    bookmarkBackupState.openDocumentRequest?.let(bookmarkBackupDocuments::launchImport)
+                }
                 val historyError by viewModel.historyError.collectAsStateWithLifecycle()
                 val invitePreview by viewModel.inviteEntry.preview.collectAsStateWithLifecycle()
                 val connectedEndpoint = serviceState.bookmarkConnection.takeIf { serviceState.status.phase == ConnectionPhase.CONNECTED }
@@ -228,6 +245,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onBookmarkReload = viewModel::reloadBookmarks,
                     onBookmarkReset = viewModel::clearDamagedBookmarks,
+                    onOpenBookmarkBackup = { showBookmarkBackup = true },
                     onAwayChanged = { away, message -> serviceBinder?.setAway(away, message) },
                     onPresenceRetry = { serviceBinder?.retryPresence() },
                     onResolveUserChannel = { id, uid -> serviceBinder?.resolveUserChannel(id, uid) },
@@ -274,6 +292,18 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                 )
+                if (showBookmarkBackup) {
+                    BookmarkBackupDialog(
+                        bookmarkState = bookmarks,
+                        backupState = bookmarkBackupState,
+                        onExport = viewModel.bookmarkBackup::startExport,
+                        onImport = viewModel.bookmarkBackup::startImport,
+                        onConfirmImport = viewModel.bookmarkBackup::confirmImport,
+                        onCancel = viewModel.bookmarkBackup::cancel,
+                        onReset = viewModel.bookmarkBackup::reset,
+                        onDismiss = { showBookmarkBackup = false },
+                    )
+                }
                 val permissionStatus =
                     remember(permissionRefreshTick, serviceState.backgroundRuntime.batteryOptimizationExempt) {
                         FirstConnectPermissionPrefs.readStatus(
