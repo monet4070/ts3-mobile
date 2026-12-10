@@ -12,7 +12,9 @@ import io.github.ts3mobile.app.identity.IdentityVault
 import io.github.ts3mobile.app.service.AudioDiagnosticRepository
 import io.github.ts3mobile.app.service.DiagnosticJournal
 import io.github.ts3mobile.app.service.HapticFeedbackPlayer
+import io.github.ts3mobile.app.service.QuickTileBridge
 import io.github.ts3mobile.app.service.SessionDiagnosticWriter
+import io.github.ts3mobile.app.settings.hardwarePttPreferences
 import io.github.ts3mobile.app.settings.participantAudioPreferences
 import io.github.ts3mobile.app.settings.playbackPreferences
 import io.github.ts3mobile.app.settings.soundCuePreferences
@@ -76,5 +78,7 @@ class Ts3MobileApplication : Application() {
     internal val playbackPreferences by lazy { playbackPreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     internal val participantAudioPreferences by lazy { participantAudioPreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
     internal val soundCuePreferences by lazy { soundCuePreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    internal val hardwarePttPreferences by lazy { hardwarePttPreferences(this, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    internal val quickTile by lazy { QuickTileBridge() }
     internal val hapticFeedback by lazy { HapticFeedbackPlayer(this) }
 }

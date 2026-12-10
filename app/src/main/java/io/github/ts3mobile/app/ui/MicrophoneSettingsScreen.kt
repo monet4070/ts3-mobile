@@ -25,13 +25,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.settings.HardwarePttKey
 import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.audio.opus.EchoCancellationState
@@ -56,9 +60,15 @@ internal fun MicrophoneSettingsScreen(
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit = {},
     onAudioInputSelected: (Int) -> Unit = {},
     trialController: MicrophoneTrialController? = null,
+    hardwarePttKey: HardwarePttKey? = null,
+    onHardwarePttKeyChanged: ((HardwarePttKey) -> Unit)? = null,
 ) {
     val commit by rememberUpdatedState(onCommit)
     DisposableEffect(Unit) { onDispose { commit() } }
+    val appHardwarePtt = (LocalContext.current.applicationContext as? Ts3MobileApplication)?.hardwarePttPreferences
+    val observedHardwarePttKey = appHardwarePtt?.key?.collectAsStateWithLifecycle()?.value ?: HardwarePttKey.OFF
+    val activeHardwarePttKey = hardwarePttKey ?: observedHardwarePttKey
+    val selectHardwarePttKey: (HardwarePttKey) -> Unit = onHardwarePttKeyChanged ?: { appHardwarePtt?.select(it) }
     val settings = state.microphoneSettings
     val preferenceFailed =
         preferenceStatus == MicrophonePreferenceStatus.READ_FAILED ||
@@ -135,6 +145,50 @@ internal fun MicrophoneSettingsScreen(
                         }
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    stringResource(R.string.hardware_ptt_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HardwarePttKey.entries.forEach { option ->
+                        val selected = activeHardwarePttKey == option
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            contentColor =
+                                if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            border =
+                                BorderStroke(
+                                    if (selected) 1.5.dp else 1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                        ) {
+                            Text(
+                                text = stringResource(option.labelResource()),
+                                modifier =
+                                    Modifier
+                                        .heightIn(min = 40.dp)
+                                        .selectable(selected = selected, role = Role.RadioButton) { selectHardwarePttKey(option) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.hardware_ptt_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             MicrophoneInputSection(state, onAudioInputSelected)
             SettingsSection(volumeLabel, UiIcon.Mic) {
@@ -229,3 +283,10 @@ internal val MicrophoneMode.settingsLabelResource: Int
             MicrophoneMode.CONTINUOUS -> R.string.microphone_mode_continuous
             MicrophoneMode.VOLUME_GATE -> R.string.microphone_mode_gate
         }
+
+private fun HardwarePttKey.labelResource(): Int =
+    when (this) {
+        HardwarePttKey.OFF -> R.string.hardware_ptt_off
+        HardwarePttKey.VOLUME_DOWN -> R.string.hardware_ptt_volume_down
+        HardwarePttKey.VOLUME_UP -> R.string.hardware_ptt_volume_up
+    }

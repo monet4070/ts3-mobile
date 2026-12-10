@@ -886,6 +886,16 @@
     <string name="microphone_trial_live_banner">Local test only · Not sent to server</string>
     <string name="microphone_trial_inline_hint">Start a local test and speak to adjust the gate threshold and input volume live.</string>
     <string name="microphone_mode_section_title">Microphone mode</string>
+    <string name="hardware_ptt_title">Foreground volume-key PTT</string>
+    <string name="hardware_ptt_off">Off</string>
+    <string name="hardware_ptt_volume_down">Volume down</string>
+    <string name="hardware_ptt_volume_up">Volume up</string>
+    <string name="hardware_ptt_description">While TS3 Mobile is in the foreground in Hold mode (and no text box is active), holding the chosen volume key transmits without needing accessibility permission.</string>
+    <string name="quick_tile_label">TS3 Audio</string>
+    <string name="quick_tile_disconnected">Disconnected</string>
+    <string name="quick_tile_listening">Listening</string>
+    <string name="quick_tile_muted">Muted</string>
+    <string name="quick_tile_safety_muted">Safety mute</string>
     <string name="microphone_volume_reset_100" formatted="false">Reset 100%</string>
     <string name="microphone_noise_suppression_summary">Reduces keyboard clicks, fan noise, and background hiss.</string>
     <string name="microphone_reset_confirm_title">Restore microphone defaults?</string>

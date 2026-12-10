@@ -1,0 +1,48 @@
+package io.github.ts3mobile.app.service
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class QuickTileBridgeTest {
+    @Test fun clickPolicyNeverBypassesBluetoothSafetyMute() {
+        assertEquals(
+            QuickTileClickAction.OPEN_APP,
+            QuickTilePolicy.resolveClick(QuickTileSnapshot(connected = false)),
+        )
+        assertEquals(
+            QuickTileClickAction.TOGGLE_MUTE,
+            QuickTilePolicy.resolveClick(QuickTileSnapshot(connected = true, playbackMuted = false, safetyMuted = false)),
+        )
+        assertEquals(
+            QuickTileClickAction.TOGGLE_MUTE,
+            QuickTilePolicy.resolveClick(QuickTileSnapshot(connected = true, playbackMuted = true, safetyMuted = false)),
+        )
+        assertEquals(
+            QuickTileClickAction.OPEN_APP_FOR_SAFETY_MUTE,
+            QuickTilePolicy.resolveClick(QuickTileSnapshot(connected = true, playbackMuted = true, safetyMuted = true)),
+        )
+    }
+
+    @Test fun bridgeDeduplicatesUpdatesEnforcesSafetyMuteAndClearsOnTeardown() {
+        val bridge = QuickTileBridge()
+        var toggles = 0
+        bridge.attachToggleHandler { toggles++ }
+
+        assertFalse(bridge.requestMuteToggle())
+        assertTrue(bridge.update(QuickTileSnapshot(connected = true, channelName = "Lobby", playbackMuted = false, safetyMuted = false)))
+        assertFalse(bridge.update(QuickTileSnapshot(connected = true, channelName = "Lobby", playbackMuted = false, safetyMuted = false)))
+
+        assertTrue(bridge.requestMuteToggle())
+        assertEquals(1, toggles)
+
+        assertTrue(bridge.update(QuickTileSnapshot(connected = true, channelName = "Lobby", playbackMuted = true, safetyMuted = true)))
+        assertFalse(bridge.requestMuteToggle())
+        assertEquals(1, toggles)
+
+        bridge.clear()
+        assertFalse(bridge.snapshot.value.connected)
+        assertFalse(bridge.requestMuteToggle())
+    }
+}

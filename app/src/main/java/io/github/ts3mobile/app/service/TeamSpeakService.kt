@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.service
 
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
@@ -154,6 +156,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
         channelActions = SessionChannelActions(state)
+        app.quickTile.attachToggleHandler {
+            val toggle = {
+                if (!destroyed && !sessionGeneration.isDisconnectRequested && !audioRouter.state.safetyMuted) {
+                    setPlaybackMuted(!state.value.playbackMuted)
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) toggle() else mainHandler.post(toggle)
+        }
         val playbackStatus =
             PlaybackStatusController(
                 mutableState,
@@ -386,6 +396,8 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         sessionDiagnostics.close()
         sessionControls.close()
         channelActions.close()
+        (application as Ts3MobileApplication).quickTile.clear()
+        requestQuickTileRefresh()
         pokeAlerts.close()
         privateMessageAlerts.close()
         microphonePreferences.close()
@@ -422,7 +434,29 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun updateNotification() {
-        if (!destroyed) notifications.update { mutableState.value }
+        if (!destroyed) {
+            val current = mutableState.value
+            notifications.update { current }
+            val channelName = current.snapshot.channels.firstOrNull { it.id == current.snapshot.currentChannelId }?.name
+            val tileChanged =
+                (application as Ts3MobileApplication).quickTile.update(
+                    QuickTileSnapshot(
+                        connected = current.status.phase == io.github.ts3mobile.protocol.ConnectionPhase.CONNECTED,
+                        channelName = channelName,
+                        playbackMuted = current.playbackMuted,
+                        safetyMuted = current.audioRouting.safetyMuted,
+                    ),
+                )
+            if (tileChanged) requestQuickTileRefresh()
+        }
+    }
+
+    private fun requestQuickTileRefresh() {
+        try {
+            TileService.requestListeningState(this, ComponentName(this, Ts3QuickTileService::class.java))
+        } catch (_: Exception) {
+            // Tile may not be added or system service may reject refresh during teardown.
+        }
     }
 
     private fun updateForegroundType(includeMicrophone: Boolean) {

@@ -12,6 +12,9 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -72,6 +75,8 @@ class MainActivity : ComponentActivity() {
     private var isBound = false
     private var pushToTalkPressed = false
     private var activityVisible = false
+    private var windowHasFocus = false
+    private val hardwarePtt = io.github.ts3mobile.app.service.HardwarePttController()
     private var permissionRefreshTick by mutableIntStateOf(0)
     private var showFirstConnectPermissions by mutableStateOf(false)
     private var firstConnectPermissionsDismissed by mutableStateOf(false)
@@ -458,9 +463,46 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         activityVisible = false
         serviceBinder?.setAppVisible(false)
+        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        windowHasFocus = hasFocus
+        if (!hasFocus) hardwarePtt.releaseIfActive(::setPushToTalkPressed)
+    }
+
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean = handleHardwarePttKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean = handleHardwarePttKey(event) || super.onKeyUp(keyCode, event)
+
+    private fun handleHardwarePttKey(event: KeyEvent): Boolean {
+        val app = applicationContext as? Ts3MobileApplication
+        val configuredKey = app?.hardwarePttPreferences?.key?.value ?: io.github.ts3mobile.app.settings.HardwarePttKey.OFF
+        val state = serviceBinder?.state?.value
+        val acceptingText =
+            currentFocus is EditText || (getSystemService(InputMethodManager::class.java)?.isAcceptingText == true)
+        val eligible =
+            activityVisible && windowHasFocus && !acceptingText &&
+                state?.status?.phase == io.github.ts3mobile.protocol.ConnectionPhase.CONNECTED &&
+                state.microphoneMode == MicrophoneMode.PUSH_TO_TALK
+        return hardwarePtt.onKeyEvent(
+            event.keyCode,
+            event.action,
+            event.repeatCount,
+            configuredKey,
+            eligible,
+            ::setPushToTalkPressed,
+        )
     }
 
     override fun onResume() {
@@ -476,6 +518,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         activityVisible = false
         serviceBinder?.setAppVisible(false)
+        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         super.onStop()
@@ -607,6 +650,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setMicrophoneMode(mode: MicrophoneMode) {
+        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         if (
