@@ -8,6 +8,8 @@ interface ChannelFiles {
 
     val supportsUpload: Boolean get() = false
 
+    val supportsManage: Boolean get() = false
+
     suspend fun list(directory: String): ChannelFileResult<List<ChannelFileEntry>>
 
     suspend fun stageDownload(
@@ -23,8 +25,13 @@ interface ChannelFiles {
         onProgress: (sentBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): ChannelFileResult<Unit> = ChannelFileResult.Failed(ChannelFileFailure.UNSUPPORTED)
 
+    suspend fun createDirectory(remotePath: String): ChannelFileResult<Unit> = ChannelFileResult.Failed(ChannelFileFailure.UNSUPPORTED)
+
+    suspend fun delete(remotePath: String): ChannelFileResult<Unit> = ChannelFileResult.Failed(ChannelFileFailure.UNSUPPORTED)
+
     companion object {
         const val MAX_UPLOAD_BYTES = 20L * 1024 * 1024
+        const val MAX_IMAGE_PREVIEW_BYTES = 10L * 1024 * 1024
     }
 }
 
@@ -71,4 +78,12 @@ fun String.isChannelFilePath(allowRoot: Boolean): Boolean {
     if (!startsWith('/') || length > 1_024 || toByteArray(Charsets.UTF_8).size > 1_024) return false
     val parts = drop(1).split('/')
     return parts.size <= 32 && parts.all { it.isChannelFileName() }
+}
+
+private val PREVIEWABLE_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
+
+fun String.isPreviewableImageName(): Boolean {
+    if (!isChannelFileName()) return false
+    val ext = substringAfterLast('.', "").lowercase()
+    return ext in PREVIEWABLE_IMAGE_EXTENSIONS
 }

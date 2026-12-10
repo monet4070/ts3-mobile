@@ -25,6 +25,12 @@ internal class Ts3jChannelFiles(
     private val commandTimeoutMs: Long = 5_000,
 ) {
     private val busy = AtomicBoolean(false)
+    private val fileOps =
+        Ts3jChannelFileOps(
+            buildCommand = { name, channelId, passwordHash, field -> command(name, channelId, passwordHash, field) },
+            execute = execute,
+            timeoutMs = commandTimeoutMs,
+        )
 
     fun list(
         channelId: Int,
@@ -34,6 +40,26 @@ internal class Ts3jChannelFiles(
     ): ChannelFileResult<List<ChannelFileEntry>> =
         operation(channelId > 0 && path.isChannelFilePath(allowRoot = true), current) {
             readDirectory(channelId, path, passwordHash, commandTimeoutMs, current)
+        }
+
+    fun createDirectory(
+        channelId: Int,
+        path: String,
+        passwordHash: String = "",
+        current: () -> Boolean,
+    ): ChannelFileResult<Unit> =
+        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
+            fileOps.createDirectory(channelId, path, passwordHash, current)
+        }
+
+    fun delete(
+        channelId: Int,
+        path: String,
+        passwordHash: String = "",
+        current: () -> Boolean,
+    ): ChannelFileResult<Unit> =
+        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
+            fileOps.delete(channelId, path, passwordHash, current)
         }
 
     private fun readDirectory(

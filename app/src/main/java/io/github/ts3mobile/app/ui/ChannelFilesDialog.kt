@@ -3,11 +3,14 @@ package io.github.ts3mobile.app.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,7 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -27,6 +32,8 @@ import io.github.ts3mobile.protocol.ChannelFileEntry
 import io.github.ts3mobile.protocol.ChannelFileFailure
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ChannelFiles
+import io.github.ts3mobile.protocol.isPreviewableImageName
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChannelFilesDialog(
@@ -41,6 +48,12 @@ internal fun ChannelFilesDialog(
     var refresh by remember(files) { mutableIntStateOf(0) }
     var entries by remember(files) { mutableStateOf<List<ChannelFileEntry>?>(null) }
     var failure by remember(files) { mutableStateOf<ChannelFileFailure?>(null) }
+    var previewEntry by remember(files, directory) { mutableStateOf<ChannelFileEntry?>(null) }
+    var creatingFolder by remember(files, directory) { mutableStateOf(false) }
+    var deletingEntry by remember(files, directory) { mutableStateOf<ChannelFileEntry?>(null) }
+    var manageBusy by remember(files) { mutableStateOf(false) }
+    var manageFailure by remember(files, directory) { mutableStateOf<ChannelFileFailure?>(null) }
+    val scope = rememberCoroutineScope()
     val currentTarget = uploadTarget?.copy(directory = directory)
     val (upload, chooseUpload) =
         rememberChannelFileUpload(
@@ -73,6 +86,7 @@ internal fun ChannelFilesDialog(
     LaunchedEffect(files, directory, refresh) {
         entries = null
         failure = null
+        manageFailure = null
         transfer.resetFeedback()
         when (val result = files.list(directory)) {
             is ChannelFileResult.Success ->
@@ -81,23 +95,38 @@ internal fun ChannelFilesDialog(
         }
     }
 
-    val locked = transfer.locked || upload.locked
+    val locked = transfer.locked || upload.locked || manageBusy
     InputDialog(
-        onDismissRequest = { if (!transfer.saving && !upload.locked) dismiss() },
+        onDismissRequest = { if (!transfer.saving && !upload.locked && !manageBusy) dismiss() },
         title = { FeatureTitle(UiIcon.Folder, stringResource(R.string.channel_files_probe_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FeatureNotice(UiIcon.Folder, directory, Modifier.guideAnchor(GuideAnchor.FILE_LIST))
-                if (directory != "/") {
-                    FeatureAction(
-                        UiIcon.ParentFolder,
-                        stringResource(R.string.channel_files_parent),
-                        { navigate(directory.substringBeforeLast('/').ifEmpty { "/" }) },
-                        enabled = !locked,
-                    )
+                if (directory != "/" || files.supportsManage) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (directory != "/") {
+                            FeatureAction(
+                                UiIcon.ParentFolder,
+                                stringResource(R.string.channel_files_parent),
+                                { navigate(directory.substringBeforeLast('/').ifEmpty { "/" }) },
+                                enabled = !locked,
+                            )
+                        }
+                        if (files.supportsManage) {
+                            FeatureAction(
+                                UiIcon.Folder,
+                                stringResource(R.string.channel_files_new_folder_action),
+                                {
+                                    manageFailure = null
+                                    creatingFolder = true
+                                },
+                                enabled = !locked && files.isCurrent() && entries != null,
+                            )
+                        }
+                    }
                 }
                 if (entries == null && failure == null) FeatureNotice(UiIcon.Refresh, stringResource(R.string.channel_files_loading))
-                FileTransferFeedback(transfer, failure)
+                FileTransferFeedback(transfer, failure ?: manageFailure)
                 upload.Feedback()
                 val listed = entries.orEmpty()
                 if (entries?.isEmpty() == true) FeatureNotice(UiIcon.Info, stringResource(R.string.channel_files_empty))
@@ -108,25 +137,68 @@ internal fun ChannelFilesDialog(
                                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 val folderLabel = stringResource(R.string.channel_files_folder)
                                 val guideTarget = if (index == 0) Modifier.guideAnchor(GuideAnchor.FILE_ENTRY) else Modifier
-                                FeatureListRow(
-                                    if (entry.directory) UiIcon.Folder else UiIcon.FileText,
-                                    entry.name,
-                                    onClick = {
-                                        val remotePath = directory.trimEnd('/') + "/" + entry.name
-                                        if (entry.directory) {
-                                            navigate(remotePath)
-                                        } else {
-                                            failure = null
-                                            upload.resetFeedback()
-                                            transfer.start(entry.name) { cache -> files.stageDownload(remotePath, cache) }
+                                val previewableImage =
+                                    !entry.directory && entry.name.isPreviewableImageName() &&
+                                        entry.size in 1..ChannelFiles.MAX_IMAGE_PREVIEW_BYTES
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    FeatureListRow(
+                                        when {
+                                            entry.directory -> UiIcon.Folder
+                                            previewableImage -> UiIcon.Image
+                                            else -> UiIcon.FileText
+                                        },
+                                        entry.name,
+                                        onClick = {
+                                            val remotePath = directory.trimEnd('/') + "/" + entry.name
+                                            if (entry.directory) {
+                                                navigate(remotePath)
+                                            } else if (previewableImage) {
+                                                failure = null
+                                                manageFailure = null
+                                                upload.resetFeedback()
+                                                previewEntry = entry
+                                            } else {
+                                                failure = null
+                                                manageFailure = null
+                                                upload.resetFeedback()
+                                                transfer.start(entry.name) { cache -> files.stageDownload(remotePath, cache) }
+                                            }
+                                        },
+                                        modifier =
+                                            Modifier.weight(1f).then(
+                                                if (entry.directory) {
+                                                    guideTarget.semantics { stateDescription = folderLabel }
+                                                } else {
+                                                    guideTarget
+                                                },
+                                            ),
+                                        enabled = !locked,
+                                        trailing =
+                                            when {
+                                                entry.directory -> UiIcon.ChevronRight
+                                                previewableImage -> UiIcon.Eye
+                                                else -> UiIcon.Download
+                                            },
+                                        detail = if (entry.directory) null else Formatter.formatFileSize(context, entry.size),
+                                    )
+                                    if (files.supportsManage) {
+                                        IconButton(
+                                            onClick = {
+                                                manageFailure = null
+                                                deletingEntry = entry
+                                            },
+                                            enabled = !locked && files.isCurrent(),
+                                            modifier = Modifier.size(44.dp),
+                                        ) {
+                                            AppIcon(
+                                                UiIcon.Trash,
+                                                stringResource(R.string.channel_files_delete_named, entry.name),
+                                                Modifier.size(16.dp),
+                                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                    },
-                                    modifier =
-                                        if (entry.directory) guideTarget.semantics { stateDescription = folderLabel } else guideTarget,
-                                    enabled = !locked,
-                                    trailing = if (entry.directory) UiIcon.ChevronRight else UiIcon.Download,
-                                    detail = if (entry.directory) null else Formatter.formatFileSize(context, entry.size),
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -173,6 +245,64 @@ internal fun ChannelFilesDialog(
         },
     )
     upload.Prompts()
+    previewEntry?.let { entry ->
+        val remotePath = directory.trimEnd('/') + "/" + entry.name
+        ChannelFileImagePreviewDialog(
+            files = files,
+            entry = entry,
+            remotePath = remotePath,
+            onSave = {
+                failure = null
+                manageFailure = null
+                upload.resetFeedback()
+                transfer.start(entry.name) { cache -> files.stageDownload(remotePath, cache) }
+            },
+            onDismiss = { previewEntry = null },
+        )
+    }
+    if (creatingFolder) {
+        CreateChannelFolderDialog(
+            existingNames = entries.orEmpty().mapTo(mutableSetOf()) { it.name },
+            busy = manageBusy,
+            onCreate = { folderName ->
+                val remotePath = directory.trimEnd('/') + "/" + folderName
+                manageBusy = true
+                manageFailure = null
+                scope.launch {
+                    val result = files.createDirectory(remotePath)
+                    manageBusy = false
+                    creatingFolder = false
+                    when (result) {
+                        is ChannelFileResult.Success -> refresh++
+                        is ChannelFileResult.Failed -> manageFailure = result.reason
+                    }
+                }
+            },
+            onDismiss = { creatingFolder = false },
+        )
+    }
+    deletingEntry?.let { entry ->
+        val remotePath = directory.trimEnd('/') + "/" + entry.name
+        DeleteChannelFileConfirmDialog(
+            entryName = entry.name,
+            isDirectory = entry.directory,
+            busy = manageBusy,
+            onConfirm = {
+                manageBusy = true
+                manageFailure = null
+                scope.launch {
+                    val result = files.delete(remotePath)
+                    manageBusy = false
+                    deletingEntry = null
+                    when (result) {
+                        is ChannelFileResult.Success -> refresh++
+                        is ChannelFileResult.Failed -> manageFailure = result.reason
+                    }
+                }
+            },
+            onDismiss = { deletingEntry = null },
+        )
+    }
 }
 
 @Composable
