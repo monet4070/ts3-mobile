@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.identity.documents
 
 import io.github.ts3mobile.app.identity.backup.IdentityBackupCodec
 import io.github.ts3mobile.app.identity.backup.IdentityBackupException
+import io.github.ts3mobile.protocol.DesktopIniError
 import io.github.ts3mobile.protocol.InvalidIdentityMaterial
 import io.github.ts3mobile.protocol.Ts3IdentityCodec
 import io.github.ts3mobile.protocol.Ts3IdentitySummary
@@ -9,7 +10,13 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-internal enum class IdentityImportFailure { DOCUMENT_UNREADABLE, INVALID_IDENTITY, RESOURCE_LIMIT }
+internal enum class IdentityImportFailure {
+    DOCUMENT_UNREADABLE,
+    INVALID_IDENTITY,
+    RESOURCE_LIMIT,
+    BACKUP_FILE_SELECTED,
+    MULTIPLE_IDENTITIES,
+}
 
 internal class IdentityImportException(val failure: IdentityImportFailure) : Exception("Identity import: ${failure.name}")
 
@@ -43,8 +50,15 @@ internal class ImportedIdentity private constructor(private val plaintext: ByteA
                 }
             } catch (error: IdentityImportException) {
                 throw error
-            } catch (_: InvalidIdentityMaterial) {
-                throw IdentityImportException(IdentityImportFailure.INVALID_IDENTITY)
+            } catch (error: InvalidIdentityMaterial) {
+                val mapped =
+                    when (error.desktopError) {
+                        DesktopIniError.BACKUP_FILE_SELECTED -> IdentityImportFailure.BACKUP_FILE_SELECTED
+                        DesktopIniError.MULTIPLE_IDENTITIES -> IdentityImportFailure.MULTIPLE_IDENTITIES
+                        DesktopIniError.TOO_LARGE -> IdentityImportFailure.RESOURCE_LIMIT
+                        else -> IdentityImportFailure.INVALID_IDENTITY
+                    }
+                throw IdentityImportException(mapped)
             } catch (_: Exception) {
                 throw IdentityImportException(IdentityImportFailure.DOCUMENT_UNREADABLE)
             } finally {

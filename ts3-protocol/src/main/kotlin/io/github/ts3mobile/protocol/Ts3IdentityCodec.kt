@@ -8,7 +8,9 @@ data class Ts3IdentitySummary(val uid: String, val keyOffset: Long, val security
     override fun toString(): String = "Ts3IdentitySummary(uid=<redacted>, offset=$keyOffset, security=$securityLevel)"
 }
 
-class InvalidIdentityMaterial : IllegalArgumentException("Invalid identity material")
+class InvalidIdentityMaterial(
+    val desktopError: DesktopIniError? = null,
+) : IllegalArgumentException("Invalid identity material")
 
 object Ts3IdentityCodec {
     const val MAX_MATERIAL_BYTES = 64 * 1_024

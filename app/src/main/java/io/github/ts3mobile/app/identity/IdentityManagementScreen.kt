@@ -59,6 +59,7 @@ internal fun IdentityManagementScreen(
     onCancel: () -> Unit,
     onClose: () -> Unit,
     restoreActive: Boolean = false,
+    securityContent: (@Composable () -> Unit)? = null,
     restoreContent: (@Composable () -> Unit)? = null,
 ) {
     var creatingBackup by remember { mutableStateOf(false) }
@@ -80,6 +81,7 @@ internal fun IdentityManagementScreen(
                 scope.launch { snackbar.showSnackbar(copiedLabel) }
             },
         )
+        securityContent?.invoke()
         SettingsSection(
             stringResource(R.string.identity_operations),
             UiIcon.Lock,

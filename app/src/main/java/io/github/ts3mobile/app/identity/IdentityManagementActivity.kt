@@ -30,11 +30,13 @@ internal class IdentityManagementViewModel(application: Application) : AndroidVi
 
     val restores = IdentityRestoreController(viewModelScope, repository, exports::refresh)
 
+    val security = IdentitySecurityController(viewModelScope, repository, exports::refresh)
+
     fun export(
         password: CharArray,
         confirmation: CharArray,
     ) {
-        if (restores.state.value.active) {
+        if (restores.state.value.active || security.state.value.active) {
             password.fill('\u0000')
             confirmation.fill('\u0000')
         } else {
@@ -43,7 +45,7 @@ internal class IdentityManagementViewModel(application: Application) : AndroidVi
     }
 
     fun import(password: CharArray) {
-        if (exports.state.value.working || exports.state.value.pickerOutstanding) {
+        if (exports.state.value.working || exports.state.value.pickerOutstanding || security.state.value.active) {
             password.fill('\u0000')
         } else {
             restores.beginImport(password)
@@ -51,8 +53,14 @@ internal class IdentityManagementViewModel(application: Application) : AndroidVi
     }
 
     fun importDesktop() {
-        if (!exports.state.value.working && !exports.state.value.pickerOutstanding) {
+        if (!exports.state.value.working && !exports.state.value.pickerOutstanding && !security.state.value.active) {
             restores.beginDesktopImport()
+        }
+    }
+
+    fun improveSecurity(targetLevel: Int) {
+        if (!exports.state.value.working && !exports.state.value.pickerOutstanding && !restores.state.value.active) {
+            security.start(targetLevel)
         }
     }
 
@@ -61,6 +69,7 @@ internal class IdentityManagementViewModel(application: Application) : AndroidVi
     }
 
     override fun onCleared() {
+        security.close()
         restores.close()
         exports.close()
     }
@@ -89,6 +98,7 @@ class IdentityManagementActivity : ComponentActivity() {
                 val state by model.exports.state.collectAsStateWithLifecycle()
                 val useState by model.useState.collectAsStateWithLifecycle()
                 val restore by model.restores.state.collectAsStateWithLifecycle()
+                val security by model.security.state.collectAsStateWithLifecycle()
                 LaunchedEffect(restore.pickerRequest) {
                     restore.pickerRequest?.let { token ->
                         if (model.restores.claimPickerRequest(token)) {
@@ -119,11 +129,22 @@ class IdentityManagementActivity : ComponentActivity() {
                         model.exports::refresh,
                         model.exports::cancel,
                         ::finish,
-                        restoreActive = restore.active,
+                        restoreActive = restore.active || security.active,
+                        securityContent = {
+                            IdentitySecuritySection(
+                                summary = state.snapshot?.active,
+                                state = security,
+                                useState = useState,
+                                otherBusy = state.working || state.pickerOutstanding || restore.active,
+                                onStart = model::improveSecurity,
+                                onStopAndSave = model.security::stopAndSave,
+                                onCancel = model.security::cancel,
+                            )
+                        },
                         restoreContent = {
                             IdentityRestoreSection(
                                 restore, useState, state.snapshot?.rollback != null,
-                                state.working || state.pickerOutstanding,
+                                state.working || state.pickerOutstanding || security.active,
                                 model::import, model.restores::beginRollback, model.restores::confirm,
                                 model.restores::refreshConfirmation, model.restores::cancel,
                                 { io.github.ts3mobile.app.service.TeamSpeakService.disconnect(this) },

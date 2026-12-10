@@ -67,6 +67,41 @@ class DesktopIdentityIniTest {
         }
     }
 
+    @Test fun gbkDisplayFieldsUnquotedIdentityAndCommentsNormalizeCleanly() {
+        val (quotedValue, expected) = desktopVector()
+        val unquotedValue = quotedValue.removeSurrounding("\"")
+        // Simulate Windows ANSI/GBK Chinese nickname bytes (not valid UTF-8: 0xD6 0xD0 0xCE 0xC4 = "中文")
+        val header = "; exported by desktop client\r\n# comment\r\n[Identity]\r\nid=Default\r\nnickname=".toByteArray(Charsets.US_ASCII)
+        val gbkNickname = byteArrayOf(0xD6.toByte(), 0xD0.toByte(), 0xCE.toByte(), 0xC4.toByte())
+        val tail = "\r\ndescription=Squad\r\nname=Main\r\nidentity=$unquotedValue\r\n".toByteArray(Charsets.US_ASCII)
+        val material = Ts3IdentityCodec.normalizeDesktopIni(header + gbkNickname + tail)
+        assertEquals("[Identity]\r\nidentity=$quotedValue\r\n", material)
+        assertEquals(expected, Ts3IdentityCodec.inspect(material))
+    }
+
+    @Test fun structuredDesktopErrorsDistinguishBackupMagicMultipleSectionsMissingAndOversize() {
+        val backupMagic = "TS3M-ID-BACKUP\u0000\u0000payload".toByteArray(Charsets.US_ASCII)
+        assertEquals(
+            DesktopIniError.BACKUP_FILE_SELECTED,
+            assertThrows(InvalidIdentityMaterial::class.java) { Ts3IdentityCodec.normalizeDesktopIni(backupMagic) }.desktopError,
+        )
+        val multi = "[Identity]\nidentity=\"17VYQ==\"\n[Identity]\nidentity=\"18VYQ==\"\n".toByteArray()
+        assertEquals(
+            DesktopIniError.MULTIPLE_IDENTITIES,
+            assertThrows(InvalidIdentityMaterial::class.java) { Ts3IdentityCodec.normalizeDesktopIni(multi) }.desktopError,
+        )
+        val missing = "[Identity]\nnickname=Alex\n".toByteArray()
+        assertEquals(
+            DesktopIniError.MISSING_IDENTITY,
+            assertThrows(InvalidIdentityMaterial::class.java) { Ts3IdentityCodec.normalizeDesktopIni(missing) }.desktopError,
+        )
+        val oversize = ByteArray(Ts3IdentityCodec.MAX_MATERIAL_BYTES + 1) { 'a'.code.toByte() }
+        assertEquals(
+            DesktopIniError.TOO_LARGE,
+            assertThrows(InvalidIdentityMaterial::class.java) { Ts3IdentityCodec.normalizeDesktopIni(oversize) }.desktopError,
+        )
+    }
+
     private fun desktopVector(mismatch: Boolean = false): Pair<String, Ts3IdentitySummary> {
         val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val point = (pair.public as ECPublicKey).w

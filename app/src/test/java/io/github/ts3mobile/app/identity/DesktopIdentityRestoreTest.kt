@@ -130,6 +130,23 @@ class DesktopIdentityRestoreTest {
             assertEquals(before, fixture.storage.snapshot())
         }
 
+    @Test fun backupFileMagicAndMultipleIdentitySectionsReportSpecificImportFailures() =
+        runTest {
+            val fixture = IdentityStoreFixture()
+            val controller = restores(fixture)
+            val realBackupHeader = "TS3M-ID-BACKUP\u0000\u0000encryptedbytes".toByteArray(Charsets.US_ASCII)
+            controller.beginDesktopImport()
+            controller.picked(Document(realBackupHeader))
+            runCurrent()
+            assertEquals(IdentityImportFailure.BACKUP_FILE_SELECTED, controller.state.value.importFailure)
+
+            val multi = "[Identity]\nidentity=\"17VYQ==\"\n[Identity]\nidentity=\"18VYQ==\"\n".toByteArray()
+            controller.beginDesktopImport()
+            controller.picked(Document(multi))
+            runCurrent()
+            assertEquals(IdentityImportFailure.MULTIPLE_IDENTITIES, controller.state.value.importFailure)
+        }
+
     private fun TestScope.restores(fixture: IdentityStoreFixture): IdentityRestoreController {
         val dispatcher = StandardTestDispatcher(testScheduler)
         return IdentityRestoreController(backgroundScope, IdentityRepository(fixture.storage, dispatcher = dispatcher), {}, dispatcher)

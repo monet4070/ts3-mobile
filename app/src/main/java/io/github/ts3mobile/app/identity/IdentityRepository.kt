@@ -41,6 +41,37 @@ internal class IdentityRepository(
 
     suspend fun rollback(expectedRevision: String): IdentitySnapshot = changeActive { storage.rollback(expectedRevision) }
 
+    /**
+     * Holds a single maintenance lease across read, cancellable PoW computation, and durable commit.
+     * Returns null when [compute] chooses not to commit (e.g. cancelled with no partial gain).
+     */
+    suspend fun improveSecurityWithMaintenance(
+        compute: suspend (material: String, summary: io.github.ts3mobile.protocol.Ts3IdentitySummary) -> String?,
+    ): IdentitySnapshot? {
+        currentCoroutineContext().ensureActive()
+        val token = gate.beginMaintenance() ?: throw IdentityOperationException(IdentityFailure.BUSY)
+        try {
+            val (snapshot, material) =
+                withContext(dispatcher) {
+                    val currentSnapshot = storage.snapshot()
+                    val activeMaterial = storage.readMaterial()
+                    currentSnapshot to activeMaterial
+                }
+            val activeSummary = snapshot.active ?: throw IdentityOperationException(IdentityFailure.EMPTY)
+            val improved = compute(material, activeSummary) ?: return null
+            return withContext(NonCancellable + dispatcher) {
+                activeVersion.update { it.next(changing = true) }
+                try {
+                    storage.updateSameIdentity(improved, snapshot.revision)
+                } finally {
+                    activeVersion.update { it.next(changing = false) }
+                }
+            }
+        } finally {
+            gate.finishMaintenance(token)
+        }
+    }
+
     private suspend fun changeActive(operation: suspend () -> IdentitySnapshot): IdentitySnapshot =
         maintain {
             activeVersion.update { it.next(changing = true) }

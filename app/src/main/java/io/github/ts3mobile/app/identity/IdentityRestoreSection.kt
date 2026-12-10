@@ -53,6 +53,11 @@ internal fun IdentityRestoreSection(
         OutlinedButton(onClick = onImportDesktop, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
             IdentityActionLabel(UiIcon.FileText, R.string.identity_desktop_import)
         }
+        Text(
+            stringResource(R.string.identity_desktop_export_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     if (hasRollback) {
         OutlinedButton(onClick = onRollback, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
@@ -71,6 +76,9 @@ internal fun IdentityRestoreSection(
             if (complete) UiIcon.Check else UiIcon.Info,
             error = state.status == IdentityRestoreStatus.FAILED,
         )
+        if (state.status == IdentityRestoreStatus.DONE && state.source == IdentityImportSource.DESKTOP) {
+            IdentityStatusLine(R.string.identity_desktop_cleanup_reminder, UiIcon.Info)
+        }
         if (state.active && state.status !in setOf(IdentityRestoreStatus.COMMITTING, IdentityRestoreStatus.CANCELLING)) {
             OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
         }
@@ -198,6 +206,8 @@ private fun IdentityRestoreState.message(): Int {
                 if (source == IdentityImportSource.DESKTOP) R.string.identity_desktop_invalid else R.string.identity_invalid_material
             IdentityImportFailure.DOCUMENT_UNREADABLE -> R.string.identity_document_unreadable
             IdentityImportFailure.RESOURCE_LIMIT -> R.string.identity_desktop_size
+            IdentityImportFailure.BACKUP_FILE_SELECTED -> R.string.identity_desktop_backup_file_hint
+            IdentityImportFailure.MULTIPLE_IDENTITIES -> R.string.identity_desktop_multiple_identities
         }
     }
     storeFailure?.let {

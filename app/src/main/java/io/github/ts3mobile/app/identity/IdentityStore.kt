@@ -71,6 +71,45 @@ internal class IdentityStore(
 
     suspend fun rollback(expectedRevision: String): IdentitySnapshot = commit(null, expectedRevision)
 
+    /**
+     * Raises the active identity's proof-of-work offset in place for the exact same UID,
+     * preserving any existing rollback target from a prior identity replacement.
+     */
+    suspend fun updateSameIdentity(
+        material: String,
+        expectedRevision: String,
+    ): IdentitySnapshot =
+        durable {
+            val nextSummary =
+                try {
+                    Ts3IdentityCodec.inspect(material)
+                } catch (_: InvalidIdentityMaterial) {
+                    fail(IdentityFailure.INVALID_MATERIAL)
+                }
+            var expectedDigest = ""
+            store.edit { preferences ->
+                recoverPending(preferences)
+                if (revision(preferences) != expectedRevision) fail(IdentityFailure.STALE_CONFIRMATION)
+                val current = valid(preferences[ACTIVE]) ?: fail(IdentityFailure.EMPTY)
+                val currentSummary = Ts3IdentityCodec.inspect(current)
+                if (nextSummary.uid != currentSummary.uid || nextSummary.securityLevel <= currentSummary.securityLevel) {
+                    fail(IdentityFailure.INVALID_MATERIAL)
+                }
+                preferences[ACTIVE] = encrypt(material)
+                expectedDigest = digest(material.toByteArray(Charsets.UTF_8))
+                preferences[PENDING] = expectedDigest
+            }
+            var result: IdentitySnapshot? = null
+            store.edit {
+                recoverPending(it)
+                if (digest(decode(checkNotNull(it[ACTIVE])).toByteArray(Charsets.UTF_8)) != expectedDigest) {
+                    fail(IdentityFailure.VERIFICATION_FAILED)
+                }
+                result = describe(it)
+            }
+            checkNotNull(result)
+        }
+
     private suspend fun commit(
         replacement: String?,
         expectedRevision: String,
