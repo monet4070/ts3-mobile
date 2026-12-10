@@ -16,7 +16,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,7 +134,6 @@ fun MainScreen(
     openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
     onLoadChannelDetails: (suspend (Int) -> io.github.ts3mobile.protocol.ChannelInfoResult)? = null,
     onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
-    onHardwarePttSurfaceActiveChanged: (Boolean) -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     var guideVisit by rememberSaveable { mutableStateOf<GuideRoute?>(null) }
@@ -233,11 +231,6 @@ fun MainScreen(
         }) { showSearch = false }
     }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
-    val hardwarePttSurfaceActive =
-        connected && !showSettings && !showBookmarks && !showPresence && !showSearch && !showInviteShare && !showTalkPower &&
-            detailsChannelId == null && joinTarget == null && filesEntry?.showing != true && ownAvatarEntry?.showing != true &&
-            chatState.pokeNotice == null
-    SideEffect { onHardwarePttSurfaceActiveChanged(hardwarePttSurfaceActive) }
 
     if (showBookmarks) {
         val closeBookmarks = {

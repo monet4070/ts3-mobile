@@ -72,4 +72,11 @@ class QuickTileBridgeTest {
         assertEquals(QuickTileClickAction.OPEN_APP, QuickTilePolicy.resolveClick(bridge.snapshot.value))
         assertFalse(bridge.requestMuteToggle())
     }
+
+    @Test fun quickTilePinResultCodesMapCleanly() {
+        assertEquals(QuickTilePinOutcome.ADDED, mapQuickTilePinResult(TILE_ADD_RESULT_ADDED))
+        assertEquals(QuickTilePinOutcome.ALREADY_ADDED, mapQuickTilePinResult(TILE_ADD_RESULT_ALREADY_ADDED))
+        assertEquals(QuickTilePinOutcome.CANCELLED, mapQuickTilePinResult(TILE_ADD_RESULT_NOT_ADDED))
+        assertEquals(QuickTilePinOutcome.UNAVAILABLE, mapQuickTilePinResult(1000))
+    }
 }

@@ -12,9 +12,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.KeyEvent
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import io.github.ts3mobile.app.bookmarks.BookmarkBackupDocumentBridge
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.documents.DocumentSavesViewModel
@@ -69,7 +65,6 @@ import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ServerConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<MainViewModel>()
@@ -82,11 +77,6 @@ class MainActivity : ComponentActivity() {
     private var isBound = false
     private var pushToTalkPressed = false
     private var activityVisible = false
-    private var windowHasFocus = false
-    private val hardwarePtt = io.github.ts3mobile.app.service.HardwarePttController()
-    private val hardwarePttPreferences get() = (application as Ts3MobileApplication).hardwarePttPreferences
-    private var hardwarePttReady = false
-    private var hardwarePttSurfaceActive = false
     private var permissionRefreshTick by mutableIntStateOf(0)
     private var showFirstConnectPermissions by mutableStateOf(false)
     private var firstConnectPermissionsDismissed by mutableStateOf(false)
@@ -144,11 +134,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lifecycleScope.launch {
-            hardwarePttPreferences.awaitInitialRead()
-            hardwarePttReady = true
-            launchPendingConnectionIfVisible()
-        }
         diagnosticReports.restorePicker()
         if (savedInstanceState == null) acceptEntryIntent(intent)
         enableEdgeToEdge()
@@ -185,8 +170,6 @@ class MainActivity : ComponentActivity() {
                         serviceState.snapshot.currentChannelId?.let { ServerInvite.shareText(endpoint.host, endpoint.port, it) }
                     }
 
-                val activityBlocksHardwarePtt =
-                    showBookmarkBackup || showFirstConnectPermissions || invitePreview != null || activeStarPrompt != null
                 MainScreen(
                     form = form,
                     history = history,
@@ -293,10 +276,6 @@ class MainActivity : ComponentActivity() {
                             ?.let { binder -> binder::currentOwnAvatar },
                     onLoadChannelDetails = serviceBinder?.let { binder -> binder::loadChannelDetails },
                     onSetTalkPowerRequest = serviceBinder?.let { binder -> binder::setTalkPowerRequest },
-                    onHardwarePttSurfaceActiveChanged = { active ->
-                        hardwarePttSurfaceActive = active && !activityBlocksHardwarePtt
-                        if (!hardwarePttSurfaceActive) hardwarePtt.releaseIfActive(::setPushToTalkPressed)
-                    },
                     openChatAttachment =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::openChatAttachment },
@@ -509,45 +488,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         activityVisible = false
         serviceBinder?.setAppVisible(false)
-        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         super.onPause()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        windowHasFocus = hasFocus
-        if (!hasFocus) hardwarePtt.releaseIfActive(::setPushToTalkPressed)
-    }
-
-    override fun onKeyDown(
-        keyCode: Int,
-        event: KeyEvent,
-    ): Boolean = handleHardwarePttKey(event) || super.onKeyDown(keyCode, event)
-
-    override fun onKeyUp(
-        keyCode: Int,
-        event: KeyEvent,
-    ): Boolean = handleHardwarePttKey(event) || super.onKeyUp(keyCode, event)
-
-    private fun handleHardwarePttKey(event: KeyEvent): Boolean {
-        val configuredKey = hardwarePttPreferences.key.value
-        val state = serviceBinder?.state?.value
-        val acceptingText =
-            currentFocus is EditText || (getSystemService(InputMethodManager::class.java)?.isAcceptingText == true)
-        val eligible =
-            activityVisible && windowHasFocus && hardwarePttSurfaceActive && !acceptingText &&
-                state?.status?.phase == io.github.ts3mobile.protocol.ConnectionPhase.CONNECTED &&
-                state.microphoneMode == MicrophoneMode.PUSH_TO_TALK
-        return hardwarePtt.onKeyEvent(
-            event.keyCode,
-            event.action,
-            event.repeatCount,
-            configuredKey,
-            eligible,
-            ::setPushToTalkPressed,
-        )
     }
 
     override fun onResume() {
@@ -563,7 +506,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         activityVisible = false
         serviceBinder?.setAppVisible(false)
-        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         super.onStop()
@@ -588,7 +530,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchPendingConnectionIfVisible() {
-        if (!activityVisible || !hardwarePttReady) return
+        if (!activityVisible) return
         val request = viewModel.pendingConnection ?: return
         if (request.requireIdle) {
             val phase = serviceBinder?.state?.value?.status?.phase ?: return
@@ -695,7 +637,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setMicrophoneMode(mode: MicrophoneMode) {
-        hardwarePtt.releaseIfActive(::setPushToTalkPressed)
         pushToTalkPressed = false
         serviceBinder?.releasePushToTalk()
         if (

@@ -3,7 +3,6 @@
     <cloud-backup disableIfNoEncryptionCapabilities="true">
         <exclude domain="file" path="datastore/ts3_appearance.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_microphone_preferences.preferences_pb" />
-        <exclude domain="file" path="datastore/ts3_hardware_ptt.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_playback.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_participant_audio.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_sound_cues.preferences_pb" />
@@ -26,7 +25,6 @@
     <device-transfer>
         <exclude domain="file" path="datastore/ts3_appearance.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_microphone_preferences.preferences_pb" />
-        <exclude domain="file" path="datastore/ts3_hardware_ptt.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_playback.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_participant_audio.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_sound_cues.preferences_pb" />

@@ -12,7 +12,6 @@ class AndroidBackupRulesTest(unittest.TestCase):
         legacy = ET.parse(rules_dir / "backup_rules.xml").getroot()
         modern = ET.parse(rules_dir / "data_extraction_rules.xml").getroot()
         local_preferences = {
-            ("file", "datastore/ts3_hardware_ptt.preferences_pb"),
             ("sharedpref", "ts3_app_locale.xml"),
             ("sharedpref", "ts3_appearance_boot.xml"),
             ("sharedpref", "first_connect_permissions.xml"),

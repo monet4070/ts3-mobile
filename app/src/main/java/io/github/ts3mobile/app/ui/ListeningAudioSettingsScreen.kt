@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.ui
 
+import android.os.Build
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -10,9 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.service.QuickTilePinOutcome
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.service.requestAddQuickTile
 import io.github.ts3mobile.app.settings.ParticipantAudioPreferenceState
 import io.github.ts3mobile.app.settings.PlaybackPreferenceState
 import io.github.ts3mobile.audio.opus.PlaybackComparison
@@ -39,6 +43,7 @@ internal fun ListeningAudioSettingsScreen(
         PlaybackOutputSection(session, onOutputSelected)
         listeningEnhancements?.invoke()
         PlaybackProfileSection(playback, onPlaybackSelect, onPlaybackRetry)
+        QuickTilePinSection()
         playback.comparison?.let { comparison -> PlaybackComparisonOptions(comparison, !playback.busy, onComparisonSelected) }
         CompactAudioDevicesStrip(session)
     }
@@ -74,6 +79,42 @@ internal fun ListeningEnhancementsSection(
         if (participantAudio.failed) {
             FeatureNotice(UiIcon.Info, stringResource(R.string.participant_audio_failed), error = true)
             FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onReloadParticipantAudio)
+        }
+    }
+}
+
+@Composable
+internal fun QuickTilePinSection() {
+    val context = LocalContext.current
+    var outcome by remember { mutableStateOf<QuickTilePinOutcome?>(null) }
+    SettingsSection(stringResource(R.string.quick_tile_settings_title), UiIcon.Headphones) {
+        Text(
+            stringResource(R.string.quick_tile_settings_summary),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            FeatureAction(
+                UiIcon.Add,
+                stringResource(R.string.quick_tile_add_action),
+                onClick = { requestAddQuickTile(context) { outcome = it } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            when (outcome) {
+                QuickTilePinOutcome.ADDED ->
+                    FeatureNotice(UiIcon.Check, stringResource(R.string.quick_tile_add_added))
+                QuickTilePinOutcome.ALREADY_ADDED ->
+                    FeatureNotice(UiIcon.Check, stringResource(R.string.quick_tile_add_already))
+                QuickTilePinOutcome.UNAVAILABLE ->
+                    FeatureNotice(UiIcon.Info, stringResource(R.string.quick_tile_manual_hint))
+                QuickTilePinOutcome.CANCELLED, null -> Unit
+            }
+        } else {
+            Text(
+                stringResource(R.string.quick_tile_manual_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
