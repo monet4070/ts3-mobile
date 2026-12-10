@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,6 +135,7 @@ fun MainScreen(
     openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
     onLoadChannelDetails: (suspend (Int) -> io.github.ts3mobile.protocol.ChannelInfoResult)? = null,
     onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
+    onHardwarePttSurfaceActiveChanged: (Boolean) -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     var guideVisit by rememberSaveable { mutableStateOf<GuideRoute?>(null) }
@@ -169,6 +171,7 @@ fun MainScreen(
     }
     val currentChannel = serviceState.snapshot.channels.firstOrNull { it.id == serviceState.snapshot.currentChannelId }
     val ownParticipant = serviceState.snapshot.participants.firstOrNull { it.id == serviceState.snapshot.ownClientId }
+    val canRequestTalkPower = (currentChannel?.neededTalkPower ?: 0) > 0 || ownParticipant?.talkRequest == true
     if (connected && onLoadChannelDetails != null) {
         val targetDetailsChannel = detailsChannelId?.let { id -> serviceState.snapshot.channels.firstOrNull { it.id == id } }
         targetDetailsChannel?.let { channel ->
@@ -230,6 +233,12 @@ fun MainScreen(
         }) { showSearch = false }
     }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    val hardwarePttSurfaceActive =
+        connected && !showSettings && !showBookmarks && !showPresence && !showSearch && !showInviteShare && !showTalkPower &&
+            detailsChannelId == null && joinTarget == null && filesEntry?.showing != true && ownAvatarEntry?.showing != true &&
+            chatState.pokeNotice == null
+    SideEffect { onHardwarePttSurfaceActiveChanged(hardwarePttSurfaceActive) }
+
     if (showBookmarks) {
         val closeBookmarks = {
             showBookmarks = false
@@ -248,7 +257,13 @@ fun MainScreen(
                 serviceState.bookmarkContext(),
                 onBookmarkSaveFromConnection,
                 onReset = onBookmarkReset,
-                onOpenBackup = onOpenBookmarkBackup,
+                onOpenBackup =
+                    onOpenBookmarkBackup?.let { openBackup ->
+                        {
+                            closeBookmarks()
+                            openBackup()
+                        }
+                    },
                 onDismiss = closeBookmarks,
             )
         }
@@ -335,7 +350,7 @@ fun MainScreen(
                         } else {
                             null
                         },
-                        if (connected && currentChannel != null && onSetTalkPowerRequest != null) {
+                        if (connected && currentChannel != null && onSetTalkPowerRequest != null && canRequestTalkPower) {
                             MainMenuAction(R.string.talk_power_dialog_title, UiIcon.Mic) { showTalkPower = true }
                         } else {
                             null

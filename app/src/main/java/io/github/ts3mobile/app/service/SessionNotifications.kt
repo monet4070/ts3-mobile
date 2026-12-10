@@ -29,7 +29,8 @@ internal class SessionNotifications(
     private val onTypesApplied: (Int) -> Unit,
 ) {
     private val manager = service.getSystemService(NotificationManager::class.java)
-    val channelId = SessionNotificationChannel.register(manager, service.getString(R.string.notification_channel_name))
+    val channelId =
+        SessionNotificationChannel.register(manager, wrapAppLocaleContext(service).getString(R.string.notification_channel_name))
     private val playbackActions = PlaybackNotificationActions()
     private val listeningIntent =
         NotificationIntentSlot(

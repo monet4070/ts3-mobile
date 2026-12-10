@@ -32,9 +32,9 @@ internal class QuickTileBridge {
     val snapshot = mutableSnapshot.asStateFlow()
 
     @Volatile
-    private var toggleHandler: (() -> Unit)? = null
+    private var toggleHandler: (() -> Boolean)? = null
 
-    fun attachToggleHandler(handler: (() -> Unit)?) {
+    fun attachToggleHandler(handler: (() -> Boolean)?) {
         toggleHandler = handler
     }
 
@@ -54,8 +54,18 @@ internal class QuickTileBridge {
     fun requestMuteToggle(): Boolean {
         val current = mutableSnapshot.value
         if (QuickTilePolicy.resolveClick(current) != QuickTileClickAction.TOGGLE_MUTE) return false
-        val handler = toggleHandler ?: return false
-        handler()
-        return true
+        return toggleHandler?.invoke() == true
     }
 }
+
+internal fun TeamSpeakServiceState.quickTileSnapshot(connected: Boolean): QuickTileSnapshot =
+    if (connected) {
+        QuickTileSnapshot(
+            connected = true,
+            channelName = snapshot.channels.firstOrNull { it.id == snapshot.currentChannelId }?.name,
+            playbackMuted = playbackMuted,
+            safetyMuted = audioRouting.safetyMuted,
+        )
+    } else {
+        QuickTileSnapshot()
+    }

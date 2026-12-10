@@ -161,8 +161,11 @@ class BookmarkConnectionGateTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
         ActivityScenario.launch(MainActivity::class.java).use {
-            instrumentation.withOfflineConnectedSession { service, binder ->
+            instrumentation.withOfflineConnectedSession(publishNotification = false) { service, binder ->
                 instrumentation.runOnMainSync {
                     service.mutableState.value = binder.state.value.copy(status = ConnectionStatus(ConnectionPhase.DISCONNECTING))
                     TeamSpeakService.connect(context, ServerConfig("other.example.invalid", nickname = "Fixture"), requireIdle = true)

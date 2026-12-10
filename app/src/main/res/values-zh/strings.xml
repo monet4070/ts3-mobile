@@ -515,6 +515,8 @@
     <string name="channel_files_delete_file_title">删除文件？</string>
     <string name="channel_files_delete_folder_title">删除文件夹？</string>
     <string name="channel_files_delete_confirm_body">确定从当前频道永久删除「%1$s」吗？此操作无法撤销。</string>
+    <string name="channel_files_manage_permission_denied">服务器不允许修改或删除此频道的文件。</string>
+    <string name="channel_files_manage_rejected">服务器拒绝了此操作。文件夹可能非空，或项目已不存在。</string>
     <string name="action_delete">删除</string>
     <string name="channel_files_save">保存已验证文件…</string>
     <string name="channel_files_saved">文件已保存</string>
@@ -595,6 +597,13 @@
     <string name="identity_security_start">开始提升安全等级</string>
     <string name="identity_security_progress">当前已达 %1$d 级 / 目标 %2$d 级 · 已计算 %3$,d 次</string>
     <string name="identity_security_saving">正在保存提升后的身份…</string>
+    <string name="identity_security_leave_title">退出安全等级提升？</string>
+    <string name="identity_security_leave_partial">你可以保存当前已达到的安全等级 %1$d。</string>
+    <string name="identity_security_leave_running">现在退出将停止计算。</string>
+    <string name="identity_security_leave_save">保存当前等级并退出</string>
+    <string name="identity_security_leave_discard">放弃进度并退出</string>
+    <string name="identity_security_leave_stop">停止并退出</string>
+    <string name="identity_security_leave_continue">继续计算</string>
     <string name="identity_security_save_partial">保存当前 %1$d 级并停止</string>
     <string name="identity_security_done">身份安全等级已提升至 %1$d 级</string>
     <string name="identity_security_partial_saved">已提前停止并保存安全等级 %1$d 级</string>

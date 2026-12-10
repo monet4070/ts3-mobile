@@ -2,7 +2,6 @@ package io.github.ts3mobile.app.service
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -13,10 +12,6 @@ import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 
 class Ts3QuickTileService : TileService() {
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(wrapAppLocaleContext(newBase))
-    }
-
     override fun onStartListening() {
         super.onStartListening()
         renderTile()

@@ -1,8 +1,12 @@
 package io.github.ts3mobile.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,8 +20,9 @@ import io.github.ts3mobile.protocol.ChannelFileEntry
 import io.github.ts3mobile.protocol.ChannelFileFailure
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ChannelFiles
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -47,9 +52,11 @@ class ChannelFileManageAndPreviewTest {
 
         // 1. Clicking image opens preview dialog and cleans up staged preview temp file
         compose.onNodeWithText("map.png").assertIsDisplayed().performClick()
-        compose.onNodeWithText(resources.getString(R.string.channel_files_image_save)).assertIsDisplayed()
-        compose.runOnIdle {
-            assertFalse("Preview staged file must be deleted after decode", Files.exists(checkNotNull(fixture.lastStaged)))
+        compose.waitUntil("preview staging is cleaned after decode", timeoutMillis = 10_000) {
+            fixture.lastStaged?.let { Files.notExists(it) } == true
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription("map.png").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("map.png").assertIsDisplayed()
         compose.onAllNodesWithText(resources.getString(R.string.action_close)).onLast().performClick()
@@ -81,13 +88,38 @@ class ChannelFileManageAndPreviewTest {
 
         compose.onNodeWithContentDescription(resources.getString(R.string.channel_files_delete_named, "notes.txt")).performClick()
         compose.onNodeWithText(resources.getString(R.string.action_delete)).performClick()
-        compose.onNodeWithText(resources.getString(R.string.upload_permission_denied)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.channel_files_manage_permission_denied)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.upload_permission_denied)).assertDoesNotExist()
         compose.onNodeWithText("notes.txt").assertIsDisplayed()
+    }
+
+    @Test fun cancellationAtDownloadHandoffDeletesThePreviewFile() {
+        val fixture = ManageableFakeFiles(byteArrayOf(1), cancelAfterStaging = true)
+        var showPreview by mutableStateOf(true)
+        compose.setContent {
+            ApplicationTheme {
+                if (showPreview) {
+                    ChannelFileImagePreviewDialog(
+                        fixture,
+                        fixture.entries.first(),
+                        "/map.png",
+                        onSave = {},
+                        onDismiss = { showPreview = false },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { fixture.lastStaged?.let { Files.notExists(it) } == true }
+        val close = compose.onNodeWithText(resources.getString(R.string.action_close))
+        close.performClick()
+        close.assertDoesNotExist()
     }
 
     private class ManageableFakeFiles(
         private val pngBytes: ByteArray,
         private val deleteFailure: ChannelFileFailure? = null,
+        private val cancelAfterStaging: Boolean = false,
     ) : ChannelFiles {
         override val supportsManage: Boolean = true
         val entries =
@@ -97,7 +129,8 @@ class ChannelFileManageAndPreviewTest {
             )
         val createdDirs = mutableListOf<String>()
         val deletedPaths = mutableListOf<String>()
-        var lastStaged: Path? = null
+
+        @Volatile var lastStaged: Path? = null
 
         override suspend fun list(directory: String): ChannelFileResult<List<ChannelFileEntry>> =
             ChannelFileResult.Success(entries.toList())
@@ -109,6 +142,7 @@ class ChannelFileManageAndPreviewTest {
             val staged = Files.createTempFile(privateDirectory, "preview-", ".bin")
             Files.write(staged, pngBytes)
             lastStaged = staged
+            if (cancelAfterStaging) currentCoroutineContext().cancel()
             return ChannelFileResult.Success(staged)
         }
 

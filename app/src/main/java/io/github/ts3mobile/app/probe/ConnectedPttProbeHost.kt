@@ -354,12 +354,12 @@ internal class ConnectedPttProbeHost(
         }
     }
 
-    private fun overlayDetails(): ProbeOverlayDetails {
+    private fun overlayDetails(strings: Context): ProbeOverlayDetails {
         val sample = lastRenderKey
         return if (sample == null) {
             val reconnecting = state.value.isRecoveringFloatingPttChannel
             val listenOnly = lifecycle.talkEligibility == FloatingPttTalkEligibility.LISTEN_ONLY
-            context.connectedPttOverlayDetails(
+            strings.connectedPttOverlayDetails(
                 state.value.snapshot,
                 preparation.mode,
                 preparation.recentSpeakerIds,
@@ -369,7 +369,7 @@ internal class ConnectedPttProbeHost(
                 state.value.audioRouting.safetyMuted,
             )
         } else {
-            context.connectedPttOverlayDetails(
+            strings.connectedPttOverlayDetails(
                 sample.snapshot,
                 sample.mode,
                 sample.recentSpeakers,

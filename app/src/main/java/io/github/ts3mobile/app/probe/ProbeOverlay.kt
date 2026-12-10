@@ -18,6 +18,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -26,7 +27,7 @@ internal class ProbeOverlay(
     private val press: () -> Long?,
     private val release: (Long) -> Unit,
     private val stop: () -> Unit,
-    private val details: () -> ProbeOverlayDetails,
+    private val details: (Context) -> ProbeOverlayDetails,
     private val windowLost: () -> Unit = stop,
     private val holdLabel: Int,
     private val selectMode: ((MicrophoneMode) -> Unit)? = null,
@@ -75,7 +76,7 @@ internal class ProbeOverlay(
             attachGestures(view, params)
             card = view
             layout = params
-            view.renderDetails(details())
+            view.renderDetails(details(view.context))
             view.render(statusLabel, statusActive, statusTransmitting)
             applyOpacity(view)
             placeAtDock(view, params)
@@ -89,8 +90,8 @@ internal class ProbeOverlay(
         }
     }
 
-    private fun localizedViewContext(): Context {
-        val appLocales = context.resources.configuration.locales
+    internal fun localizedViewContext(): Context {
+        val appLocales = wrapAppLocaleContext(context).resources.configuration.locales
         if (windowContext.resources.configuration.locales == appLocales) return windowContext
         return windowContext.createConfigurationContext(Configuration().apply { setLocales(appLocales) })
     }
@@ -296,7 +297,7 @@ internal class ProbeOverlay(
         statusActive = activeTone
         statusTransmitting = transmitting
         card?.let {
-            it.renderDetails(details())
+            it.renderDetails(details(it.context))
             it.render(label, activeTone, transmitting)
             applyOpacity(it)
         }

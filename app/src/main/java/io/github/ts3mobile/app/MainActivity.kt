@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import io.github.ts3mobile.app.bookmarks.BookmarkBackupDocumentBridge
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.documents.DocumentSavesViewModel
@@ -68,6 +69,7 @@ import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ServerConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<MainViewModel>()
@@ -82,6 +84,9 @@ class MainActivity : ComponentActivity() {
     private var activityVisible = false
     private var windowHasFocus = false
     private val hardwarePtt = io.github.ts3mobile.app.service.HardwarePttController()
+    private val hardwarePttPreferences get() = (application as Ts3MobileApplication).hardwarePttPreferences
+    private var hardwarePttReady = false
+    private var hardwarePttSurfaceActive = false
     private var permissionRefreshTick by mutableIntStateOf(0)
     private var showFirstConnectPermissions by mutableStateOf(false)
     private var firstConnectPermissionsDismissed by mutableStateOf(false)
@@ -139,6 +144,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            hardwarePttPreferences.awaitInitialRead()
+            hardwarePttReady = true
+            launchPendingConnectionIfVisible()
+        }
         diagnosticReports.restorePicker()
         if (savedInstanceState == null) acceptEntryIntent(intent)
         enableEdgeToEdge()
@@ -167,6 +177,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val historyError by viewModel.historyError.collectAsStateWithLifecycle()
                 val invitePreview by viewModel.inviteEntry.preview.collectAsStateWithLifecycle()
+                var activeStarPrompt by remember { mutableStateOf<StarPromptRecord?>(null) }
                 val connectedEndpoint = serviceState.bookmarkConnection.takeIf { serviceState.status.phase == ConnectionPhase.CONNECTED }
                 val serverInvite = connectedEndpoint?.let { ServerInvite.shareText(it.host, it.port) }
                 val channelInvite =
@@ -174,6 +185,8 @@ class MainActivity : ComponentActivity() {
                         serviceState.snapshot.currentChannelId?.let { ServerInvite.shareText(endpoint.host, endpoint.port, it) }
                     }
 
+                val activityBlocksHardwarePtt =
+                    showBookmarkBackup || showFirstConnectPermissions || invitePreview != null || activeStarPrompt != null
                 MainScreen(
                     form = form,
                     history = history,
@@ -280,6 +293,10 @@ class MainActivity : ComponentActivity() {
                             ?.let { binder -> binder::currentOwnAvatar },
                     onLoadChannelDetails = serviceBinder?.let { binder -> binder::loadChannelDetails },
                     onSetTalkPowerRequest = serviceBinder?.let { binder -> binder::setTalkPowerRequest },
+                    onHardwarePttSurfaceActiveChanged = { active ->
+                        hardwarePttSurfaceActive = active && !activityBlocksHardwarePtt
+                        if (!hardwarePttSurfaceActive) hardwarePtt.releaseIfActive(::setPushToTalkPressed)
+                    },
                     openChatAttachment =
                         serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
                             ?.let { binder -> binder::openChatAttachment },
@@ -334,7 +351,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 var connectedSinceMs by remember { mutableStateOf<Long?>(null) }
-                var activeStarPrompt by remember { mutableStateOf<StarPromptRecord?>(null) }
                 LaunchedEffect(serviceState.status.phase) {
                     when (serviceState.status.phase) {
                         ConnectionPhase.CONNECTED -> if (connectedSinceMs == null) connectedSinceMs = SystemClock.elapsedRealtime()
@@ -516,13 +532,12 @@ class MainActivity : ComponentActivity() {
     ): Boolean = handleHardwarePttKey(event) || super.onKeyUp(keyCode, event)
 
     private fun handleHardwarePttKey(event: KeyEvent): Boolean {
-        val app = applicationContext as? Ts3MobileApplication
-        val configuredKey = app?.hardwarePttPreferences?.key?.value ?: io.github.ts3mobile.app.settings.HardwarePttKey.OFF
+        val configuredKey = hardwarePttPreferences.key.value
         val state = serviceBinder?.state?.value
         val acceptingText =
             currentFocus is EditText || (getSystemService(InputMethodManager::class.java)?.isAcceptingText == true)
         val eligible =
-            activityVisible && windowHasFocus && !acceptingText &&
+            activityVisible && windowHasFocus && hardwarePttSurfaceActive && !acceptingText &&
                 state?.status?.phase == io.github.ts3mobile.protocol.ConnectionPhase.CONNECTED &&
                 state.microphoneMode == MicrophoneMode.PUSH_TO_TALK
         return hardwarePtt.onKeyEvent(
@@ -573,7 +588,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchPendingConnectionIfVisible() {
-        if (!activityVisible) return
+        if (!activityVisible || !hardwarePttReady) return
         val request = viewModel.pendingConnection ?: return
         if (request.requireIdle) {
             val phase = serviceBinder?.state?.value?.status?.phase ?: return

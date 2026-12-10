@@ -1,13 +1,18 @@
 package io.github.ts3mobile.app.identity
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.ui.SettingsPage
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.protocol.Ts3IdentitySummary
 import org.junit.Assert.assertEquals
@@ -19,6 +24,81 @@ class IdentitySecuritySectionTest {
     val compose = createComposeRule()
 
     private val resources get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
+
+    @Test fun backDuringUpgradeConfirmsAndClosesOnlyAfterPartialProgressIsSaved() {
+        var saved = 0
+        var closed = 0
+        var state by mutableStateOf(IdentitySecurityState(status = IdentitySecurityStatus.RUNNING, startLevel = 10, currentLevel = 16))
+        compose.setContent {
+            ApplicationTheme {
+                val onClose =
+                    identitySecurityCloseAction(
+                        state = state,
+                        onStopAndSave = {
+                            saved++
+                            state = state.copy(status = IdentitySecurityStatus.SAVING)
+                        },
+                        onCancel = {},
+                        onClose = { closed++ },
+                    )
+                SettingsPage(R.string.identity_title, onBack = onClose) {}
+            }
+        }
+
+        val back = compose.onNodeWithContentDescription(resources.getString(R.string.settings_back))
+        val save = compose.onNodeWithText(resources.getString(R.string.identity_security_leave_save))
+        back.performClick()
+        compose.onNodeWithText(resources.getString(R.string.identity_security_leave_title)).assertIsDisplayed()
+        save.performClick()
+        compose.runOnIdle {
+            assertEquals(1, saved)
+            assertEquals(0, closed)
+            state = state.copy(status = IdentitySecurityStatus.FAILED)
+        }
+        compose.runOnIdle { assertEquals(0, closed) }
+
+        compose.runOnIdle { state = state.copy(status = IdentitySecurityStatus.RUNNING) }
+        back.performClick()
+        save.performClick()
+        compose.runOnIdle {
+            assertEquals(2, saved)
+            assertEquals(0, closed)
+            state = state.copy(status = IdentitySecurityStatus.PARTIAL_SAVED)
+        }
+        compose.runOnIdle { assertEquals(1, closed) }
+    }
+
+    @Test fun backCanKeepComputingOrStopAndExitWithoutSaving() {
+        var cancelled = 0
+        var closed = 0
+        compose.setContent {
+            ApplicationTheme {
+                val onClose =
+                    identitySecurityCloseAction(
+                        state = IdentitySecurityState(status = IdentitySecurityStatus.RUNNING, startLevel = 10, currentLevel = 10),
+                        onStopAndSave = { error("No progress to save") },
+                        onCancel = { cancelled++ },
+                        onClose = { closed++ },
+                    )
+                SettingsPage(R.string.identity_title, onBack = onClose) {}
+            }
+        }
+        val back = compose.onNodeWithContentDescription(resources.getString(R.string.settings_back))
+        back.performClick()
+        compose.onNodeWithText(resources.getString(R.string.identity_security_leave_save)).assertDoesNotExist()
+        compose.onNodeWithText(resources.getString(R.string.identity_security_leave_continue)).performClick()
+        compose.runOnIdle {
+            assertEquals(0, cancelled)
+            assertEquals(0, closed)
+        }
+
+        back.performClick()
+        compose.onNodeWithText(resources.getString(R.string.identity_security_leave_stop)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, cancelled)
+            assertEquals(1, closed)
+        }
+    }
 
     @Test fun presetSelectionStartsUpgradeAndHighTargetShowsConfirmation() {
         var startedTarget: Int? = null

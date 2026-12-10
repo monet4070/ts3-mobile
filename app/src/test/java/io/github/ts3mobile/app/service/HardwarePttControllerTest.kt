@@ -110,4 +110,29 @@ class HardwarePttControllerTest {
         )
         assertEquals(listOf(true, false), calls)
     }
+
+    @Test fun volumeDownPassesThroughWhileSettingsBlockAHeldPress() {
+        val controller = HardwarePttController()
+        val calls = mutableListOf<Boolean>()
+
+        fun keyEvent(
+            action: Int,
+            eligible: Boolean,
+            repeat: Int = 0,
+        ): Boolean =
+            controller.onKeyEvent(
+                HardwarePttController.KEYCODE_VOLUME_DOWN,
+                action,
+                repeat,
+                HardwarePttKey.VOLUME_DOWN,
+                eligible,
+                calls::add,
+            )
+
+        assertTrue(keyEvent(HardwarePttController.ACTION_DOWN, eligible = true))
+        assertFalse(keyEvent(HardwarePttController.ACTION_DOWN, eligible = false, repeat = 1))
+        assertFalse(keyEvent(HardwarePttController.ACTION_UP, eligible = false))
+        assertFalse(keyEvent(HardwarePttController.ACTION_DOWN, eligible = false))
+        assertEquals(listOf(true, false), calls)
+    }
 }

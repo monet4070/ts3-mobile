@@ -14,7 +14,10 @@ import org.junit.Assert.assertTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-internal fun Instrumentation.withOfflineConnectedSession(test: (TeamSpeakService, TeamSpeakService.SessionBinder) -> Unit) {
+internal fun Instrumentation.withOfflineConnectedSession(
+    publishNotification: Boolean = true,
+    test: (TeamSpeakService, TeamSpeakService.SessionBinder) -> Unit,
+) {
     val ready = CountDownLatch(1)
     var bound: TeamSpeakService.SessionBinder? = null
     val connection =
@@ -49,7 +52,7 @@ internal fun Instrumentation.withOfflineConnectedSession(test: (TeamSpeakService
                     serverLabel = "fixture.example.invalid",
                     bookmarkConnection = BookmarkConnection("fixture-token", "fixture.example.invalid", 9987, "Fixture"),
                 )
-            service.updateNotification()
+            if (publishNotification) service.updateNotification()
         }
         test(service, binder)
     } finally {

@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,6 +27,47 @@ class ChannelDetailsAndTalkPowerTest {
     val compose = createComposeRule()
 
     private val resources get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
+
+    @Test fun moreMenuOffersTalkPowerForModeratedChannelsOrOutstandingRequests() {
+        val fixture = UiFixture(connected = true)
+        compose.setContent { fixture.Render(onSetTalkPowerRequest = { _, _ -> ControlOutcome(ControlStatus.ACCEPTED) }) }
+        compose.onNodeWithContentDescription("More options").performClick()
+        val talkPower = compose.onNodeWithText("Talk power")
+        talkPower.assertDoesNotExist()
+
+        compose.runOnIdle {
+            val state = fixture.state.value
+            val snapshot = state.snapshot
+            fixture.state.value =
+                state.copy(
+                    snapshot =
+                        snapshot.copy(
+                            participants =
+                                snapshot.participants.map {
+                                    if (it.id == snapshot.ownClientId) it.copy(talkRequest = true) else it
+                                },
+                        ),
+                )
+        }
+        talkPower.assertIsDisplayed()
+
+        compose.runOnIdle {
+            val state = fixture.state.value
+            val snapshot = state.snapshot
+            fixture.state.value =
+                state.copy(
+                    snapshot =
+                        snapshot.copy(
+                            channels =
+                                snapshot.channels.map {
+                                    if (it.id == snapshot.currentChannelId) it.copy(neededTalkPower = 50) else it
+                                },
+                            participants = snapshot.participants.map { it.copy(talkRequest = false) },
+                        ),
+                )
+        }
+        talkPower.assertIsDisplayed()
+    }
 
     @Test fun channelDetailsDialogRendersMetadataBbcodeAndRetryOnFailure() {
         var attempts = 0

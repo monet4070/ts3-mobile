@@ -105,6 +105,8 @@ class IdentityManagementActivity : ComponentActivity() {
                 val useState by model.useState.collectAsStateWithLifecycle()
                 val restore by model.restores.state.collectAsStateWithLifecycle()
                 val security by model.security.state.collectAsStateWithLifecycle()
+                val closeIdentity =
+                    identitySecurityCloseAction(security, model.security::stopAndSave, model.security::cancel, ::finish)
                 LaunchedEffect(restore.pickerRequest) {
                     restore.pickerRequest?.let { token ->
                         if (model.restores.claimPickerRequest(token)) {
@@ -134,7 +136,7 @@ class IdentityManagementActivity : ComponentActivity() {
                         model::export,
                         model.exports::refresh,
                         model.exports::cancel,
-                        ::finish,
+                        closeIdentity,
                         restoreActive = restore.active || security.active,
                         securityContent = {
                             IdentitySecuritySection(

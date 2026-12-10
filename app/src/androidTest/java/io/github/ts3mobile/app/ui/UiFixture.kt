@@ -124,6 +124,9 @@ internal class UiFixture(connected: Boolean = false) {
             ServerBookmark,
         ) -> Unit = { bookmarks.value = BookmarkState(BookmarkCodec.save(bookmarks.value.entries, it), loading = false) },
         openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
+        onOpenBookmarkBackup: (() -> Unit)? = null,
+        onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
+        onHardwarePttSurfaceActiveChanged: (Boolean) -> Unit = {},
     ) {
         val keyboard = LocalSoftwareKeyboardController.current
         val base = LocalContext.current
@@ -157,6 +160,9 @@ internal class UiFixture(connected: Boolean = false) {
         ) {
             TestVerifiedFileTheme(darkTheme = dark) {
                 MainScreen(
+                    onOpenBookmarkBackup = onOpenBookmarkBackup,
+                    onSetTalkPowerRequest = onSetTalkPowerRequest,
+                    onHardwarePttSurfaceActiveChanged = onHardwarePttSurfaceActiveChanged,
                     openChannelFiles = openChannelFiles,
                     onCheckUpdates = { updateChecks++ },
                     onShareServerInvite = onShareServerInvite,

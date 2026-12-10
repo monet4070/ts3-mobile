@@ -126,7 +126,10 @@ internal fun ChannelFilesDialog(
                     }
                 }
                 if (entries == null && failure == null) FeatureNotice(UiIcon.Refresh, stringResource(R.string.channel_files_loading))
-                FileTransferFeedback(transfer, failure ?: manageFailure)
+                FileTransferFeedback(transfer, failure)
+                manageFailure?.let {
+                    FeatureNotice(UiIcon.Info, stringResource(it.manageFileMessage()), error = true)
+                }
                 upload.Feedback()
                 val listed = entries.orEmpty()
                 if (entries?.isEmpty() == true) FeatureNotice(UiIcon.Info, stringResource(R.string.channel_files_empty))
@@ -240,7 +243,12 @@ internal fun ChannelFilesDialog(
             if (upload.running) {
                 FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), upload::cancel)
             } else {
-                FeatureAction(UiIcon.Close, stringResource(R.string.action_close), dismiss, enabled = !transfer.saving && !upload.locked)
+                FeatureAction(
+                    UiIcon.Close,
+                    stringResource(R.string.action_close),
+                    dismiss,
+                    enabled = !transfer.saving && !upload.locked && !manageBusy,
+                )
             }
         },
     )

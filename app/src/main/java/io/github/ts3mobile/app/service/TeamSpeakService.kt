@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioDeviceInfo
 import android.os.Binder
 import android.os.Handler
@@ -31,13 +32,13 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.app.settings.microphonePreferenceStore
-import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.audio.opus.AudioDeviceRouter
 import io.github.ts3mobile.audio.opus.AudioRoutingState
 import io.github.ts3mobile.audio.opus.MicrophoneSettings
 import io.github.ts3mobile.audio.opus.OpusAudioPlayer
 import io.github.ts3mobile.audio.opus.OpusMicrophoneCapture
 import io.github.ts3mobile.audio.opus.PlaybackStatus
+import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.ServerConfig
 import io.github.ts3mobile.protocol.SessionSnapshot
@@ -140,10 +141,6 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var latestStartId = 0
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(wrapAppLocaleContext(newBase))
-    }
-
     override fun onCreate() {
         super.onCreate()
         val app = application as Ts3MobileApplication
@@ -161,14 +158,6 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
         channelActions = SessionChannelActions(state)
-        app.quickTile.attachToggleHandler {
-            val toggle = {
-                if (!destroyed && !sessionGeneration.isDisconnectRequested && !audioRouter.state.safetyMuted) {
-                    setPlaybackMuted(!state.value.playbackMuted)
-                }
-            }
-            if (Looper.myLooper() == Looper.getMainLooper()) toggle() else mainHandler.post(toggle)
-        }
         val playbackStatus =
             PlaybackStatusController(
                 mutableState,
@@ -277,7 +266,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             )
         backgroundRuntime.start()
         audioDiagnosticsAttachment.start(serviceScope)
-        val playbackPreferences = (application as Ts3MobileApplication).playbackPreferences
+        val playbackPreferences = app.playbackPreferences
         serviceScope.launch {
             playbackPreferences.state.mapNotNull { it.profile }.distinctUntilChanged().collect { profile ->
                 sessionMutex.withLock {
@@ -302,6 +291,21 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         runCatching { audioRouter.watchDevices() }.onFailure { error ->
             System.err.println("TS3_AUDIO: unable to list devices: ${error.sanitizedFailureTypes()}")
         }
+        app.quickTile.attachToggleHandler(::togglePlaybackFromTile)
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            app.appLocale.language.collect { refreshLocale() }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshLocale()
+    }
+
+    private fun refreshLocale() {
+        if (destroyed) return
+        notifications.update { state.value }
+        requestQuickTileRefresh()
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -401,7 +405,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         sessionDiagnostics.close()
         sessionControls.close()
         channelActions.close()
-        (application as Ts3MobileApplication).quickTile.clear()
+        clearQuickTile()
         requestQuickTileRefresh()
         pokeAlerts.close()
         privateMessageAlerts.close()
@@ -439,21 +443,36 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun updateNotification() {
-        if (!destroyed) {
-            val current = mutableState.value
-            notifications.update { current }
-            val channelName = current.snapshot.channels.firstOrNull { it.id == current.snapshot.currentChannelId }?.name
-            val tileChanged =
-                (application as Ts3MobileApplication).quickTile.update(
-                    QuickTileSnapshot(
-                        connected = current.status.phase == io.github.ts3mobile.protocol.ConnectionPhase.CONNECTED,
-                        channelName = channelName,
-                        playbackMuted = current.playbackMuted,
-                        safetyMuted = current.audioRouting.safetyMuted,
-                    ),
-                )
-            if (tileChanged) requestQuickTileRefresh()
+        if (destroyed) return
+        notifications.update { state.value }
+        syncQuickTile()
+    }
+
+    private fun syncQuickTile(disconnecting: Boolean = false) {
+        val changed =
+            synchronized(this) {
+                if (destroyed) return
+                val current = state.value
+                val connected = !disconnecting && current.status.phase == ConnectionPhase.CONNECTED
+                (application as Ts3MobileApplication).quickTile.update(current.quickTileSnapshot(connected))
+            }
+        if (changed) requestQuickTileRefresh()
+    }
+
+    @Synchronized
+    private fun clearQuickTile() {
+        (application as Ts3MobileApplication).quickTile.clear()
+    }
+
+    private fun togglePlaybackFromTile(): Boolean {
+        // TileService dispatches clicks on the main thread. A deferred toggle cannot report its outcome.
+        if (Looper.myLooper() != Looper.getMainLooper() || destroyed) return false
+        val current = state.value
+        if (current.status.phase != ConnectionPhase.CONNECTED || sessionGeneration.isDisconnectRequested || audioRouter.state.safetyMuted) {
+            return false
         }
+        setPlaybackMuted(!current.playbackMuted)
+        return true
     }
 
     private fun requestQuickTileRefresh() {
@@ -588,6 +607,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun removeForegroundNotification() {
+        syncQuickTile(disconnecting = true)
         backgroundRuntime.releaseForDisconnect()
         notifications.stop()
     }

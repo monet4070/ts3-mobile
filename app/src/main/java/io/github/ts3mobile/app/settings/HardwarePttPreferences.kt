@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.settings
 
 import android.content.Context
+import androidx.annotation.MainThread
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -35,20 +36,25 @@ internal class HardwarePttPreferences(
 ) {
     private val mutableKey = MutableStateFlow(HardwarePttKey.OFF)
     val key = mutableKey.asStateFlow()
+    private var selectedDuringLoad = false
 
-    init {
+    private val initialRead =
         scope.launch {
             val loaded =
                 try {
                     parseKey(store.data.first()[KEY_PREF])
                 } catch (_: IOException) {
+                    System.err.println("TS3_PREFERENCES: could not read hardware PTT preference")
                     HardwarePttKey.OFF
                 }
-            mutableKey.value = loaded
+            if (!selectedDuringLoad) mutableKey.value = loaded
         }
-    }
 
+    suspend fun awaitInitialRead() = initialRead.join()
+
+    @MainThread
     fun select(next: HardwarePttKey) {
+        selectedDuringLoad = true
         mutableKey.value = next
         scope.launch {
             try {

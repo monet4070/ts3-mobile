@@ -541,6 +541,8 @@
     <string name="channel_files_new_folder_label">Folder name</string>
     <string name="channel_files_new_folder_invalid">Enter a valid folder name without slashes or control characters.</string>
     <string name="channel_files_new_folder_exists">A file or folder with that name already exists here.</string>
+    <string name="channel_files_manage_permission_denied">The server does not allow you to modify or delete files in this channel.</string>
+    <string name="channel_files_manage_rejected">The server rejected the operation. The folder may be nonempty or the item may no longer exist.</string>
     <string name="channel_files_new_folder_create">Create</string>
     <string name="channel_files_delete_named">Delete %1$s</string>
     <string name="channel_files_delete_file_title">Delete file?</string>
@@ -626,6 +628,13 @@
     <string name="identity_security_start">Improve security level</string>
     <string name="identity_security_progress">Reached level %1$d / target %2$d · %3$,d hashes checked</string>
     <string name="identity_security_saving">Saving improved identity…</string>
+    <string name="identity_security_leave_title">Leave the security level upgrade?</string>
+    <string name="identity_security_leave_partial">You can save your current progress at security level %1$d.</string>
+    <string name="identity_security_leave_running">Leaving now will stop the upgrade.</string>
+    <string name="identity_security_leave_save">Save current level and exit</string>
+    <string name="identity_security_leave_discard">Discard progress and exit</string>
+    <string name="identity_security_leave_stop">Stop and exit</string>
+    <string name="identity_security_leave_continue">Continue computing</string>
     <string name="identity_security_save_partial">Save level %1$d &amp; stop</string>
     <string name="identity_security_done">Identity security level raised to %1$d</string>
     <string name="identity_security_partial_saved">Stopped early and saved security level %1$d</string>

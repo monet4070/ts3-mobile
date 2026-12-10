@@ -11,9 +11,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.descendants
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.settings.AppLanguage
+import io.github.ts3mobile.app.settings.AppLocaleController
+import io.github.ts3mobile.app.settings.readCurrentAppLanguage
 import io.github.ts3mobile.app.ui.SpeakingWaveDrawable
 import io.github.ts3mobile.protocol.SessionSnapshot
 import io.github.ts3mobile.protocol.Ts3Channel
@@ -25,6 +29,41 @@ import org.junit.Test
 import java.util.Locale
 
 class ProbeOverlayCardTest {
+    @Test
+    @SdkSuppress(maxSdkVersion = 32)
+    fun newlyShownOverlayUsesTheCurrentInAppLanguageForItsWindowAndSessionText() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext.applicationContext
+        val originalLanguage = readCurrentAppLanguage(context)
+        val controller = AppLocaleController(originalLanguage)
+        instrumentation.runOnMainSync {
+            val overlay =
+                ProbeOverlay(
+                    context,
+                    press = { null },
+                    release = {},
+                    stop = {},
+                    details = { it.connectedPttOverlayDetails(SessionSnapshot.Empty, MicrophoneMode.PUSH_TO_TALK, emptySet()) },
+                    holdLabel = R.string.ptt_connected_hold,
+                )
+            try {
+                controller.select(context, AppLanguage.EN)
+                assertEquals("en", overlay.localizedViewContext().resources.configuration.locales[0].language)
+
+                controller.select(context, AppLanguage.ZH_CN)
+                val strings = overlay.localizedViewContext()
+                assertEquals("zh", strings.resources.configuration.locales[0].language)
+                val details = strings.connectedPttOverlayDetails(SessionSnapshot.Empty, MicrophoneMode.PUSH_TO_TALK, emptySet())
+                val card = ProbeOverlayCard(strings, R.string.ptt_connected_hold, {}, {}, {}, {})
+                card.renderDetails(details)
+                assertEquals(strings.getString(R.string.ptt_overlay_channel), details.title)
+                assertTrue(card.handle.contentDescription.contains(details.title))
+            } finally {
+                controller.select(context, originalLanguage)
+            }
+        }
+    }
+
     @Test fun expandedPlaybackMuteTogglesAndSafetyMuteDisablesTheAction() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

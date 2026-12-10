@@ -39,7 +39,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
-import io.github.ts3mobile.app.identity.backup.validateBackupPassphrase
+import io.github.ts3mobile.app.identity.backup.isBackupPassphraseValid
 import io.github.ts3mobile.app.ui.AppIcon
 import io.github.ts3mobile.app.ui.GuideAnchor
 import io.github.ts3mobile.app.ui.SettingsPage
@@ -109,19 +109,6 @@ internal fun IdentityManagementScreen(
             creatingBackup = false
             onExport(secret, repeated)
         })
-    }
-}
-
-private fun isBackupPassphraseValid(password: String): Boolean {
-    if (password.isEmpty()) return false
-    val chars = password.toCharArray()
-    return try {
-        validateBackupPassphrase(chars)
-        true
-    } catch (_: Exception) {
-        false
-    } finally {
-        chars.fill('\u0000')
     }
 }
 

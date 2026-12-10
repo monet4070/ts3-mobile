@@ -14,7 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.protocol.ChannelFileFailure
 import io.github.ts3mobile.protocol.isChannelFileName
+
+internal fun ChannelFileFailure.manageFileMessage(): Int =
+    when (this) {
+        ChannelFileFailure.PERMISSION_DENIED -> R.string.channel_files_manage_permission_denied
+        ChannelFileFailure.ALREADY_EXISTS -> R.string.channel_files_new_folder_exists
+        ChannelFileFailure.REJECTED -> R.string.channel_files_manage_rejected
+        else -> fileMessage()
+    }
 
 @Composable
 internal fun CreateChannelFolderDialog(

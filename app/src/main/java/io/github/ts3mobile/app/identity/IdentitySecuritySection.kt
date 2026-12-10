@@ -14,16 +14,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.ui.InputDialog
 import io.github.ts3mobile.app.ui.SettingsSection
 import io.github.ts3mobile.app.ui.UiIcon
 import io.github.ts3mobile.protocol.Ts3IdentitySecurityImprover
@@ -31,6 +34,91 @@ import io.github.ts3mobile.protocol.Ts3IdentitySummary
 
 private val SECURITY_PRESETS = listOf(16, 20, 23, 26)
 private const val HIGH_LEVEL_WARNING_THRESHOLD = 26
+
+@Composable
+internal fun identitySecurityCloseAction(
+    state: IdentitySecurityState,
+    onStopAndSave: () -> Unit,
+    onCancel: () -> Unit,
+    onClose: () -> Unit,
+): () -> Unit {
+    var confirmExit by rememberSaveable { mutableStateOf(false) }
+    var exitAfterSave by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.status, exitAfterSave) {
+        if (!state.active) {
+            confirmExit = false
+            if (exitAfterSave) {
+                exitAfterSave = false
+                if (state.status == IdentitySecurityStatus.PARTIAL_SAVED || state.status == IdentitySecurityStatus.DONE) onClose()
+            }
+        }
+    }
+    if (confirmExit && state.active) {
+        LeaveSecurityUpgradeDialog(
+            state = state,
+            onSave = {
+                confirmExit = false
+                exitAfterSave = true
+                onStopAndSave()
+            },
+            onDiscard = {
+                confirmExit = false
+                onCancel()
+                onClose()
+            },
+            onDismiss = { confirmExit = false },
+        )
+    }
+    return {
+        if (state.active) {
+            confirmExit = true
+        } else {
+            onClose()
+        }
+    }
+}
+
+@Composable
+private fun LeaveSecurityUpgradeDialog(
+    state: IdentitySecurityState,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val running = state.status == IdentitySecurityStatus.RUNNING
+    InputDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.identity_security_leave_title)) },
+        text = {
+            Text(
+                when {
+                    !running -> stringResource(R.string.identity_security_saving)
+                    state.hasPartialGain -> stringResource(R.string.identity_security_leave_partial, state.currentLevel)
+                    else -> stringResource(R.string.identity_security_leave_running)
+                },
+            )
+        },
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (running && state.hasPartialGain) {
+                    Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.identity_security_leave_save))
+                    }
+                }
+                if (running) {
+                    OutlinedButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) {
+                        val action =
+                            if (state.hasPartialGain) R.string.identity_security_leave_discard else R.string.identity_security_leave_stop
+                        Text(stringResource(action))
+                    }
+                }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(if (running) R.string.identity_security_leave_continue else R.string.action_close))
+                }
+            }
+        },
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

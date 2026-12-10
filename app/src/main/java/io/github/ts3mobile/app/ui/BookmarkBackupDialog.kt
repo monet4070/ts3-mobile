@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import io.github.ts3mobile.app.bookmarks.BookmarkBackupState
 import io.github.ts3mobile.app.bookmarks.BookmarkBackupStatus
 import io.github.ts3mobile.app.bookmarks.BookmarkImportPreview
 import io.github.ts3mobile.app.bookmarks.BookmarkState
+import io.github.ts3mobile.app.identity.backup.isBackupPassphraseValid
 
 internal enum class BookmarkBackupMode { EXPORT, IMPORT }
 
@@ -49,16 +51,16 @@ internal fun BookmarkBackupDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var mode by remember {
+    var mode by rememberSaveable {
         mutableStateOf(
-            if (backupState.preview != null || backupState.status == BookmarkBackupStatus.IMPORTED) {
+            if (bookmarkState.entries.isEmpty() || backupState.status.isImport) {
                 BookmarkBackupMode.IMPORT
             } else {
                 BookmarkBackupMode.EXPORT
             },
         )
     }
-    var includePasswords by remember { mutableStateOf(true) }
+    var includePasswords by rememberSaveable { mutableStateOf(true) }
     var exportPassphrase by remember { mutableStateOf("") }
     var exportConfirm by remember { mutableStateOf("") }
     var importPassphrase by remember { mutableStateOf("") }
@@ -66,19 +68,30 @@ internal fun BookmarkBackupDialog(
     var showImportPassphrase by remember { mutableStateOf(false) }
 
     val busy = backupState.working || backupState.pickerOutstanding
+    val exportValid = remember(exportPassphrase) { isBackupPassphraseValid(exportPassphrase) }
+    val importValid = remember(importPassphrase) { isBackupPassphraseValid(importPassphrase) }
+    val exportMatches = exportPassphrase == exportConfirm
+    val clearPassphrases = {
+        exportPassphrase = ""
+        exportConfirm = ""
+        importPassphrase = ""
+        showExportPassphrase = false
+        showImportPassphrase = false
+    }
+    val closeDialog = {
+        clearPassphrases()
+        onReset()
+        onDismiss()
+    }
+    val cancelOperation = {
+        clearPassphrases()
+        onCancel()
+    }
     val savedPasswordsCount =
         bookmarkState.entries.count { it.rememberPasswords && (it.password.isNotEmpty() || it.channelPassword.isNotEmpty()) }
 
     InputDialog(
-        onDismissRequest = {
-            if (!busy) {
-                exportPassphrase = ""
-                exportConfirm = ""
-                importPassphrase = ""
-                onReset()
-                onDismiss()
-            }
-        },
+        onDismissRequest = { if (!busy) closeDialog() },
         title = { FeatureTitle(UiIcon.Archive, stringResource(R.string.bookmark_backup_title)) },
         text = {
             Column(
@@ -125,6 +138,7 @@ internal fun BookmarkBackupDialog(
                             visible = showExportPassphrase,
                             onToggleVisibility = { showExportPassphrase = !showExportPassphrase },
                             enabled = !busy && bookmarkState.entries.isNotEmpty(),
+                            error = passphraseError(exportPassphrase, exportValid),
                         )
                         BookmarkPassphraseField(
                             value = exportConfirm,
@@ -133,6 +147,12 @@ internal fun BookmarkBackupDialog(
                             visible = showExportPassphrase,
                             onToggleVisibility = { showExportPassphrase = !showExportPassphrase },
                             enabled = !busy && bookmarkState.entries.isNotEmpty(),
+                            error =
+                                if (exportConfirm.isNotEmpty() && !exportMatches) {
+                                    stringResource(R.string.bookmark_backup_passphrase_mismatch)
+                                } else {
+                                    null
+                                },
                         )
                         Text(
                             stringResource(R.string.bookmark_backup_passphrase_rule),
@@ -157,6 +177,7 @@ internal fun BookmarkBackupDialog(
                                 visible = showImportPassphrase,
                                 onToggleVisibility = { showImportPassphrase = !showImportPassphrase },
                                 enabled = !busy,
+                                error = passphraseError(importPassphrase, importValid),
                             )
                         }
                     }
@@ -166,7 +187,7 @@ internal fun BookmarkBackupDialog(
         confirmButton = {
             when {
                 busy -> {
-                    FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), onCancel)
+                    FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), cancelOperation)
                 }
                 mode == BookmarkBackupMode.EXPORT -> {
                     FeatureAction(
@@ -175,11 +196,10 @@ internal fun BookmarkBackupDialog(
                         onClick = {
                             val pass = exportPassphrase.toCharArray()
                             val conf = exportConfirm.toCharArray()
-                            exportPassphrase = ""
-                            exportConfirm = ""
+                            clearPassphrases()
                             onExport(includePasswords, pass, conf)
                         },
-                        enabled = !bookmarkState.loading && bookmarkState.entries.isNotEmpty(),
+                        enabled = !bookmarkState.loading && bookmarkState.entries.isNotEmpty() && exportValid && exportMatches,
                         style = FeatureActionStyle.PRIMARY,
                     )
                 }
@@ -197,9 +217,10 @@ internal fun BookmarkBackupDialog(
                         stringResource(R.string.bookmark_backup_import_action),
                         onClick = {
                             val pass = importPassphrase.toCharArray()
-                            importPassphrase = ""
+                            clearPassphrases()
                             onImport(pass)
                         },
+                        enabled = importValid,
                         style = FeatureActionStyle.PRIMARY,
                     )
                 }
@@ -207,24 +228,36 @@ internal fun BookmarkBackupDialog(
         },
         dismissButton = {
             if (backupState.status == BookmarkBackupStatus.PREVIEW_READY) {
-                FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), onCancel)
+                FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), cancelOperation)
             } else {
                 FeatureAction(
                     UiIcon.Close,
                     stringResource(R.string.action_close),
-                    onClick = {
-                        exportPassphrase = ""
-                        exportConfirm = ""
-                        importPassphrase = ""
-                        onReset()
-                        onDismiss()
-                    },
+                    onClick = closeDialog,
                     enabled = !busy,
                 )
             }
         },
     )
 }
+
+private val BookmarkBackupStatus.isImport: Boolean
+    get() =
+        when (this) {
+            BookmarkBackupStatus.SELECTING_IMPORT,
+            BookmarkBackupStatus.READING_IMPORT,
+            BookmarkBackupStatus.PREVIEW_READY,
+            BookmarkBackupStatus.IMPORTING,
+            BookmarkBackupStatus.IMPORTED,
+            -> true
+            else -> false
+        }
+
+@Composable
+private fun passphraseError(
+    value: String,
+    valid: Boolean,
+): String? = if (value.isNotEmpty() && !valid) stringResource(R.string.bookmark_backup_invalid_passphrase) else null
 
 @Composable
 private fun BookmarkBackupModeRow(
@@ -270,6 +303,7 @@ private fun BookmarkPassphraseField(
     visible: Boolean,
     onToggleVisibility: () -> Unit,
     enabled: Boolean,
+    error: String?,
 ) {
     OutlinedTextField(
         value = value,
@@ -277,6 +311,8 @@ private fun BookmarkPassphraseField(
         label = { Text(label) },
         singleLine = true,
         enabled = enabled,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         trailingIcon = {

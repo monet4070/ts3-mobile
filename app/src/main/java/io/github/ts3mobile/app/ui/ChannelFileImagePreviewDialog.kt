@@ -27,14 +27,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.documents.removeVerifiedStaging
 import io.github.ts3mobile.protocol.ChannelFileEntry
 import io.github.ts3mobile.protocol.ChannelFileFailure
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ChannelFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Path
 
 private const val MAX_PREVIEW_SOURCE_EDGE_PX = 16_384
@@ -64,8 +65,10 @@ internal fun ChannelFileImagePreviewDialog(
             is ChannelFileResult.Failed -> failure = result.reason
             is ChannelFileResult.Success -> {
                 val decoded =
-                    withContext(Dispatchers.IO) {
-                        decodeAndDeletePreview(result.value)
+                    try {
+                        withContext(Dispatchers.IO) { decodeChannelFileImagePreview(result.value) }
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.IO) { removeVerifiedStaging(result.value) }
                     }
                 if (decoded != null) {
                     bitmap = decoded
@@ -126,8 +129,8 @@ internal fun ChannelFileImagePreviewDialog(
     )
 }
 
-internal fun decodeAndDeletePreview(stagedPath: Path): Bitmap? =
-    try {
+internal fun decodeChannelFileImagePreview(stagedPath: Path): Bitmap? {
+    return try {
         val file = stagedPath.toFile()
         if (!file.isFile || file.length() !in 1..ChannelFiles.MAX_IMAGE_PREVIEW_BYTES) {
             null
@@ -144,15 +147,17 @@ internal fun decodeAndDeletePreview(stagedPath: Path): Bitmap? =
                     sampleSize *= 2
                 }
                 val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                BitmapFactory.decodeFile(file.path, options)
+                val matrix = imageExifMatrix(file.inputStream().use(::readImageExifOrientation))
+                val source = BitmapFactory.decodeFile(file.path, options) ?: return null
+                if (matrix.isIdentity) return source
+                try {
+                    Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+                } finally {
+                    source.recycle()
+                }
             }
         }
     } catch (_: Exception) {
         null
-    } finally {
-        try {
-            Files.deleteIfExists(stagedPath)
-        } catch (_: Exception) {
-            // Private preview cache cleanup is best-effort.
-        }
     }
+}

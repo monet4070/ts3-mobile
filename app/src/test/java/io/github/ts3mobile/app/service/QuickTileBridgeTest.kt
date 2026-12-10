@@ -28,7 +28,10 @@ class QuickTileBridgeTest {
     @Test fun bridgeDeduplicatesUpdatesEnforcesSafetyMuteAndClearsOnTeardown() {
         val bridge = QuickTileBridge()
         var toggles = 0
-        bridge.attachToggleHandler { toggles++ }
+        bridge.attachToggleHandler {
+            toggles++
+            true
+        }
 
         assertFalse(bridge.requestMuteToggle())
         assertTrue(bridge.update(QuickTileSnapshot(connected = true, channelName = "Lobby", playbackMuted = false, safetyMuted = false)))
@@ -43,6 +46,30 @@ class QuickTileBridgeTest {
 
         bridge.clear()
         assertFalse(bridge.snapshot.value.connected)
+        assertFalse(bridge.requestMuteToggle())
+    }
+
+    @Test fun rejectedToggleLetsTileOpenTheAppEvenWithAConnectedSnapshot() {
+        val bridge = QuickTileBridge()
+        bridge.update(QuickTileSnapshot(connected = true))
+        var called = false
+        bridge.attachToggleHandler {
+            called = true
+            false
+        }
+
+        assertFalse(bridge.requestMuteToggle())
+        assertTrue(called)
+    }
+
+    @Test fun disconnectResetsTheTileWhileLeavingTheServiceBound() {
+        val bridge = QuickTileBridge()
+        bridge.attachToggleHandler { error("A disconnected tile must open the app") }
+        bridge.update(QuickTileSnapshot(connected = true, channelName = "Lobby", playbackMuted = true))
+
+        assertTrue(bridge.update(TeamSpeakServiceState(playbackMuted = true).quickTileSnapshot(connected = false)))
+        assertEquals(QuickTileSnapshot(), bridge.snapshot.value)
+        assertEquals(QuickTileClickAction.OPEN_APP, QuickTilePolicy.resolveClick(bridge.snapshot.value))
         assertFalse(bridge.requestMuteToggle())
     }
 }

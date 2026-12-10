@@ -5,6 +5,18 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
+## Unreleased
+
+### Fixed
+
+- Quick Settings returns to the disconnected state when a session ends. The tile and active voice notification refresh when the app language changes, and new floating PTT windows use the selected language on Android 8–12L.
+- Volume-key push-to-talk loads the saved key before starting a connection after cold launch. Opening settings or a session dialog releases the mic and returns the volume keys to Android.
+- Encrypted bookmark backups restore the selected tab and password-inclusion choice after configuration changes, open on Import for an empty bookmark list, and validate passphrases before submission.
+- Channel file management shows operation-specific errors and keeps the file dialog open until a change finishes. Image previews respect EXIF orientation and remove their temporary downloads even when cancelled.
+- Leaving an offline identity security upgrade asks whether to continue, discard progress, or save an improved level before exiting.
+- The session menu offers Talk power in moderated channels and while a request is pending.
+- Android backup and device-transfer rules explicitly exclude the volume-key PTT, app language, startup appearance, and first-connection permission preferences.
+
 ## 1.4.0 (versionCode 19)
 
 [English Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.4.0/RELEASE_NOTES_ZH.md) ·

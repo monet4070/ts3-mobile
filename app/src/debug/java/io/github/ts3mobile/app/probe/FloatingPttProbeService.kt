@@ -42,11 +42,11 @@ internal class FloatingPttProbeService : Service() {
     private val session = ProbePressSession(SystemClock::elapsedRealtime)
     private val journal = ProbeJournal()
     private val overlay by lazy {
-        ProbeOverlay(this, ::press, ::release, stop = { disarm("user_disarmed") }, details = {
+        ProbeOverlay(this, ::press, ::release, stop = { disarm("user_disarmed") }, details = { strings ->
             ProbeOverlayDetails(
-                getString(R.string.ptt_overlay_local_title),
-                getString(R.string.ptt_overlay_local_notice),
-                getString(R.string.ptt_overlay_attempts, journal.presses, journal.starts),
+                strings.getString(R.string.ptt_overlay_local_title),
+                strings.getString(R.string.ptt_overlay_local_notice),
+                strings.getString(R.string.ptt_overlay_attempts, journal.presses, journal.starts),
             )
         }, windowLost = { disarm("window_lost") }, holdLabel = R.string.ptt_probe_hold)
     }
