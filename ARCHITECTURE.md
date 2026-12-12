@@ -1,6 +1,38 @@
 # Architecture
 
-This document describes the **TS3 Mobile** source architecture (including 1.4.0 unreleased additions on top of 1.3.1). See the [releases index](docs/release/README.md) for published builds and [1.3.1 verification status](docs/release/CANDIDATE_STATUS_2026-12-06.md) for device and artifact coverage.
+This document describes the **TS3 Mobile** source architecture (including 1.5.0 unreleased additions on top of 1.4.0). See the [releases index](docs/release/README.md) for published builds and [1.4.0 verification status](docs/release/CANDIDATE_STATUS_2026-12-10.md) for device and artifact coverage.
+
+## 1.5.0 channel confirmation and session commands ([ADR 0049](docs/decisions/0049-channel-voice-and-command-admission.md))
+
+The service treats server snapshots as the source of the local participant's location.
+Manual and automatic moves share a cancellable path. A successful command may
+arrive first, so the service allows one extra second for a matching snapshot
+outside the session mutex. A visit changes on switch, own-channel change and
+connection readiness. Capture, permission results, PTT presses and encoded
+frames check the visit. A failed or unexpected move pauses continuous modes until
+the user explicitly chooses a mode. An observed arrival before an uncertain
+command result is sufficient if the target still matches.
+
+A per-socket command turn prevents the pinned library from inheriting a second
+reliable write on its receive thread. Workers wait outside TS3j and recheck
+context before submission. A caller timeout cannot free a submitted turn.
+Chat binds to the current channel visit, including leave-and-return cycles.
+The [protocol notes](ts3-protocol/README.md#session-command-admission) describe
+deadlines, handoff probes and the separate disconnect path.
+
+## 1.5.0 channel chat images, optional moderation, group icons, and extra identities ([ADR-0048](docs/decisions/0048-chat-images-moderation-groups-and-profiles.md))
+
+- **Channel chat image send & bounded inline auto-preview:** `ChannelAttachmentFormatter` builds round-trip-verified `[url=ts3file://...]` links (bare `ts3file://` for bracketed IPv6) within `MAX_TEXT_INPUT_BYTES`; `ChatImageUploadPreparer` strips EXIF and compresses images under 4 MiB; `ChatImageSendDialog` uploads to `/` and submits via `SessionChatController.sendChannelMessage` without disturbing drafts (channel chat only, never private chat). `ChatInlineImageScope` serializes in-memory downsampled previews (16 MiB LRU) behind `Ts3jChannelFileTcp.stage(..., maxBytes)` pre-transfer size checks (4 MiB auto / 10 MiB manual) and `ChatImagePreviewPreferences` (`ts3_chat_image_preview.xml`, backup-excluded); external HTTP(S) images are never auto-fetched. A preview still waiting in the chat queue is cancelled when its last card leaves composition. The session file slot lets a user-requested transfer reserve the next admission behind an active automatic preview.
+- **Optional lightweight moderation:** `Ts3jModerationCommands` and `SessionModerationActions` add bounded `clientmove`, `clientedit (client_is_talker)`, `clientkick`, and temporary `channelcreate`, gated by `ModerationPreferences` (off by default, backup-excluded) and `SessionModerationHostState`.
+- **Group icons, welcome banner & channel tree polish:** `StateAwareTeamspeakClientSocket` captures `virtualserver_welcomemessage`, `notifyservergrouplist`, and `notifychannelgrouplist`. A cancellable session task requests group metadata after connection readiness and republishes the snapshot on completion. Its worker yields admission to foreground commands before submission; `GroupIconRef` separates local built-in IDs (`100..600`) from custom `ServerImage.Icon` assets loaded lazily via `ServerImagePreviewScope`; `ChannelSpacer` parses root TS3 spacer dividers; `ChannelParticipantRow` adds a subtle active-speaker tint.
+- **Extra identity profiles & bookmark binding:** Default identity storage (`ts3_identity`) is untouched. `IdentityProfileStore` / `IdentityProfileRepository` store up to 9 extra named profiles in a separate Keystore-encrypted, backup-excluded DataStore (`ts3_identity_profiles`) sharing `IdentityUseGate`. `ServerBookmark` adds optional `identityProfileId` (`BookmarkCodec` v1/v2 backward-compatible); connecting with a deleted bound profile fails closed.
+
+The protocol mutates the canonical membership and channel store as events arrive.
+Channel enumeration and first appearances in other channels on a large server
+share a 16 ms publication window. The own channel, existing member updates and
+leaves publish immediately. Views are reused when their source did not change.
+The service renders notifications from current state outside its session generation
+lock, allowing real-time voice admission to proceed while Android delivers one.
 
 ## 1.4.0 settings, listening, feedback and floating PTT additions
 
@@ -252,8 +284,24 @@ The background dialog and deferred microphone state use the remote application
 ports. Service state and callbacks remain the
 single source of connection and audio behavior. See ADR 0010.
 
-The November layout refinement keeps bookmarks beside the connection form
-heading and groups the overflow menu by session actions and audio/tools.
+The offline form groups address and port, then nickname and password. The
+stage holds the invite action. Its height follows the available window before
+keyboard insets, so showing the keyboard can scroll the form without resizing
+the cover. Only the offline screen's bundled artwork and thumbnails use the
+warmer color treatment. Custom photos retain their original dim setting.
+
+Recent rows use the existing history callback,
+even when a unique bookmark supplies a display name. Only explicit bookmark
+selection applies stored parameters. The first three bookmarks are shortcuts
+to fill the form. All bookmarks opens the existing dialog for direct connection
+and management. No credentials are stored in the history list.
+
+The native splash or legacy overlay starts a single connection reveal timeline.
+Connection phases update the same action in place. Only the incoming session
+sheet animates on successful connection, so the previous form and voice controls
+never coexist. Reduced motion and disabled system animators skip the transition.
+
+The overflow menu groups session actions and audio/tools.
 `SessionAudioActions` owns route selection, search/presence shortcuts and
 playback mute; shortcuts release PTT before opening their existing dialogs.
 Session tabs use one row with a separate, localized unread badge and scroll
@@ -351,6 +399,10 @@ refusals, and a failed final attempt stops recovery. A healthy post-switch probe
 updates the live session’s network generation so a later same-network failure
 does not inherit the exception. The wait is not a server cleanup or unban promise.
 Epoch checks reject late callbacks and cancel waits on exit or replacement.
+The network-switch probe reports local non-submission, an unconfirmed command,
+a server reply, or a closed transport. Local contention can trigger one retry
+inside the existing five-second budget. After repeated local non-submission,
+the watchdog continues to observe the transport.
 See [ADR-0011](docs/decisions/0011-manual-refusal-and-form-memory.md).
 
 During the ts3j `RETRIEVING_DATA` phase, `Ts3jHandshakeReplyHandler` records
@@ -365,6 +417,11 @@ empty queue returns an empty frame while still ready, which the pinned ts3j
 sender skips. Explicit capture stop makes readiness false and produces the end
 marker. Source failures report once and end capture readiness. The protocol
 module stays JVM-only; `OpusMicrophoneCapture` supplies its capture-active state.
+The lock-pinned TS3j keeps its original sender. The optional on-demand fork
+subscribes to capture availability and authorization changes through
+`Ts3jMicrophoneBinding`. A parked sender wakes for the next talkspurt, keeps
+its cadence through temporary empty reads, and stays authorized through the
+existing microphone gate. A delayed tick does not replay missed periods.
 
 ## Diagnostics
 

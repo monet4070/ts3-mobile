@@ -27,6 +27,7 @@ These docs cover **TS3 Mobile 1.4.0 (versionCode 19)**; see the links below for 
 | 资料 / Document | 说明 / Description |
 | --- | --- |
 | [发布资料总索引 / Releases index](release/README.md) | 1.4.0、1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
+| [1.5.0 用户体验修复计划 / 1.5.0 UX remediation plan](plans/UX_REMEDIATION_1.5.0_2026-12-12_ZH.md) | 开发中，涵盖移频语音验收、身份与收藏、聊天历史、小屏布局、图片预览和升级复验 |
 | [1.4.0 验证记录与发版门禁 / 1.4.0 verification status](release/CANDIDATE_STATUS_2026-12-10.md) | 1.4.0 自动化、本地 TeamSpeak 上传夹具与 Android 15 模拟器验收记录及剩余真机门禁 |
 | [1.4.0 实施计划 / 1.4.0 execution plan](plans/RELEASE_1_4_0_PLAN_ZH.md) | 设置架构重构、单人音量记忆、优先闪避、提示音与浮窗增强范围拆解 |
 | [1.3.1 验证记录与发版门禁 / 1.3.1 verification status](release/CANDIDATE_STATUS_2026-12-06.md) | 1.3.1 自动化与小米 14 实机 QA 结论、以及最终签名包验收记录 |

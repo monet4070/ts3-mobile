@@ -17,7 +17,8 @@ This guide covers **TS3 Mobile 1.4.0 (versionCode 19)**. See the [interface tour
 Enter a server address, voice port, 3–30 character nickname, and server password if required, then tap **Connect**. The standard voice port is `9987`; use the administrator's configured voice port rather than a ServerQuery port. A local TeamSpeak identity is generated on first use—no project account is required.
 
 - The separately encrypted form remembers edits (including its server password) and prefills on the next launch without connecting automatically.
-- **Recent servers** record only previously successful endpoints (up to 10). Deleting a recent entry does not clear the form or bookmarks.
+- **Recent** lists up to 10 successful connections. In the 1.5.0 development build, tap a row to fill the address and port or tap **Manage** to remove entries. Removing a row keeps the form and bookmarks intact.
+- A matching bookmark name on a recent row or the Connect button is a label only. To load the saved nickname, password, identity and default channel, select the entry under **Bookmarks**. Review the form before tapping **Connect**.
 - TS3 Mobile maintains one active server session at a time; disconnect cleanly before switching to another server.
 
 ### Open, paste, and share invites
@@ -47,6 +48,10 @@ Open a TeamSpeak invite link or tap **Paste invite** on the connection screen. T
 
 Capture requires Android microphone permission. **A quiet volume gate is still actively capturing**; choose **Off** to stop capture completely.
 
+**Channel protection in the 1.5.0 development build** keeps listening available while the server confirms your location after a bookmark, invite, channel change or reconnect. Release and press Hold again. Continuous and Gate resume on confirmed arrival, subject to the usual background restrictions.
+
+If a move fails, confirmation is late or someone moves you elsewhere, continuous capture stays paused. You can try the intended channel again from the channel list. To speak where you are, check the name on the **Resume** button before tapping it. You can also choose **Mute microphone**. Speaking remains unavailable while your location is unknown.
+
 ### Microphone tuning and local microphone test
 
 Tap the sliders icon on the right of the bottom voice bar for a quick vertical input-volume slider, or open **More options → Settings → Microphone settings** to configure **Input volume (0–200%)**, **RNNoise**, **Device echo cancellation (AEC)**, and the **Gate threshold**.
@@ -69,7 +74,7 @@ Tap the sliders icon on the right of the bottom voice bar for a quick vertical i
 
 <img src="images/1.4.0/en/audio-devices.png" alt="1.4.0 Listening and output screen in English showing output devices, playback profile, priority speaker ducking, and saved volumes" width="360">
 
-Per-user volume and mute are remembered across sessions by default for up to 200 stable TeamSpeak UIDs in Android Keystore-encrypted storage. Turn off remembering in **Listening and output**, or clear the saved overrides there or in **Local data**. An audible priority speaker in your channel lowers other voices by about 10 dB. The switch is in **Listening and output**.
+Per-user volume and mute are remembered across sessions by default for up to 200 stable TeamSpeak UIDs in Android Keystore-encrypted storage. Turn off remembering or clear the saved overrides in **Settings → Listening and output**. An audible priority speaker in your channel lowers other voices by about 10 dB. The switch is in **Listening and output**.
 
 Under **Settings → Sound cues and haptics**, choose sound with haptics, haptics only, or off, switch between **Classic English voice** (built-in offline female announcements + crisp PTT mic clicks) and **Compact short tones**, and preview individual event categories. Pending Bluetooth routing and Bluetooth safety mute allow haptics only.
 
@@ -103,14 +108,14 @@ While joined to a channel, open **More options → Settings → Floating PTT** a
 - **Reading position and delivery status:** Switching tabs preserves scroll position and follow intent—new messages never pull you away from older history (use the new-message button to jump back). Send outcomes separate sending, server-accepted, rejected, and unknown (**server acceptance is not a read receipt**; unknown sends are never retried automatically). Single messages are capped at 1,024 UTF-8 bytes; up to 20 live conversations share a 500-message / 2 MiB in-memory budget.
 - **Background private-message alerts:** Ordinary private messages received in the background use the dedicated **Private message alerts** channel with a generic summary after a 2-second window (no sender or body) and silent subsequent updates. Tapping opens the chat or list without marking messages read. Manage Android settings via **More options → Settings → Background and notifications**.
 
-### Local data & local chat history (off by default)
+### Channels, chat & local chat history (off by default)
 
-Open **More options → Settings → Local data** to manage saved per-user volumes or opt in to the bounded local chat archive:
+Open **More options → Settings → Channels and chat** to configure optional admin quick actions, chat image auto-preview (**Always**, **Wi-Fi only** default, or **Manual**), or opt in to the bounded local chat archive:
 
 <img src="images/1.4.0/en/local-chat-history.png" alt="1.4.0 Local data screen in English showing local chat history toggle, retention limits, and saved per-user volume management" width="360">
 
 - Saves eligible new text messages (including while connected in the background) encrypted with a separate Android Keystore key, excluded from cloud backup and device transfer.
-- Use **Browse saved messages** offline to read the current identity's saved records. On load or write, the archive automatically prunes entries older than 7 days or beyond 500 messages / 512 KiB encoded total.
+- Use **Browse saved messages** offline to read saved records per local identity (default primary identity and any extra identities on the device). On load or write, the archive automatically prunes entries older than 7 days or beyond 500 messages / 512 KiB encoded total.
 - Delete individual saved conversations, clear all records, or turn the feature off and confirm deleting all saved records (never affects live chat or server copies). Does **not** backfill earlier messages, store drafts/pokes/unconfirmed sends/passwords/attachment contents, resend messages, or sync to the cloud.
 
 ### Poke a member
@@ -147,7 +152,7 @@ Open **More options → My avatar**. Tap **Choose image**, review the centered c
 
 ![English bookmark list and editor in 1.4.0, with synthetic sample servers](images/1.4.0/en/bookmarks-and-editor.png)
 
-Open **Choose a saved server** on the connection form or **More options → Server bookmarks** (up to 50 entries in a separate encrypted vault). Each card's primary action is **Connect now** (will not replace an active session); the top-right **…** menu offers **Fill form** (replaces form inputs without connecting), **Edit**, and **Delete** (requires confirmation).
+The 1.5.0 connection screen shows the first three saved entries under **Bookmarks**. Open **Bookmarks → All bookmarks** (**Choose a saved server** in 1.4.0) or **More options → Server bookmarks** for the full list. The encrypted vault holds up to 50 entries. Each card offers **Connect now** when idle. Its **…** menu offers **Fill form**, **Edit** and **Delete** with confirmation.
 
 - **Add or save current connection:** **Add bookmark** prefills address, port, and nickname from the form **without copying the form password**. While connected, **Save current connection** captures the active endpoint, nickname, and current channel even if you edited the form meanwhile.
 - **Credential isolation:** Changing a bookmark's host or port clears the old default channel and both saved passwords from the draft. Changing or clearing only the default channel (including the numeric field) clears only the channel password while preserving the server password. Reverting the address does not restore cleared passwords; canceling the edit preserves the original bookmark. Disabling **Save passwords** clears only that bookmark's passwords, not the separate connection form.

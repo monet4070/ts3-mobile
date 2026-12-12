@@ -24,12 +24,12 @@ This page covers **TS3 Mobile 1.3.1 (versionCode 18)**. Earlier releases (such a
 | --- | --- |
 | Others cannot hear you | Check microphone mode, mic permission, channel talk permission, and input gain. **Hold** requires keeping the talk button pressed; for Gate, lower the threshold and test with **Settings → Microphone settings → Test microphone** |
 | Quiet gate still shows microphone capture | Expected: volume gate must capture continuously to detect speech. Choose **Off** to stop capture completely |
-| No output or wrong audio device | Check global listening mute, per-user mute/volume, Android media volume, and **Audio devices in use** under **Settings → Input and output devices** (or **Voice playback**). Bluetooth loss or auto-route fallback latches a safety mute—confirm the route and unmute manually after reconnecting |
-| Bluetooth headset microphone is not used | In default media mixing mode, **Automatic microphone** prefers the phone mic to preserve Bluetooth media quality. To use a headset mic, open **Settings → Input and output devices**: pick **LE Audio headset microphone** if supported, or manually select **Bluetooth call (use headset microphone)** under Playback device for classic headsets (classic call mode may reduce audio quality and is not persisted across sessions) |
+| No output or wrong audio device | Check global listening mute, per-user mute/volume, Android media volume, and **Audio devices in use** under **Settings → Listening and output**. Bluetooth loss or auto-route fallback latches a safety mute—confirm the route and unmute manually after reconnecting |
+| Bluetooth headset microphone is not used | In default media mixing mode, **Automatic microphone** prefers the phone mic to preserve Bluetooth media quality. To use a headset mic, open **Settings → Microphone settings** / **Listening and output**: pick **LE Audio headset microphone** if supported, or manually select **Bluetooth call (use headset microphone)** under Playback device for classic headsets (classic call mode may reduce audio quality and is not persisted across sessions) |
 | Audio quality dropped after choosing Bluetooth call, or it reset on reconnect | Lower audio quality is a standard classic Bluetooth SCO call-mode trade-off; select the regular Bluetooth output to return to media mode. Call selection is intentionally not saved for future sessions |
 | Speaker echo | Prefer headphones, lower speaker volume, and inspect device AEC status under **Settings → Microphone settings** (noise suppression and echo cancellation serve different purposes, and real AEC quality varies by phone) |
 | Brief voice pause when switching Wi-Fi ↔ mobile data | During brief default-network drops (up to 8 seconds), TS3 keeps the original server session, tolerates transient UDP routing errors while switching bearers, and probes the server once a usable network returns; voice may pause briefly, and normal recovery runs if the session cannot be kept |
-| Screen-off disconnect | Check **Settings → Background voice check** and OEM battery settings (for example, Unrestricted). Optional CPU-awake helps but cannot guarantee indefinite survival on every ROM |
+| Screen-off disconnect | Check **Settings → Background and notifications** and OEM battery settings (for example, Unrestricted). Optional CPU-awake helps but cannot guarantee indefinite survival on every ROM |
 | Capture mode resets to Hold after restart | Expected safety behavior: gain, RNNoise, AEC, and gate threshold persist once saved, but capture mode is never persisted—a new service always starts in **Hold** without recording |
 | Floating PTT does not auto-show on leaving the app | Under **Settings → Floating PTT**, grant "Display over other apps" and enable **Auto-show when leaving the app**. Join a channel with the mic idle (Back gesture trigger requires Android 12+), or tap **Show PTT** in the connection notification to recall manually |
 | Floating PTT cannot open or the connection notification is missing | In **Settings → Floating PTT → Permissions**, check whether app notifications or the **TeamSpeak connection** channel is off. Use **Open notification settings** to enable the one listed, then return and try again |
@@ -48,7 +48,7 @@ For listening dropouts or Bluetooth glitches, follow the [offline audio diagnost
 | "Server accepted" shown, but peer didn't read it | Server acceptance is not a delivery or read receipt; verify peer availability, permissions, and identity |
 | Unknown send result | Never retried automatically; check with the recipient before resending to avoid duplicates |
 | Copying a message includes `[b]` / `[url]` markup | Expected: 1.3.0 renders basic BBCode visually while Copy always preserves the original raw text; external links ask for destination confirmation before opening |
-| Chat gone after restart | Live chat is memory-only with no cloud sync. Opt in under **Settings → Local chat history** beforehand to save eligible new text offline (never backfills earlier messages) |
+| Chat gone after restart | Live chat is memory-only with no cloud sync. Opt in under **Settings → Channels and chat → Local chat history** beforehand to save eligible new text offline (never backfills earlier messages) |
 | Form still remembers a deleted bookmark password | Form memory and bookmarks are stored separately; clear that field in the connection form and wait for it to save |
 
 ## Files, images, and feature help
@@ -56,9 +56,9 @@ For listening dropouts or Bluetooth glitches, follow the [offline audio diagnost
 | Symptom | What to check |
 | --- | --- |
 | Channel file list or download fails | Check channel permissions and ask the administrator to verify file-transfer port reachability. Reopen the browser after switching channels; if the app explicitly asks you to reconnect after a listing timeout, disconnect and reconnect first |
-| Chat attachment cannot be downloaded | Only supported attachments on the currently connected server can be retrieved, up to **20 MiB per file**. Uploads, automatic downloads, and cross-server retrieval are not supported |
+| Chat attachment cannot be downloaded | Only supported attachments on the currently connected server can be retrieved, up to **20 MiB per file** (inline chat image previews auto-load up to 4 MiB on unmetered Wi-Fi by default and never fetch external HTTP(S) links; cross-server retrieval is unsupported) |
 | Warning that a saved file may be incomplete | Inspect the chosen destination; if the verified download is still staged, retry to a different file, otherwise download again |
-| Not sure where a feature lives | Open **Settings → Help and about → Feature help** (works offline with in-app control highlights), or see [Files and server images](USER_GUIDE.md#files-and-server-images) |
+| Not sure where a feature lives | Open **Settings → Help and support → Feature help** (works offline with in-app control highlights), or use the Search button in Settings |
 
 ---
 

@@ -151,6 +151,8 @@ The collapsible **Audio devices in use** panel on that page separately reports s
 | Always on (continuous) | Captures and sends continuously | Ongoing speech, preferably with headphones |
 | Gate / volume gate | Captures continuously; sends above threshold with short onset/tail buffers | Automatic transmission based on voice level |
 
+**In the 1.5.0 development build**, the microphone waits for server confirmation of your channel. If someone moves you or a channel restore fails, check the channel name before resuming continuous or gated speech. See [Microphone modes](docs/USER_GUIDE.md#microphone-modes).
+
 **A quiet gate still uses the microphone.** Listening is not Off; choose **Off** to stop capture completely. With the chat keyboard open, the compact voice bar's mic-off icon stops capture directly.
 
 Per-user volume and mute are remembered across sessions by default for up to 200 stable TeamSpeak UIDs in Android Keystore-encrypted storage. Turn off remembering in **Listening and output**, or clear the saved overrides there or in **Local data**. An audible priority speaker in your channel lowers other voices by about 10 dB. The switch is in **Listening and output**.
@@ -235,7 +237,9 @@ See [User Guide — Files and server images](docs/USER_GUIDE.md#files-and-server
 
 ![TS3 Mobile 1.4.0 in English: saved servers and the Edit bookmark dialog (synthetic sample data)](docs/images/1.4.0/en/bookmarks-and-editor.png)
 
-Open **Choose a saved server** on the connection form or **More options → Server bookmarks**. Each card separates name, address, and nickname; **Connect now** is the primary action (it will not replace an active session), and the top-right ellipsis holds management actions.
+In the 1.5.0 development build, tap a row under **Bookmarks** to fill the form, then tap **Connect** when ready. **Recent** fills only the address and port. Use **Manage** to remove a recent entry.
+
+Open **Bookmarks → All bookmarks** or **More options → Server bookmarks** for the full list. Each card shows the name, address and nickname. **Connect now** requires an idle session. The top-right menu contains the other actions.
 
 | Goal | Action |
 | --- | --- |
@@ -262,12 +266,13 @@ Open **Choose a saved server** on the connection form or **More options → Serv
 
 | Settings section | What it contains |
 | --- | --- |
-| Voice and audio | **Listening and output**, **Microphone settings**, **Floating PTT**, **Sound cues and haptics** |
-| Reliability, identity and data | **Background and notifications** (battery health, connection, private messages and pokes), **Identity and backups**, **Local data** (chat history and saved per-user volumes) |
-| Appearance (inline) | Miniature-preview theme cards directly on Settings Overview (**Light**, **Dark**, **Follow system**) |
-| Help and support | **Feature help** (searchable), **Diagnostics**, and inline **About and updates** |
+| Voice and audio | **Listening and output**, **Microphone settings**, **Floating PTT** (with Quick Settings tile pinning), **Sound cues and haptics** |
+| Channels and chat | **Admin quick actions** (off by default), **Chat image auto-preview** (default **Wi-Fi only**), and **Local chat history** |
+| Identity, backup and keep-alive | **Identity and backups** (primary identity, offline security-level upgrade, extra local identities), **Bookmark backup** (`.ts3mbkm`), and **Background and notifications** |
+| Appearance and language (inline) | Theme cards (**Light**, **Dark**, **Follow system**), **Channel background and avatars** (built-in illustrations, custom photo crop, default avatars, Reduce motion), and **App language** (**System** / **简体中文** / **English**) |
+| Help and support | **Feature help** (searchable), **Diagnostics**, and **About and updates** |
 
-English or Simplified Chinese follows Android's system/app locale; there is no in-app language toggle.
+Use the search button in Settings to jump directly to common controls. Language defaults to Android's system/app locale and can also be switched directly inside Settings.
 
 ## Identity backup and restore
 
@@ -301,7 +306,7 @@ See [User Guide — Offline audio diagnostics](docs/USER_GUIDE.md#offline-audio-
 
 No ads, analytics SDK, or automatic project crash backend. Read [Privacy](PRIVACY.md) for complete details.
 
-**Current limits:** One active server at a time. Chat attachments can be downloaded from that server. Whisper, server administration, and multi-server tabs are unsupported. Tested device and Android coverage is recorded in [Compatibility & Validation](docs/COMPATIBILITY.md#english).
+**Current limits:** One active server at a time. Chat attachments and channel files transfer only over the active server connection. Whisper, full server-group/permission editing, and multi-server tabs remain out of scope (lightweight optional moderation actions are off by default in **Settings → Channels and chat**). Tested device and Android coverage is recorded in [Compatibility & Validation](docs/COMPATIBILITY.md#english).
 
 ## Frequently asked questions
 
@@ -312,7 +317,7 @@ No ads, analytics SDK, or automatic project crash backend. Read [Privacy](PRIVAC
 | Quiet gate shows a mic indicator | Expected continuous capture; choose **Off** to stop completely |
 | Floating PTT does not auto-show | Grant overlay permission and enable **Auto-show when leaving the app** in **Settings → Floating PTT**; join a channel with mic idle (Back gesture requires Android 12+), or tap **Show PTT** in the notification |
 | No incoming poke alert | Notification permission, app notifications, **Poke alerts** channel, DND, and background policy |
-| Chat gone after restart | Live chat resets; if you opted in under **Settings → Local data**, browse saved new messages there |
+| Chat gone after restart | Live chat resets; if you opted in under **Settings → Channels and chat**, browse saved new messages there |
 | Bookmark passwords cleared after editing | Expected 1.3.0 credential isolation when changing host, port, or channel; re-enter passwords for the new target |
 | APK conflicts with existing app | Compare package ID and signing certificate; keep current data and avoid immediate uninstall |
 
