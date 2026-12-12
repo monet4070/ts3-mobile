@@ -10,6 +10,17 @@ interface Ts3SessionListener {
     fun onTextMessage(event: Ts3TextEvent) {}
 
     fun onPoke(event: Ts3PokeEvent) {}
+
+    /** Fast-path callback invoked when the server moves this client, before full snapshot construction. */
+    fun onOwnChannelMoved(targetChannelId: Int) {}
+}
+
+/** Observation of one read-only probe on the current transport. */
+enum class LivenessProbeResult {
+    SERVER_REPLIED,
+    NOT_SUBMITTED,
+    UNCONFIRMED,
+    TRANSPORT_CLOSED,
 }
 
 interface Ts3SessionClient : AutoCloseable {
@@ -76,6 +87,36 @@ interface Ts3SessionClient : AutoCloseable {
         },
     ): ChannelInfoResult = ChannelInfoResult(ControlOutcome(ControlStatus.UNSUPPORTED))
 
+    suspend fun clientInfo(
+        clientId: Int,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = { true },
+    ): ClientInfoResult = ClientInfoResult(ControlOutcome(ControlStatus.UNSUPPORTED))
+
+    suspend fun moveClient(
+        request: MoveClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = { true },
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    suspend fun setClientTalker(
+        request: TalkerGrantRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = { true },
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    suspend fun kickClient(
+        request: KickClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = { true },
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    suspend fun createTemporaryChannel(
+        request: CreateChannelRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean = { true },
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
     /** The returned port is valid only for this visit to the connected client's channel. */
     fun channelFiles(channelId: Int): ChannelFiles? = null
 
@@ -93,6 +134,12 @@ interface Ts3SessionClient : AutoCloseable {
         attachment: ChannelAttachment,
         canSubmit: () -> Boolean = { true },
     ): AttachmentDownload? = null
+
+    fun attachmentDownload(
+        attachment: ChannelAttachment,
+        channelPassword: String,
+        canSubmit: () -> Boolean,
+    ): AttachmentDownload? = attachmentDownload(attachment, canSubmit)
 
     fun disconnect(reason: String = DEFAULT_DISCONNECT_REASON)
 
@@ -138,6 +185,14 @@ interface Ts3SessionClient : AutoCloseable {
      * the real client overrides it with a protocol round trip.
      */
     suspend fun verifyLiveness(timeoutMs: Long): Boolean = true
+
+    /** Retains the legacy Boolean check for other session implementations. */
+    suspend fun verifyLivenessResult(timeoutMs: Long): LivenessProbeResult =
+        when {
+            verifyLiveness(timeoutMs) -> LivenessProbeResult.SERVER_REPLIED
+            transportConnected == false -> LivenessProbeResult.TRANSPORT_CLOSED
+            else -> LivenessProbeResult.UNCONFIRMED
+        }
 
     /**
      * Non-blocking transport-level connection state exposed by the implementation.

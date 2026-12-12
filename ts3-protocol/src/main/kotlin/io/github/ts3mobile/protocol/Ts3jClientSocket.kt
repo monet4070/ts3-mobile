@@ -24,7 +24,14 @@ internal interface Ts3jClientSocket {
 
     val serverIcon: ServerImage.Icon? get() = null
     val serverUid: VirtualServerUid? get() = null
+    val welcomeMessage: String? get() = null
+    val serverGroupIcons: Map<Int, GroupIconRef> get() = emptyMap()
+    val channelGroupIcons: Map<Int, GroupIconRef> get() = emptyMap()
+    val serverGroups: Map<Int, Ts3GroupInfo> get() = emptyMap()
+    val channelGroups: Map<Int, Ts3GroupInfo> get() = emptyMap()
     val handshakeRejection: Ts3jHandshakeRejectedException? get() = null
+
+    fun requestGroupLists(canSubmit: () -> Boolean = { true }) = Unit
 
     fun setIdentity(identity: LocalIdentity)
 
@@ -59,6 +66,13 @@ internal interface Ts3jClientSocket {
      * The request never changes server state.
      */
     fun probeLiveness(timeoutMs: Long): Boolean
+
+    fun probeLivenessResult(timeoutMs: Long): LivenessProbeResult =
+        when {
+            probeLiveness(timeoutMs) -> LivenessProbeResult.SERVER_REPLIED
+            !isConnected -> LivenessProbeResult.TRANSPORT_CLOSED
+            else -> LivenessProbeResult.UNCONFIRMED
+        }
 
     val isConnected: Boolean
 
@@ -120,6 +134,36 @@ internal interface Ts3jClientSocket {
             ControlOutcome(ControlStatus.UNSUPPORTED),
         )
 
+    fun clientInfo(
+        clientId: Int,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ClientInfoResult = ClientInfoResult(ControlOutcome(ControlStatus.UNSUPPORTED))
+
+    fun moveClient(
+        request: MoveClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    fun setClientTalker(
+        request: TalkerGrantRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    fun kickClient(
+        request: KickClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
+    fun createTemporaryChannel(
+        request: CreateChannelRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ): ControlOutcome = ControlOutcome(ControlStatus.UNSUPPORTED)
+
     fun disconnect(reason: String)
 
     /**
@@ -158,13 +202,20 @@ internal class LocalTeamspeakClientSocketAdapter(
                 Ts3jVoiceTiming(collector).also { socket.voiceTiming = it }
             }
         }
-    private val submissionLock = ReentrantLock()
+    private val microphoneBinding = Ts3jMicrophoneBinding(delegate)
+    private val submissionLock = ReentrantLock(true)
     private val commandOperation: (() -> Unit) -> Unit = { block -> withOperation(block) }
     private val textCommands = Ts3jTextCommands(delegate, commandOperation, submissionLock)
     private val livenessCommands = BoundedSessionCommands(delegate, commandOperation, submissionLock)
-    private val channelCommands =
-        Ts3jChannelCommands(BoundedSessionCommands(delegate, commandOperation, submissionLock), { clientId }, channelCommandTimeoutMs)
+    private val channelCommandRunner = BoundedSessionCommands(delegate, commandOperation, submissionLock)
+    private val channelCommands = Ts3jChannelCommands(channelCommandRunner, { clientId }, channelCommandTimeoutMs)
+    private val groupCommandRunner = BoundedSessionCommands(delegate, commandOperation, submissionLock)
+    private val groupCommands =
+        Ts3jGroupCommands(groupCommandRunner) {
+            textCommands.isBusy || channelCommandRunner.isBusy || livenessCommands.isBusy
+        }
     private val controlCommands = Ts3jControlCommands(textCommands)
+    private val moderationCommands = Ts3jModerationCommands(textCommands)
 
     override fun updateAvatarFlag(
         version: String,
@@ -172,8 +223,21 @@ internal class LocalTeamspeakClientSocketAdapter(
     ) = controlCommands.updateAvatarFlag(version, canSubmit)
 
     override val serverIcon: ServerImage.Icon? get() = (delegate as? StateAwareTeamspeakClientSocket)?.serverIcon
+    override val welcomeMessage: String? get() = (delegate as? StateAwareTeamspeakClientSocket)?.welcomeMessage
+    override val serverGroupIcons: Map<Int, GroupIconRef>
+        get() = (delegate as? StateAwareTeamspeakClientSocket)?.serverGroupIcons ?: emptyMap()
+    override val channelGroupIcons: Map<Int, GroupIconRef>
+        get() = (delegate as? StateAwareTeamspeakClientSocket)?.channelGroupIcons ?: emptyMap()
+    override val serverGroups: Map<Int, Ts3GroupInfo>
+        get() = (delegate as? StateAwareTeamspeakClientSocket)?.serverGroups ?: emptyMap()
+    override val channelGroups: Map<Int, Ts3GroupInfo>
+        get() = (delegate as? StateAwareTeamspeakClientSocket)?.channelGroups ?: emptyMap()
     override val handshakeRejection: Ts3jHandshakeRejectedException?
         get() = (delegate as? StateAwareTeamspeakClientSocket)?.handshakeRejection
+
+    override fun requestGroupLists(canSubmit: () -> Boolean) {
+        groupCommands.requestLists { isConnected && canSubmit() }
+    }
 
     @Volatile private var queriedServerUid: VirtualServerUid? = null
     override val serverUid: VirtualServerUid? get() = (delegate as? StateAwareTeamspeakClientSocket)?.serverUid ?: queriedServerUid
@@ -214,6 +278,40 @@ internal class LocalTeamspeakClientSocketAdapter(
         canSubmit,
     )
 
+    override fun clientInfo(
+        clientId: Int,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = controlCommands.clientInfo(
+        clientId,
+        timeoutMs,
+        canSubmit,
+    )
+
+    override fun moveClient(
+        request: MoveClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = moderationCommands.moveClient(request, timeoutMs, canSubmit)
+
+    override fun setClientTalker(
+        request: TalkerGrantRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = moderationCommands.setClientTalker(request, timeoutMs, canSubmit)
+
+    override fun kickClient(
+        request: KickClientRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = moderationCommands.kickClient(request, timeoutMs, canSubmit)
+
+    override fun createTemporaryChannel(
+        request: CreateChannelRequest,
+        timeoutMs: Long,
+        canSubmit: () -> Boolean,
+    ) = moderationCommands.createTemporaryChannel(request, timeoutMs, canSubmit)
+
     override fun sendTextMessage(
         target: TextTarget,
         body: String,
@@ -242,7 +340,7 @@ internal class LocalTeamspeakClientSocketAdapter(
 
     override fun setMicrophone(microphone: Microphone?) {
         (microphone as? TalkspurtMicrophone)?.voiceTiming = timing
-        delegate.setMicrophone(microphone)
+        microphoneBinding.bind(microphone)
     }
 
     override fun setExceptionHandler(handler: (Throwable) -> Unit) {
@@ -280,18 +378,25 @@ internal class LocalTeamspeakClientSocketAdapter(
 
     override fun subscribeAll(canSubmit: () -> Boolean) = channelCommands.subscribeAll { isConnected && canSubmit() }
 
-    override fun probeLiveness(timeoutMs: Long): Boolean =
-        when (
+    override fun probeLiveness(timeoutMs: Long): Boolean = probeLivenessResult(timeoutMs) == LivenessProbeResult.SERVER_REPLIED
+
+    override fun probeLivenessResult(timeoutMs: Long): LivenessProbeResult {
+        val command = SingleCommand("clientinfo", ProtocolRole.CLIENT, CommandSingleParameter("clid", clientId.toString()))
+        val outcome =
             livenessCommands.execute(
-                SingleCommand("clientinfo", ProtocolRole.CLIENT, CommandSingleParameter("clid", clientId.toString())),
+                command,
                 timeoutMs,
                 canSubmit = { isConnected },
                 waitForWorker = true,
+                submitWithinMs = PROBE_ADMISSION_MS,
             )
-        ) {
-            TextSendOutcome.Accepted, is TextSendOutcome.Rejected -> true
-            else -> false
+        return when {
+            !isConnected -> LivenessProbeResult.TRANSPORT_CLOSED
+            outcome == TextSendOutcome.Accepted || outcome is TextSendOutcome.Rejected -> LivenessProbeResult.SERVER_REPLIED
+            outcome is TextSendOutcome.NotSent -> LivenessProbeResult.NOT_SUBMITTED
+            else -> LivenessProbeResult.UNCONFIRMED
         }
+    }
 
     override val isConnected: Boolean
         get() = (delegate as? StateAwareTeamspeakClientSocket)?.transportConnected ?: delegate.isConnected
@@ -324,6 +429,7 @@ internal class LocalTeamspeakClientSocketAdapter(
     }
 
     override fun close() {
+        microphoneBinding.close()
         delegate.close()
     }
 
@@ -337,5 +443,6 @@ internal class LocalTeamspeakClientSocketAdapter(
     private companion object {
         val BOUNDED_DISCONNECT = BoundedClientDisconnect()
         const val CHANNEL_COMMAND_TIMEOUT_MS = 4_000L
+        const val PROBE_ADMISSION_MS = 500L
     }
 }

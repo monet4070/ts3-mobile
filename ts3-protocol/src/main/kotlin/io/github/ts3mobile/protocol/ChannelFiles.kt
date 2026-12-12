@@ -17,6 +17,12 @@ interface ChannelFiles {
         privateDirectory: Path,
     ): ChannelFileResult<Path>
 
+    suspend fun stageDownload(
+        remotePath: String,
+        privateDirectory: Path,
+        maxBytes: Long,
+    ): ChannelFileResult<Path> = stageDownload(remotePath, privateDirectory)
+
     /** Progress is reported on the transfer thread. The caller keeps the staged file stable until this returns. */
     suspend fun upload(
         remotePath: String,
@@ -32,6 +38,8 @@ interface ChannelFiles {
     companion object {
         const val MAX_UPLOAD_BYTES = 20L * 1024 * 1024
         const val MAX_IMAGE_PREVIEW_BYTES = 10L * 1024 * 1024
+        const val MAX_CHAT_IMAGE_UPLOAD_BYTES = 4L * 1024 * 1024
+        const val MAX_CHAT_IMAGE_AUTO_PREVIEW_BYTES = 4L * 1024 * 1024
     }
 }
 

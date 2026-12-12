@@ -7,13 +7,15 @@ import com.github.manevolent.ts3j.protocol.socket.client.LocalTeamspeakClientSoc
 import com.github.manevolent.ts3j.util.Ts3String
 import java.util.concurrent.locks.ReentrantLock
 
-/** Orders enqueueing only; response waits never own the submission lock. */
+/** The chat UI has its own timeout. Fail local contention early enough to report a definite non-send. */
 internal class Ts3jTextCommands(
     private val socket: LocalTeamspeakClientSocket,
     private val operation: (() -> Unit) -> Unit,
     submissionLock: ReentrantLock = ReentrantLock(),
 ) {
     private val runner = BoundedSessionCommands(socket, operation, submissionLock)
+
+    val isBusy: Boolean get() = runner.isBusy
 
     fun send(
         target: TextTarget,
@@ -24,7 +26,7 @@ internal class Ts3jTextCommands(
         if (body.isBlank() || body.toByteArray(Charsets.UTF_8).size > MAX_TEXT_INPUT_BYTES || target.numericId() <= 0) {
             return TextSendOutcome.NotSent(TextNotSentReason.INVALID_INPUT)
         }
-        return execute(textCommand(target, body), timeoutMs, canSubmit)
+        return runner.execute(textCommand(target, body), timeoutMs, canSubmit, submitWithinMs = CHAT_ADMISSION_MS)
     }
 
     fun poke(
@@ -36,7 +38,7 @@ internal class Ts3jTextCommands(
         if (target.clientId <= 0 || reason.toByteArray(Charsets.UTF_8).size > MAX_POKE_INPUT_BYTES) {
             return TextSendOutcome.NotSent(TextNotSentReason.INVALID_INPUT)
         }
-        return execute(pokeCommand(target.clientId, reason), timeoutMs, canSubmit)
+        return runner.execute(pokeCommand(target.clientId, reason), timeoutMs, canSubmit, submitWithinMs = CHAT_ADMISSION_MS)
     }
 
     internal fun execute(
@@ -46,6 +48,10 @@ internal class Ts3jTextCommands(
         onResponse: (Iterable<SingleCommand>) -> Unit = {
         },
     ): TextSendOutcome = runner.execute(command, timeoutMs, canSubmit, onResponse = onResponse)
+
+    private companion object {
+        const val CHAT_ADMISSION_MS = 2_000L
+    }
 }
 
 internal fun channelTextCommand(

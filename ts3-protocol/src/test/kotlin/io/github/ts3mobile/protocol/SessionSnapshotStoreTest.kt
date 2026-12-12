@@ -3,6 +3,7 @@ package io.github.ts3mobile.protocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class SessionSnapshotStoreTest {
@@ -50,6 +51,26 @@ class SessionSnapshotStoreTest {
         assertEquals("Welcome", snapshot.channels.single().name)
         assertEquals(0, snapshot.channels.single().clientCount)
         assertEquals(emptyList<Ts3Participant>(), snapshot.participants)
+    }
+
+    @Test
+    fun participantMetadataChangesReuseTheChannelListAndMovesUpdateBothCounts() {
+        val store = SessionSnapshotStore()
+        store.putChannel(firstChannel)
+        store.putChannel(secondChannel)
+        store.putParticipant(participant)
+        val before = store.snapshot()
+
+        store.updateParticipant(participant.id) { it.copy(isInputMuted = true) }
+        val muted = store.snapshot()
+        assertSame(before.channels, muted.channels)
+        assertEquals(true, muted.participants.single().isInputMuted)
+        assertEquals(false, before.participants.single().isInputMuted)
+
+        store.updateParticipant(participant.id) { it.copy(channelId = secondChannel.id) }
+        val moved = store.snapshot()
+        assertEquals(listOf(0, 1), moved.channels.map { it.clientCount })
+        assertEquals(listOf(1, 0), before.channels.map { it.clientCount })
     }
 
     @Test

@@ -11,8 +11,15 @@ internal class BoundServerImages(
 
     override fun hashCode(): Int = System.identityHashCode(transport)
 
-    override suspend fun download(image: ServerImage): ChannelFileResult<ByteArray> {
-        val result = runInterruptible(Dispatchers.IO) { transport.downloadImage(image, current) }
+    override suspend fun download(image: ServerImage): ChannelFileResult<ByteArray> = download(image, automatic = false)
+
+    override suspend fun downloadAutomatic(image: ServerImage): ChannelFileResult<ByteArray> = download(image, automatic = true)
+
+    private suspend fun download(
+        image: ServerImage,
+        automatic: Boolean,
+    ): ChannelFileResult<ByteArray> {
+        val result = runInterruptible(Dispatchers.IO) { transport.downloadImage(image, automatic, current) }
         return if (current()) result else ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED)
     }
 }

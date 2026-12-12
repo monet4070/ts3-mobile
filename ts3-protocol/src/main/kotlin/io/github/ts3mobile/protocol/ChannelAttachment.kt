@@ -11,6 +11,8 @@ class VirtualServerUid private constructor(private val value: String) {
 
     override fun hashCode(): Int = value.hashCode()
 
+    fun wireValue(): String = value
+
     override fun toString(): String = "VirtualServerUid(<redacted>)"
 
     companion object {
@@ -30,6 +32,16 @@ class VirtualServerUid private constructor(private val value: String) {
 
 fun interface AttachmentDownload {
     suspend fun stage(privateDirectory: Path): ChannelFileResult<Path>
+
+    suspend fun stage(
+        privateDirectory: Path,
+        maxBytes: Long,
+    ): ChannelFileResult<Path> = stage(privateDirectory)
+
+    suspend fun stageAutomatic(
+        privateDirectory: Path,
+        maxBytes: Long,
+    ): ChannelFileResult<Path> = stage(privateDirectory, maxBytes)
 
     fun isCurrent(): Boolean = true
 }

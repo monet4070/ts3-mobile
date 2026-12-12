@@ -8,6 +8,13 @@ internal class SessionSnapshotStore {
     private val channelRevisions = mutableMapOf<Int, Long>()
     private var nextChannelRevision = 0L
     private var nextChannelLifetime = 0L
+    private var channelView: List<Ts3Channel>? = null
+    private var participantView: List<Ts3Participant>? = null
+    private val counts = mutableMapOf<Int, Int>()
+
+    fun participant(id: Int): Ts3Participant? = synchronized(lock) { participants[id] }
+
+    fun participantCount(): Int = synchronized(lock) { participants.size }
 
     fun clear() =
         synchronized(lock) {
@@ -15,11 +22,14 @@ internal class SessionSnapshotStore {
             channelLifetimes.clear()
             participants.clear()
             channelRevisions.clear()
+            counts.clear()
+            channelView = null
+            participantView = null
         }
 
     fun putChannel(channel: Ts3Channel) =
         synchronized(lock) {
-            channels[channel.id] = channel
+            if (channels.put(channel.id, channel) != channel) channelView = null
             if (channel.id !in channelLifetimes) channelLifetimes[channel.id] = ++nextChannelLifetime
         }
 
@@ -27,12 +37,18 @@ internal class SessionSnapshotStore {
         id: Int,
         transform: (Ts3Channel) -> Ts3Channel,
     ) = synchronized(lock) {
-        channels[id]?.let { channels[id] = transform(it) }
+        channels[id]?.let { previous ->
+            val updated = transform(previous)
+            if (updated != previous) {
+                channels[id] = updated
+                channelView = null
+            }
+        }
     }
 
     fun removeChannel(id: Int) =
         synchronized(lock) {
-            channels.remove(id)
+            if (channels.remove(id) != null) channelView = null
             channelLifetimes.remove(id)
         }
 
@@ -52,7 +68,10 @@ internal class SessionSnapshotStore {
 
     fun removeParticipant(id: Int) =
         synchronized(lock) {
-            participants.remove(id)
+            participants.remove(id)?.let { participant ->
+                adjustCount(participant.channelId, -1)
+                participantView = null
+            }
             channelRevisions.remove(id)
         }
 
@@ -63,18 +82,33 @@ internal class SessionSnapshotStore {
 
     private fun putParticipantLocked(participant: Ts3Participant) {
         val previous = participants.put(participant.id, participant)
-        if (previous?.channelId != participant.channelId) channelRevisions[participant.id] = ++nextChannelRevision
+        if (previous == participant) return
+        participantView = null
+        if (previous?.channelId != participant.channelId) {
+            previous?.let { adjustCount(it.channelId, -1) }
+            adjustCount(participant.channelId, 1)
+            channelRevisions[participant.id] = ++nextChannelRevision
+        }
+    }
+
+    private fun adjustCount(
+        channelId: Int,
+        delta: Int,
+    ) {
+        val count = (counts[channelId] ?: 0) + delta
+        if (count == 0) counts.remove(channelId) else counts[channelId] = count
+        if (channelId in channels) channelView = null
     }
 
     fun snapshot(): SessionSnapshot =
         synchronized(lock) {
-            val countsByChannel = participants.values.groupingBy { it.channelId }.eachCount()
-            SessionSnapshot(
-                channels =
-                    channels.values.map { channel ->
-                        channel.copy(clientCount = countsByChannel[channel.id] ?: 0)
-                    },
-                participants = participants.values.sortedBy { it.nickname.lowercase() },
-            )
+            val visibleChannels =
+                channelView ?: channels.values.map { channel ->
+                    val count = counts[channel.id] ?: 0
+                    if (channel.clientCount == count) channel else channel.copy(clientCount = count)
+                }.also { channelView = it }
+            val visibleParticipants =
+                participantView ?: participants.values.sortedBy { it.nickname.lowercase() }.also { participantView = it }
+            SessionSnapshot(channels = visibleChannels, participants = visibleParticipants)
         }
 }

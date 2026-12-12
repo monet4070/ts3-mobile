@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -68,23 +69,16 @@ class Ts3jTextCommandsTest {
         assertTrue(socket.writes.isEmpty())
     }
 
-    @Test fun timeoutEndsWaitButPinnedQueueCanStillSendLaterOnlyOnce() {
-        // A previous real command is awaiting its response. Text is enqueued
-        // behind it, using the pinned FIFO implementation, without any network.
+    @Test fun textThatExpiresBehindAnUnansweredCommandNeverEntersTs3j() {
         socket.executeCommand(SingleCommand("clientinfo", ProtocolRole.CLIENT))
         val outcome = adapter.sendTextMessage(TextTarget.Channel(3), "later", 40) { true }
-        assertEquals(TextSendOutcome.Unknown, outcome)
+        assertTrue(outcome is TextSendOutcome.NotSent)
         assertTrue(socket.awaitOperationsStopped(1_000))
-        assertEquals(1, socket.writes.size)
-        reply(0) // Finishing clientinfo releases the timed-out queued text.
-        assertEquals(2, socket.writes.size)
-        assertTrue(socket.writes.last().startsWith("sendtextmessage"))
         reply(0)
-        assertEquals(2, socket.writes.size)
-        assertEquals(TextSendOutcome.Unknown, outcome)
+        assertEquals(1, socket.writes.size)
     }
 
-    @Test fun channelMoveEnqueuesAfterSubmittedTextAndUsesOriginalTarget() {
+    @Test fun channelMoveIsSubmittedOnlyAfterTextCompletesAndUsesOriginalTarget() {
         val entered = CountDownLatch(1)
         socket.onWrite = { entered.countDown() }
         val textResult = AtomicReference<TextSendOutcome>()
@@ -93,8 +87,9 @@ class Ts3jTextCommandsTest {
         assertTrue(entered.await(1, SECONDS))
         val joining = Thread { adapter.joinChannel(5, "") }
         joining.start()
-        assertTrue(socket.moveEnqueued.await(1, SECONDS))
+        assertFalse(socket.moveEnqueued.await(50, MILLISECONDS))
         reply(0)
+        assertTrue(socket.moveEnqueued.await(1, SECONDS))
         reply(0)
         sender.join(1_000)
         joining.join(1_000)
@@ -152,8 +147,8 @@ class Ts3jTextCommandsTest {
         assertTrue(checked.await(1, SECONDS))
         valid.set(false)
         releaseMove.countDown()
-        sender.join(1_000)
         reply(0)
+        sender.join(1_000)
         joining.join(1_000)
         assertFalse(sender.isAlive)
         assertFalse(joining.isAlive)
@@ -217,7 +212,7 @@ class Ts3jTextCommandsTest {
     }
 
     @Test(timeout = 5_000)
-    fun probeCanConfirmLivenessWhileTextAwaitsItsReply() {
+    fun probeCanConfirmLivenessAfterPendingTextGetsItsReply() {
         val textOnWire = CountDownLatch(1)
         socket.onWrite = { textOnWire.countDown() }
         val text = AtomicReference<TextSendOutcome>()
@@ -228,10 +223,11 @@ class Ts3jTextCommandsTest {
             }.apply { start() }
         assertTrue(textOnWire.await(1, SECONDS))
         val probing = Thread { live.set(adapter.probeLiveness(2_000)) }.apply { start() }
-        assertTrue(socket.probeEnqueued.await(1, SECONDS))
+        assertFalse(socket.probeEnqueued.await(50, MILLISECONDS))
         assertNull(text.get())
 
         reply(0)
+        assertTrue(socket.probeEnqueued.await(1, SECONDS))
         reply(0)
         sender.join(2_000)
         probing.join(2_000)

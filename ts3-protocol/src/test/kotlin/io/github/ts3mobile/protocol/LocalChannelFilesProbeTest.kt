@@ -33,7 +33,8 @@ class LocalChannelFilesProbeTest {
             val port = checkNotNull(configured?.toIntOrNull()).also { require(it in 1024..65_535) }
             val reader = ProbeListener()
             val talker = ProbeListener()
-            Ts3jSessionClient().use { session ->
+            val timing = VoiceTimingCollector()
+            Ts3jSessionClient(timing).use { session ->
                 Ts3jSessionClient().use { peer ->
                     connect(session, port, "File Probe Reader", reader)
                     connect(peer, port, "File Probe Talker", talker)
@@ -49,6 +50,7 @@ class LocalChannelFilesProbeTest {
                     peer.setVoiceSource(ProbeVoice())
                     try {
                         await("No valid test voice received before the file transfer") { reader.voiceCount.get() >= 3 }
+                        timing.takeWindow()
                         withTimeout(40_000) {
                             val transfer = async { files.stageDownload("/$FIXTURE_DIRECTORY/$VOICE_FILENAME", staging) }
                             var earlierSize = 0L
@@ -69,6 +71,15 @@ class LocalChannelFilesProbeTest {
                             assertEquals(VOICE_BYTES, Files.size(completed))
                             assertEquals(VOICE_SHA256, sha256(completed))
                             Files.delete(completed)
+                        }
+                        val window = checkNotNull(timing.takeWindow())
+                        if (window.udpTimestampsAvailable) {
+                            val incoming = window.udpReadToCallback
+                            assertTrue(incoming.buckets.sum() > 0)
+                            val summary =
+                                "File and voice fixture: UDP-to-callback " +
+                                    "samples=${incoming.buckets.sum()}, p95UpperUs=${incoming.p95UpperUs}"
+                            println(summary)
                         }
                         val after = reader.voiceCount.get()
                         await("Voice did not continue after the file transfer") { reader.voiceCount.get() >= after + 3 }

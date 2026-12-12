@@ -27,6 +27,9 @@ internal class TalkspurtMicrophone(
         }
     }
 
+    fun observeVoiceAvailability(onChange: () -> Unit): AutoCloseable? =
+        (source as? SignaledEncodedVoiceSource)?.observeVoiceAvailability(onChange)
+
     override fun getCodec(): CodecType = CodecType.OPUS_VOICE
 
     override fun provide(): ByteArray =

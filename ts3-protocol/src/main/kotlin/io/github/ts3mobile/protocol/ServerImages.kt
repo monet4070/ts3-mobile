@@ -6,6 +6,8 @@ import java.util.Locale
 
 interface ServerImages {
     suspend fun download(image: ServerImage): ChannelFileResult<ByteArray>
+
+    suspend fun downloadAutomatic(image: ServerImage): ChannelFileResult<ByteArray> = download(image)
 }
 
 interface OwnAvatarControl {

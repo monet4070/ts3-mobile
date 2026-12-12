@@ -3,6 +3,7 @@ package io.github.ts3mobile.protocol
 import com.github.manevolent.ts3j.audio.Microphone
 import com.github.manevolent.ts3j.command.CommandProcessException
 import com.github.manevolent.ts3j.command.SingleCommand
+import com.github.manevolent.ts3j.event.ChannelListEvent
 import com.github.manevolent.ts3j.event.ClientJoinEvent
 import com.github.manevolent.ts3j.event.DisconnectedEvent
 import com.github.manevolent.ts3j.event.TS3Event
@@ -46,6 +47,112 @@ class Ts3jSessionClientTest {
         client.close()
     }
 
+    @Test(timeout = 8_000)
+    fun connectedAndIncomingEventsDoNotWaitForGroupLists() {
+        val queryStarted = CountDownLatch(1)
+        val releaseQuery = CountDownLatch(1)
+        val groupsPublished = CountDownLatch(1)
+        val recorder = RecordingListener()
+        val group = Ts3GroupInfo(12, "Fixture member", null)
+        val socket = FakeSocket()
+        socket.beforeGroupLists = { isCurrent ->
+            queryStarted.countDown()
+            check(releaseQuery.await(3, SECONDS))
+            if (isCurrent()) socket.serverGroups = mapOf(group.id to group)
+        }
+        val listener =
+            object : Ts3SessionListener by recorder {
+                override fun onSnapshotChanged(snapshot: SessionSnapshot) {
+                    if (snapshot.serverGroups[group.id] == group) groupsPublished.countDown()
+                }
+            }
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { client ->
+            try {
+                client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+                assertTrue("Group requests should start asynchronously", queryStarted.await(2, SECONDS))
+                assertEquals(ConnectionPhase.CONNECTED, recorder.statuses.last().phase)
+
+                socket.fireVoice(8, 42)
+                socket.fireText("hello")
+                socket.firePoke("ready")
+                assertEquals(42, recorder.voiceFrames.single().packetId)
+                assertEquals("hello", recorder.texts.single().body)
+                assertEquals("ready", recorder.pokes.single().body)
+
+                releaseQuery.countDown()
+                assertTrue("Group data must publish without any member events", groupsPublished.await(2, SECONDS))
+            } finally {
+                releaseQuery.countDown()
+            }
+        }
+    }
+
+    @Test(timeout = 8_000)
+    fun replacingSessionCancelsItsGroupQueryAndDiscardsItsResults() {
+        val queryStarted = CountDownLatch(1)
+        val cancellationObserved = CountDownLatch(1)
+        val releaseOldQuery = CountDownLatch(1)
+        val oldSocket = FakeSocket()
+        val newSocket = FakeSocket()
+        val sockets = ConcurrentLinkedQueue(listOf(oldSocket, newSocket))
+        val newListener = RecordingListener()
+        val oldListener = RecordingListener()
+        oldSocket.beforeGroupLists = { isCurrent ->
+            queryStarted.countDown()
+            try {
+                releaseOldQuery.await(6, SECONDS)
+            } catch (_: InterruptedException) {
+                assertFalse(isCurrent())
+                oldSocket.serverGroups = mapOf(12 to Ts3GroupInfo(12, "Late group", null))
+                cancellationObserved.countDown()
+            }
+        }
+        Ts3jSessionClient(Ts3jClientSocketFactory { sockets.remove() }).use { client ->
+            try {
+                val identity = Ts3IdentityCodec.generate()
+                client.connect(testConfig(), identity, oldListener)
+                assertTrue(queryStarted.await(2, SECONDS))
+                client.connect(testConfig(), identity, newListener)
+
+                assertTrue(cancellationObserved.await(2, SECONDS))
+                assertTrue(newListener.snapshots.all { it.serverGroups.isEmpty() })
+                assertTrue(oldListener.snapshots.all { it.serverGroups.isEmpty() })
+            } finally {
+                releaseOldQuery.countDown()
+            }
+        }
+    }
+
+    @Test(timeout = 8_000)
+    fun bulkChannelAndMemberEventsPublishFewerSnapshotsAndRetainEveryEntry() {
+        val socket = FakeSocket()
+        val publications = AtomicInteger()
+        val fullRoom = CountDownLatch(1)
+        val listener =
+            object : Ts3SessionListener by RecordingListener() {
+                override fun onSnapshotChanged(snapshot: SessionSnapshot) {
+                    publications.incrementAndGet()
+                    if (snapshot.channels.size == 100 && snapshot.participants.size == 200) {
+                        assertEquals(1, snapshot.currentChannelId)
+                        assertEquals(199, snapshot.channels.single { it.id == 2 }.clientCount)
+                        assertEquals(1, snapshot.channels.single { it.id == 1 }.clientCount)
+                        fullRoom.countDown()
+                    }
+                }
+            }
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { session ->
+            session.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+            socket.fireClientJoin(socket.clientId, 1, "Local fixture")
+            repeat(100) { socket.fireChannelList(it + 1) }
+            repeat(199) { socket.fireClientJoin(it + 20, 2, "Peer ${it + 20}") }
+
+            assertTrue(fullRoom.await(3, SECONDS))
+            val published = publications.get()
+            println("Snapshot publications for a 300-event burst: $published")
+            assertTrue("Publications for a 300-event burst: $published", published < 100)
+        }
+    }
+
     @Test
     fun anActiveTalkspurtRemainsReadyWhileItsQueueIsTemporarilyEmpty() {
         var active = true
@@ -87,6 +194,21 @@ class Ts3jSessionClientTest {
         assertFalse(status.retryable)
         assertTrue(listener.statuses.none { it.phase == ConnectionPhase.CONNECTED })
         assertEquals(1, socket.closeCalls)
+    }
+
+    @Test
+    fun aSuccessfulMoveDoesNotInventTheClientsLocation() {
+        val socket = FakeSocket()
+        val listener = RecordingListener()
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+        client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        socket.fireClientJoin(clientId = 7, channelId = 10, nickname = "Fixture")
+        client.joinChannel(20)
+        assertEquals(20, socket.joinedChannel)
+        assertEquals(10, listener.snapshots.last().currentChannelId)
+        socket.fireClientJoin(clientId = 7, channelId = 30, nickname = "Fixture")
+        assertEquals(30, listener.snapshots.last().currentChannelId)
+        client.close()
     }
 
     @Test
@@ -570,6 +692,27 @@ class Ts3jSessionClientTest {
         }
 
     @Test
+    fun channelTextCannotCrossAVisitEvenWhenTheUserReturnsToTheSameChannel() =
+        runBlocking {
+            val socket = FakeSocket()
+            val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), RecordingListener())
+            socket.fireClientJoin(7, 10, "Fixture")
+            val target = TextTarget.Channel(10)
+            assertEquals(TextSendOutcome.Accepted, client.sendTextMessage(target, "now", 1_000))
+            socket.beforeTextSubmit = {
+                socket.fireClientJoin(7, 11, "Fixture")
+                socket.fireClientJoin(7, 10, "Fixture")
+            }
+            assertEquals(
+                TextSendOutcome.NotSent(TextNotSentReason.CONTEXT_CHANGED),
+                client.sendTextMessage(target, "old", 1_000),
+            )
+            assertEquals(1, socket.textCalls)
+            client.close()
+        }
+
+    @Test
     fun privateSendChecksExpectedIdentityBeforeAndAtQueueOwnership() =
         runBlocking {
             val socket = FakeSocket()
@@ -833,6 +976,10 @@ class Ts3jSessionClientTest {
         var beforeTextSubmit: () -> Unit = {}
         var beforeMicrophoneUpdate: () -> Unit = {}
         var beforeSubscription: () -> Unit = {}
+        var beforeGroupLists: (() -> Boolean) -> Unit = {}
+        override var serverGroups: Map<Int, Ts3GroupInfo> = emptyMap()
+
+        override fun requestGroupLists(canSubmit: () -> Boolean) = beforeGroupLists(canSubmit)
 
         override fun pokeClient(
             target: TextTarget.Private,
@@ -976,6 +1123,10 @@ class Ts3jSessionClientTest {
         fun fireCommand(text: String) {
             val command = SingleCommand.parse(ProtocolRole.SERVER, text)
             TS3Event.createEvent(command).fire(checkNotNull(eventListener))
+        }
+
+        fun fireChannelList(channelId: Int) {
+            eventListener?.onChannelList(ChannelListEvent(mapOf("cid" to channelId.toString(), "channel_name" to "Room $channelId")))
         }
 
         fun fireClientJoin(

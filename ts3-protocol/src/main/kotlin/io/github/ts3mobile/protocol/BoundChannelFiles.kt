@@ -54,12 +54,25 @@ internal class BoundChannelFiles(
     override suspend fun stageDownload(
         remotePath: String,
         privateDirectory: Path,
+    ): ChannelFileResult<Path> = stageDownload(remotePath, privateDirectory, ChannelFiles.MAX_UPLOAD_BYTES)
+
+    override suspend fun stageDownload(
+        remotePath: String,
+        privateDirectory: Path,
+        maxBytes: Long,
+    ): ChannelFileResult<Path> = stageDownload(remotePath, privateDirectory, maxBytes, automatic = false)
+
+    suspend fun stageDownload(
+        remotePath: String,
+        privateDirectory: Path,
+        maxBytes: Long,
+        automatic: Boolean,
     ): ChannelFileResult<Path> {
         val staged = AtomicReference<Path?>()
         try {
             val result =
                 runInterruptible(Dispatchers.IO) {
-                    transport.download(channelId, remotePath, privateDirectory, passwordHash, current).also {
+                    transport.download(channelId, remotePath, privateDirectory, passwordHash, maxBytes, automatic, current).also {
                         if (it is ChannelFileResult.Success) staged.set(it.value)
                     }
                 }

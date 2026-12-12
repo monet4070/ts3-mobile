@@ -57,8 +57,30 @@ internal fun Ts3Participant.withTeamSpeakUpdates(values: Map<String, String>): T
         isTalker = values.booleanValue("client_is_talker") ?: isTalker,
         talkRequest = updatedTalkRequest,
         talkRequestMessage = updatedTalkRequestMessage,
+        serverGroupIds =
+            if ("client_servergroups" in values) {
+                values["client_servergroups"].parseGroupIdList()
+            } else {
+                serverGroupIds
+            },
+        channelGroupId =
+            if ("client_channel_group_id" in values) {
+                values.intValue("client_channel_group_id")?.takeIf { it > 0 }
+            } else {
+                channelGroupId
+            },
     )
 }
+
+internal fun String?.parseGroupIdList(): List<Int> =
+    this
+        ?.split(',')
+        ?.asSequence()
+        ?.mapNotNull { it.trim().toIntOrNull()?.takeIf { id -> id > 0 } }
+        ?.distinct()
+        ?.take(32)
+        ?.toList()
+        ?: emptyList()
 
 internal fun Map<String, String>.toAvatar(uid: String): ServerImage.Avatar? = get("client_flag_avatar")?.let { ServerImage.avatar(uid, it) }
 

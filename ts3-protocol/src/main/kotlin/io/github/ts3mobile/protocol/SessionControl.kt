@@ -40,6 +40,25 @@ data class ChannelDetails(
 
 data class ChannelInfoResult(val outcome: ControlOutcome, val details: ChannelDetails? = null)
 
+data class ClientDetails(
+    val clientId: Int,
+    val nickname: String,
+    val version: String? = null,
+    val platform: String? = null,
+    val country: String? = null,
+    val connectedTimeMs: Long? = null,
+    val description: String? = null,
+    val away: Boolean = false,
+    val awayMessage: String? = null,
+    val talkPower: Int? = null,
+    val serverGroupIds: List<Int> = emptyList(),
+    val channelGroupId: Int? = null,
+) {
+    override fun toString(): String = "ClientDetails(clientId=$clientId)"
+}
+
+data class ClientInfoResult(val outcome: ControlOutcome, val details: ClientDetails? = null)
+
 internal fun TextSendOutcome.toControlOutcome() =
     when (this) {
         TextSendOutcome.Accepted -> ControlOutcome(ControlStatus.ACCEPTED)

@@ -32,6 +32,8 @@ internal class Ts3jEventAdapter(
     private val handleDisconnected: (DisconnectedEvent) -> Unit,
     private val onText: (Ts3TextEvent) -> Unit = {},
     private val onPoke: (Ts3PokeEvent) -> Unit = {},
+    private val publishBulkSnapshot: () -> Unit = publishSnapshot,
+    private val onOwnChannelMoved: (Int) -> Unit = {},
 ) : TS3Listener {
     override fun onClientPoke(event: ClientPokeEvent) {
         if (generation.withCurrent(token) { isCurrentSocket() } == true) onPoke(event.map.toPokeEvent())
@@ -44,20 +46,28 @@ internal class Ts3jEventAdapter(
     override fun onDisconnected(event: DisconnectedEvent) = handleDisconnected(event)
 
     override fun onServerEdit(event: ServerEditedEvent) {
-        if ("virtualserver_icon_id" in event.map) publishSnapshotWhenConnected()
+        if ("virtualserver_icon_id" in event.map || "virtualserver_welcomemessage" in event.map) {
+            publishSnapshotWhenConnected()
+        }
     }
 
     override fun onChannelList(event: ChannelListEvent) {
         applySnapshotMutation {
             snapshotStore.putChannel(event.map.toTs3Channel(event.channelId))
-        }?.let { publishSnapshotWhenConnected() }
+        }?.let { publishSnapshotWhenConnected(bulk = true) }
     }
 
     override fun onClientJoin(event: ClientJoinEvent) {
         if (event.clientType == REGULAR_CLIENT_TYPE) {
-            applySnapshotMutation {
-                snapshotStore.putParticipant(event.toParticipant())
-            }?.let { publishSnapshotWhenConnected() }
+            val bulk =
+                applySnapshotMutation {
+                    val previous = snapshotStore.participant(event.clientId)
+                    val ownChannel = snapshotStore.participant(client.clientId)?.channelId
+                    snapshotStore.putParticipant(event.toParticipant())
+                    previous == null && ownChannel != null && event.clientId != client.clientId &&
+                        event.clientTargetId != ownChannel && snapshotStore.participantCount() >= BULK_PARTICIPANT_THRESHOLD
+                } ?: return
+            publishSnapshotWhenConnected(bulk)
         }
     }
 
@@ -68,9 +78,20 @@ internal class Ts3jEventAdapter(
     }
 
     override fun onClientMoved(event: ClientMovedEvent) {
-        applySnapshotMutation {
-            snapshotStore.updateParticipant(event.clientId) { it.copy(channelId = event.targetChannelId) }
-        }?.let { publishSnapshotWhenConnected() }
+        val ownTarget =
+            applySnapshotMutation {
+                val previous = snapshotStore.participant(event.clientId)?.channelId
+                snapshotStore.updateParticipant(event.clientId) { it.copy(channelId = event.targetChannelId) }
+                if (event.clientId == client.clientId && previous != null && previous > 0 && previous != event.targetChannelId) {
+                    event.targetChannelId
+                } else {
+                    NO_OWN_MOVE
+                }
+            } ?: return
+        if (ownTarget != NO_OWN_MOVE) {
+            onOwnChannelMoved(ownTarget)
+        }
+        publishSnapshotWhenConnected()
     }
 
     override fun onClientChanged(event: ClientUpdatedEvent) {
@@ -105,11 +126,12 @@ internal class Ts3jEventAdapter(
         }?.let { publishSnapshotWhenConnected() }
     }
 
-    private fun publishSnapshotWhenConnected() {
-        if (generation.withCurrent(token) { isCurrentSocket() && client.isConnected } == true) publishSnapshot()
+    private fun publishSnapshotWhenConnected(bulk: Boolean = false) {
+        if (generation.withCurrent(token) { isCurrentSocket() && client.isConnected } != true) return
+        if (bulk) publishBulkSnapshot() else publishSnapshot()
     }
 
-    private fun applySnapshotMutation(mutation: () -> Unit): Unit? =
+    private fun <T> applySnapshotMutation(mutation: () -> T): T? =
         generation.withCurrent(token) {
             if (!isCurrentSocket()) return@withCurrent null
             mutation()
@@ -132,9 +154,13 @@ internal class Ts3jEventAdapter(
             isTalker = map["client_is_talker"] == "1",
             talkRequest = (map["client_talk_request"]?.toLongOrNull() ?: 0L) > 0L,
             talkRequestMessage = map["client_talk_request_msg"].orEmpty().boundedText(256),
+            serverGroupIds = map["client_servergroups"].parseGroupIdList(),
+            channelGroupId = map["client_channel_group_id"]?.toIntOrNull()?.takeIf { it > 0 },
         )
 
     private companion object {
         const val REGULAR_CLIENT_TYPE = 0
+        const val BULK_PARTICIPANT_THRESHOLD = 32
+        const val NO_OWN_MOVE = Int.MIN_VALUE
     }
 }

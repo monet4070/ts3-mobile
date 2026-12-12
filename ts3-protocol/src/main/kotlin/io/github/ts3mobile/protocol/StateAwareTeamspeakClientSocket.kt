@@ -1,7 +1,9 @@
 package io.github.ts3mobile.protocol
 
+import com.github.manevolent.ts3j.command.Command
 import com.github.manevolent.ts3j.command.SingleCommand
 import com.github.manevolent.ts3j.command.parameter.CommandSingleParameter
+import com.github.manevolent.ts3j.command.response.CommandResponse
 import com.github.manevolent.ts3j.protocol.NetworkPacket
 import com.github.manevolent.ts3j.protocol.Packet
 import com.github.manevolent.ts3j.protocol.ProtocolRole
@@ -72,6 +74,18 @@ internal open class StateAwareTeamspeakClientSocket(
     @Volatile var serverUid: VirtualServerUid? = null
         private set
 
+    @Volatile var welcomeMessage: String? = null
+        private set
+
+    private val serverGroupMap = Ts3jGroupMetadata()
+    private val channelGroupMap = Ts3jGroupMetadata()
+    private val commandTurn = SessionCommandTurn()
+
+    val serverGroups: Map<Int, Ts3GroupInfo> get() = serverGroupMap.view().groups
+    val channelGroups: Map<Int, Ts3GroupInfo> get() = channelGroupMap.view().groups
+    val serverGroupIcons: Map<Int, GroupIconRef> get() = serverGroupMap.view().icons
+    val channelGroupIcons: Map<Int, GroupIconRef> get() = channelGroupMap.view().icons
+
     @Volatile var closeChannelFiles: (() -> Unit)? = null
 
     fun <T> withOperation(block: () -> T): T = operations.run(block)
@@ -82,6 +96,11 @@ internal open class StateAwareTeamspeakClientSocket(
 
     override fun getHandlerClass(state: ClientConnectionState): Class<out PacketHandler> =
         if (state == ClientConnectionState.RETRIEVING_DATA) Ts3jHandshakeReplyHandler::class.java else super.getHandlerClass(state)
+
+    fun awaitCommandTurn(deadlineNanos: Long): Boolean = commandTurn.awaitIdle(deadlineNanos)
+
+    override fun executeCommand(command: Command): CommandResponse<Iterable<SingleCommand>> =
+        commandTurn.submit(command) { super.executeCommand(command) }
 
     override fun writePacket(packet: Packet) {
         val voice = packet.body as? PacketBody0Voice
@@ -161,6 +180,7 @@ internal open class StateAwareTeamspeakClientSocket(
         if (!resourcesClosed.compareAndSet(false, true)) return
         voiceTiming?.close()
         closed = true
+        commandTurn.close()
         closeChannelFiles?.invoke()
         operations.stop()
         try {
@@ -179,15 +199,20 @@ internal open class StateAwareTeamspeakClientSocket(
         get() = disconnectNotificationPending
 
     override fun setState(state: ClientConnectionState) {
-        if (state == ClientConnectionState.CONNECTING) attemptStarted = true
-        if (state == ClientConnectionState.DISCONNECTED && attemptStarted) operations.stop()
+        if (state == ClientConnectionState.CONNECTING || state == ClientConnectionState.CONNECTED) attemptStarted = true
+        if (state == ClientConnectionState.DISCONNECTED && attemptStarted) {
+            closed = true
+            commandTurn.close()
+            operations.stop()
+        }
         try {
             super.setState(state)
         } finally {
             // The library sets DISCONNECTED from its own constructor, before an
-            // attempt exists; only a disconnect after CONNECTING is a lost session.
+            // attempt exists; only a disconnect after CONNECTING/CONNECTED is a lost session.
             if (state == ClientConnectionState.DISCONNECTED && attemptStarted) {
                 closed = true
+                commandTurn.close()
                 closeChannelFiles?.invoke()
             }
         }
@@ -201,10 +226,19 @@ internal open class StateAwareTeamspeakClientSocket(
             command.parameters.firstOrNull { it.name == "virtualserver_icon_id" }?.let {
                 serverIcon = it.value?.let(ServerImage::icon)
             }
+            command.parameters.firstOrNull { it.name == "virtualserver_welcomemessage" }?.let {
+                welcomeMessage = it.value?.boundedText(MAX_WELCOME_MESSAGE_BYTES)?.takeIf { text -> text.isNotBlank() }
+            }
             if (command.name == "initserver") {
                 serverUid =
                     command.parameters.firstOrNull { it.name == "virtualserver_unique_identifier" }
                         ?.value?.let(VirtualServerUid::parse)
+            }
+        }
+        if (client === this && command.role == ProtocolRole.SERVER) {
+            when (command.name) {
+                "notifyservergrouplist" -> recordGroupInfo(command, "sgid", serverGroupMap)
+                "notifychannelgrouplist" -> recordGroupInfo(command, "cgid", channelGroupMap)
             }
         }
         if (client === this && command.role == ProtocolRole.SERVER && command.name in FILE_NOTIFICATIONS &&
@@ -216,7 +250,11 @@ internal open class StateAwareTeamspeakClientSocket(
             disconnectNotificationPending = true
             selfLeaveNotification.countDown()
         }
-        super.process(client, command)
+        if (client === this && command.role == ProtocolRole.SERVER && command.name.equals("error", ignoreCase = true)) {
+            commandTurn.processTerminalReply { super.process(client, command) }
+        } else {
+            super.process(client, command)
+        }
     }
 
     override val isSessionOpen: Boolean
@@ -261,6 +299,8 @@ internal open class StateAwareTeamspeakClientSocket(
 
     override fun closeTransport() {
         // Also applies to delegates whose close() substitutes only datagram I/O.
+        closed = true
+        commandTurn.close()
         operations.stop()
         close()
     }
@@ -277,7 +317,19 @@ internal open class StateAwareTeamspeakClientSocket(
         return get(CLIENT_ID_PARAMETER)?.value?.toIntOrNull() == clientId
     }
 
+    private fun recordGroupInfo(
+        command: SingleCommand,
+        idParam: String,
+        target: Ts3jGroupMetadata,
+    ) {
+        val id = command.parameters.firstOrNull { it.name == idParam }?.value?.toIntOrNull()?.takeIf { it > 0 } ?: return
+        val name = command.parameters.firstOrNull { it.name == "name" }?.value?.boundedText(128).orEmpty()
+        val icon = command.parameters.firstOrNull { it.name == "iconid" }?.value?.let(GroupIconRef::parse)
+        target.record(Ts3GroupInfo(id = id, name = name, icon = icon))
+    }
+
     private companion object {
+        const val MAX_WELCOME_MESSAGE_BYTES = 4_096
         val FILE_NOTIFICATIONS =
             setOf("notifyfilelist", "notifyfilelistfinished", "notifystartdownload", "notifystartupload", "notifystatusfiletransfer")
         val ICON_NOTIFICATIONS = setOf("initserver", "notifyserveredited")

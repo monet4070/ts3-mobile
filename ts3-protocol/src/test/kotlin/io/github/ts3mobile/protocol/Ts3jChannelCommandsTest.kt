@@ -89,24 +89,90 @@ class Ts3jChannelCommandsTest {
         }
     }
 
+    @Test(timeout = 4_000)
+    fun aSlowGroupQueryLeavesTheForegroundWorkerAvailableAndMayBeRejected() {
+        val groupWaiting = CountDownLatch(1)
+        val releaseGroup = CountDownLatch(1)
+        val groupReturned = CountDownLatch(1)
+        socket.replyFor = { command ->
+            if (command.name == "servergrouplist") {
+                groupWaiting.countDown()
+                check(releaseGroup.await(2, SECONDS))
+                throw CommandException("fixture refuses group metadata", 2568)
+            }
+            emptyList()
+        }
+        val caller =
+            Thread {
+                adapter.requestGroupLists()
+                groupReturned.countDown()
+            }.apply { isDaemon = true }
+        caller.start()
+        try {
+            assertTrue(groupWaiting.await(1, SECONDS))
+            assertEquals(TextSendOutcome.Accepted, adapter.sendTextMessage(TextTarget.Channel(17), "fixture", 500) { true })
+            releaseGroup.countDown()
+            assertTrue(groupReturned.await(1, SECONDS))
+            assertEquals(listOf("servergrouplist", "sendtextmessage", "channelgrouplist"), socket.submitted.map { it.name })
+        } finally {
+            releaseGroup.countDown()
+            caller.join(1_000)
+        }
+    }
+
+    @Test(timeout = 4_000)
+    fun livenessDistinguishesLocalContentionServerReplyAndUncertainResponse() {
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        socket.beforeExecute = { command ->
+            if (command.name == "clientmove") {
+                held.countDown()
+                check(release.await(2, SECONDS))
+            }
+        }
+        val movingAdapter = LocalTeamspeakClientSocketAdapter(socket, channelCommandTimeoutMs = 2_000)
+        val move = Thread { movingAdapter.joinChannel(17, "") }.apply { isDaemon = true }
+        move.start()
+        try {
+            assertTrue(held.await(1, SECONDS))
+            assertEquals(LivenessProbeResult.NOT_SUBMITTED, movingAdapter.probeLivenessResult(1_000L))
+            assertEquals(emptyList<String>(), socket.submitted.map { it.name })
+        } finally {
+            release.countDown()
+            move.join(1_500)
+        }
+
+        socket.reply = { throw CommandException("fixture server responded with access denied", 2568) }
+        assertEquals(LivenessProbeResult.SERVER_REPLIED, movingAdapter.probeLivenessResult(1_000L))
+        socket.reply = { throw TimeoutException("fixture server did not respond") }
+        assertEquals(LivenessProbeResult.UNCONFIRMED, movingAdapter.probeLivenessResult(1_000L))
+        socket.close()
+        assertEquals(LivenessProbeResult.TRANSPORT_CLOSED, movingAdapter.probeLivenessResult(1_000L))
+    }
+
     private class FixtureSocket : StateAwareTeamspeakClientSocket() {
         val submitted = CopyOnWriteArrayList<Command>()
         val budgets = CopyOnWriteArrayList<Long>()
 
         @Volatile var reply: () -> Iterable<SingleCommand> = { emptyList() }
 
+        @Volatile var replyFor: ((Command) -> Iterable<SingleCommand>)? = null
+
+        @Volatile var beforeExecute: (Command) -> Unit = {}
+
         override fun close() {
             setState(ClientConnectionState.DISCONNECTED)
         }
 
         override fun executeCommand(command: Command): CommandResponse<Iterable<SingleCommand>> {
+            beforeExecute(command)
             submitted += command
             return object : CommandResponse<Iterable<SingleCommand>> {
                 override fun getCommand() = command
 
                 override fun get(timeout: Long): Iterable<SingleCommand> {
                     budgets += timeout
-                    return reply()
+                    return replyFor?.invoke(command) ?: reply()
                 }
 
                 override fun get(): Iterable<SingleCommand> = error("Unbounded read is not allowed")

@@ -1,5 +1,7 @@
 package io.github.ts3mobile.protocol
 
+import java.util.concurrent.atomic.AtomicReference
+
 enum class VoiceCodec {
     OPUS_VOICE,
     OPUS_MUSIC,
@@ -28,4 +30,25 @@ interface TimedEncodedVoiceSource : EncodedVoiceSource {
     fun pollTimedEncodedFrame(): TimedEncodedVoiceFrame?
 
     override fun pollEncodedFrame(): ByteArray? = pollTimedEncodedFrame()?.bytes
+}
+
+/** An optional signal when capture or authorization can change the sender's availability. */
+interface SignaledEncodedVoiceSource : EncodedVoiceSource {
+    /** Returns null when this source cannot signal and needs regular polling. */
+    fun observeVoiceAvailability(onChange: () -> Unit): AutoCloseable?
+}
+
+/** One sender owns the wakeup subscription. Closing a retired subscription cannot remove its replacement. */
+class VoiceAvailabilitySignal {
+    private val observer = AtomicReference<(() -> Unit)?>(null)
+
+    fun observe(onChange: () -> Unit): AutoCloseable {
+        val subscription: () -> Unit = { onChange() }
+        observer.set(subscription)
+        return AutoCloseable { observer.compareAndSet(subscription, null) }
+    }
+
+    fun signal() {
+        observer.get()?.invoke()
+    }
 }

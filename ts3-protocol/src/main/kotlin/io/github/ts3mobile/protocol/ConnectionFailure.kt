@@ -9,6 +9,7 @@ import java.util.concurrent.TimeoutException
 enum class ConnectionFailureCategory {
     UNCLASSIFIED,
     CLONES_LIMIT,
+    INSUFFICIENT_IDENTITY_SECURITY_LEVEL,
 }
 
 /** Synthesized locally when the server closes a connection before the connect attempt finishes. */
@@ -46,10 +47,19 @@ private fun Throwable.classifyConnectionFailure(): ClassifiedFailure {
                 } else {
                     current.message?.contains(CLONES_LIMIT_TEXT, ignoreCase = true) == true
                 }
-            return ClassifiedFailure(
-                if (clones) ConnectionFailureCategory.CLONES_LIMIT else ConnectionFailureCategory.UNCLASSIFIED,
-                false,
-            )
+            val lowSecurity =
+                if (rejectionCode != null) {
+                    rejectionCode == INSUFFICIENT_SECURITY_LEVEL_CODE
+                } else {
+                    current.message?.contains(INSUFFICIENT_SECURITY_LEVEL_TEXT, ignoreCase = true) == true
+                }
+            val category =
+                when {
+                    clones -> ConnectionFailureCategory.CLONES_LIMIT
+                    lowSecurity -> ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL
+                    else -> ConnectionFailureCategory.UNCLASSIFIED
+                }
+            return ClassifiedFailure(category, false)
         }
         if (current is CommandException) return ClassifiedFailure(ConnectionFailureCategory.UNCLASSIFIED, false)
         if (current is ServerDisconnectedDuringConnectException) {
@@ -75,6 +85,8 @@ private data class ClassifiedFailure(val category: ConnectionFailureCategory, va
 
 private const val CLONES_LIMIT_CODE = 521
 private const val CLONES_LIMIT_TEXT = "too many clones already connected"
+private const val INSUFFICIENT_SECURITY_LEVEL_CODE = 3329
+private const val INSUFFICIENT_SECURITY_LEVEL_TEXT = "insufficient identity security level"
 
 private const val TS3J_CONNECTING_HANDLER_CLASS =
     "com.github.manevolent.ts3j.protocol.packet.handler.client.LocalClientHandlerConnecting"

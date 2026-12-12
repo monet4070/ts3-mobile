@@ -169,6 +169,27 @@ same cycle-safe cause-chain decision. The first command failure takes precedence
 only the observed CommandProcessException clone-limit text qualifies. No guessed
 server error code or generic text exception starts clone-limit recovery.
 
+## Session command admission
+
+In the 1.5.0 development build, each production socket keeps one ordinary
+command in TS3j. A worker holding the fair submission lock waits for the
+previous terminal server command (`error`, including success). The receive
+thread signals availability only after TS3j finishes processing that reply.
+TS3j can therefore finish the current command without writing a queued successor
+and waiting for its ACK on the receive thread. Bounded disconnect still has its
+own send path.
+
+An unclaimed request expires locally. Each liveness attempt has up to 500 ms
+for admission, including its worker slot. If blocked, it returns `NOT_SUBMITTED`
+and the monitor may try once more within its five-second budget. This decision
+uses the request's own claim state. A reused command number cannot carry
+transmission evidence into a new probe. A claimed command can remain unconfirmed.
+Until the terminal reply or socket replacement, subsequent commands time out
+locally. No caller interruption is treated as proof of server cancellation.
+
+Successful `clientmove` commands no longer fabricate a participant update.
+Consumers must use the observed self location from `onSnapshotChanged`.
+
 ## Channel and private text
 
 The additive `Ts3SessionListener.onTextMessage` callback has a no-op default.
@@ -186,8 +207,10 @@ Accepted requires a successful command response. Rejected contains fixed categor
 and an optional numeric code; NotSent requires an unclaimed request. Timeout,
 interruption or transport failure after queue ownership yields Unknown. Caller
 cancellation propagates. There is no retry, delivery/read receipt or queue migration.
-The five-second application budget limits local waiting; pinned commands may still
-execute after timeout until the owning socket closes. See ADR-0013.
+Chat and poke admission is capped at two seconds within the five-second UI budget.
+Channel text requires the current channel visit to match again at submission.
+Already submitted commands can still complete after the caller stops waiting.
+See [ADR 0049](../docs/decisions/0049-channel-voice-and-command-admission.md).
 
 ## Poke
 

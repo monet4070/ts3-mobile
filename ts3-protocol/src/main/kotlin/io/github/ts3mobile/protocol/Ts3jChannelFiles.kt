@@ -15,7 +15,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal class Ts3jChannelFiles(
     private val replies: Ts3jChannelFileReplies,
@@ -24,7 +23,7 @@ internal class Ts3jChannelFiles(
     private val transfer: Ts3jChannelFileTcp = Ts3jChannelFileTcp(),
     private val commandTimeoutMs: Long = 5_000,
 ) {
-    private val busy = AtomicBoolean(false)
+    private val slot = ChannelFileTransferSlot()
     private val fileOps =
         Ts3jChannelFileOps(
             buildCommand = { name, channelId, passwordHash, field -> command(name, channelId, passwordHash, field) },
@@ -98,19 +97,22 @@ internal class Ts3jChannelFiles(
         path: String,
         stagingDirectory: Path,
         passwordHash: String = "",
+        maxBytes: Long = ChannelFiles.MAX_UPLOAD_BYTES,
+        automatic: Boolean = false,
         current: () -> Boolean,
     ): ChannelFileResult<Path> =
-        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
+        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false) && maxBytes >= 0, current, automatic = automatic) {
             requestDownload(channelId, path, current, passwordHash) { peer, offer ->
-                transfer.stage(peer, offer, stagingDirectory, current)
+                transfer.stage(peer, offer, stagingDirectory, maxBytes, current)
             }
         }
 
     fun downloadImage(
         image: ServerImage,
+        automatic: Boolean = false,
         current: () -> Boolean,
     ): ChannelFileResult<ByteArray> =
-        operation(validPath = true, current) {
+        operation(validPath = true, current, automatic = automatic) {
             requestDownload(0, image.path, current) { peer, offer ->
                 val bytes = transfer.readImage(peer, offer, current)
                 if (!image.matchesVersion(bytes)) throw FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE)
@@ -128,7 +130,7 @@ internal class Ts3jChannelFiles(
         canTransfer: () -> Boolean = current,
         onProgress: (Long, Long) -> Unit,
     ): ChannelFileResult<Unit> =
-        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current) {
+        operation(channelId > 0 && path.isChannelFilePath(allowRoot = false), current, canStart = canTransfer) {
             FileChannel.open(stagedFile, StandardOpenOption.READ).use { file ->
                 val size = file.size()
                 if (size > ChannelFiles.MAX_UPLOAD_BYTES) throw FileReplyFailure(ChannelFileFailure.TOO_LARGE)
@@ -323,6 +325,7 @@ internal class Ts3jChannelFiles(
     }
 
     fun close() {
+        slot.close()
         replies.close()
         transfer.close()
     }
@@ -330,12 +333,14 @@ internal class Ts3jChannelFiles(
     private fun <Value> operation(
         validPath: Boolean,
         current: () -> Boolean,
+        automatic: Boolean = false,
+        canStart: () -> Boolean = current,
         action: () -> Value,
     ): ChannelFileResult<Value> {
         if (!validPath) return ChannelFileResult.Failed(ChannelFileFailure.INVALID_PATH)
-        if (!current()) return ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED)
-        if (!busy.compareAndSet(false, true)) return ChannelFileResult.Failed(ChannelFileFailure.BUSY)
+        slot.acquire(automatic, canStart)?.let { return ChannelFileResult.Failed(it) }
         return try {
+            if (!canStart()) return ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED)
             ChannelFileResult.Success(action())
         } catch (error: FileReplyFailure) {
             ChannelFileResult.Failed(error.reason)
@@ -354,7 +359,7 @@ internal class Ts3jChannelFiles(
         } catch (_: IOException) {
             ChannelFileResult.Failed(if (current()) ChannelFileFailure.IO else ChannelFileFailure.SESSION_CHANGED)
         } finally {
-            busy.set(false)
+            slot.release()
         }
     }
 

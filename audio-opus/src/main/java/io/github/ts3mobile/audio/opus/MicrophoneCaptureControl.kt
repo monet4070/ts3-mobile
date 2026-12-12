@@ -4,9 +4,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /** State shared by one recording worker, its routing callback and the voice source. */
-internal class MicrophoneCaptureControl(val generation: Long) {
+internal class MicrophoneCaptureControl(
+    val generation: Long,
+    onTransmissionChanged: () -> Unit = {},
+) {
     val running = AtomicBoolean(true)
-    val frames = CaptureVoiceBuffer()
+    val frames = CaptureVoiceBuffer(onTransmissionChanged)
     val encoded = AtomicLong()
     val provided = AtomicLong()
     val routeRevision = AtomicLong()

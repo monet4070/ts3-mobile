@@ -66,6 +66,17 @@ class ConnectionFailureTest {
     }
 
     @Test
+    fun insufficientIdentitySecurityLevelIsClassifiedAndTerminal() {
+        val byCode = Ts3jHandshakeRejectedException("insufficient identity security level", 3329)
+        assertFalse(byCode.isRetryableConnectionFailure())
+        assertEquals(ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL, byCode.connectionFailureCategory())
+
+        val byMessage = CommandProcessException("insufficient identity security level")
+        assertFalse(byMessage.isRetryableConnectionFailure())
+        assertEquals(ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL, byMessage.connectionFailureCategory())
+    }
+
+    @Test
     fun onlyTheObservedRefusalTypeIsClassifiedAsACloneLimit() {
         // The same text from another type is not the same fact, and no structured
         // error code is invented for it.

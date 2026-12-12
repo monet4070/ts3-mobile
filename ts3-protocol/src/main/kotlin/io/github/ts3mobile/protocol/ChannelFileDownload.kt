@@ -9,14 +9,17 @@ internal enum class ChannelFileReadFailure { INVALID_SIZE, TOO_LARGE, TRUNCATED,
 
 internal class ChannelFileReadException(val reason: ChannelFileReadFailure) : java.io.IOException(reason.name)
 
-internal class ChannelFileDownload(private val maximumBytes: Long) {
+internal class ChannelFileDownload(internal val maximumBytes: Long) {
     init {
         require(maximumBytes >= 0)
     }
 
-    fun validateSize(expectedBytes: Long) {
-        if (expectedBytes < 0) throw ChannelFileReadException(ChannelFileReadFailure.INVALID_SIZE)
-        if (expectedBytes > maximumBytes) throw ChannelFileReadException(ChannelFileReadFailure.TOO_LARGE)
+    fun validateSize(
+        expectedBytes: Long,
+        limitBytes: Long = maximumBytes,
+    ) {
+        if (expectedBytes < 0 || limitBytes < 0) throw ChannelFileReadException(ChannelFileReadFailure.INVALID_SIZE)
+        if (expectedBytes > minOf(maximumBytes, limitBytes)) throw ChannelFileReadException(ChannelFileReadFailure.TOO_LARGE)
     }
 
     fun stageVerified(

@@ -58,16 +58,12 @@ class Ts3jPokeCommandsTest {
         assertFalse(result.toString().contains("private-error"))
     }
 
-    @Test fun queuedPokeMayRunAfterTimeoutOnceAndIsNeverRetried() {
+    @Test fun aPokeThatExpiresBeforeSubmissionCannotBeSentLater() {
         socket.executeCommand(SingleCommand("clientinfo", ProtocolRole.CLIENT))
-        assertEquals(TextSendOutcome.Unknown, adapter.pokeClient(target, "once", 30) { true })
+        assertTrue(adapter.pokeClient(target, "once", 30) { true } is TextSendOutcome.NotSent)
         assertTrue(socket.awaitOperationsStopped(1_000))
+        reply(0)
         assertEquals(1, socket.writes.size)
-        reply(0)
-        assertEquals(2, socket.writes.size)
-        assertTrue(socket.writes.last().startsWith("clientpoke"))
-        reply(0)
-        assertEquals(2, socket.writes.size)
     }
 
     @Test fun textAndPokeShareTheSamePendingWorker() {

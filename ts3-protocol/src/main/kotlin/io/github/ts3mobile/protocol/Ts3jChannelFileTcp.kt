@@ -25,9 +25,10 @@ internal class Ts3jChannelFileTcp(
         peer: InetAddress,
         offer: Ts3jDownloadOffer,
         directory: Path,
+        maxBytes: Long = download.maximumBytes,
         current: () -> Boolean,
     ): Path {
-        download.validateSize(offer.size)
+        download.validateSize(offer.size, maxBytes)
         return receive(peer, offer, current, timeoutMs) { source ->
             download.stageVerified(source, directory, offer.size, current)
         }

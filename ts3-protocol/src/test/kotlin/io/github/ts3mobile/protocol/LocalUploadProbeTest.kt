@@ -122,6 +122,44 @@ class LocalUploadProbeTest {
             }
         }
 
+    @Test fun protectedChannelAttachmentsUseTheKnownChannelPassword(): Unit =
+        runBlocking {
+            val port = System.getProperty("ts3.fileProbePort")?.toIntOrNull()
+            val password = System.getenv("TS3_LOCAL_UPLOAD_PASSWORD")
+            assumeTrue("An isolated loopback server with a protected channel is required", port != null && password != null)
+            val fixturePort = checkNotNull(port).also { require(it in 1024..65_535) }
+            val fixturePassword = checkNotNull(password)
+            val writer = Listener()
+            val factory = Ts3jClientSocketFactory { LocalTeamspeakClientSocketAdapter(verifyAttachmentIdentity = true) }
+            Ts3jSessionClient(factory).use { session ->
+                connect(session, writer, fixturePort, "Protected Attachment Fixture")
+                val locked = writer.snapshot.channels.single { it.name == "Upload Locked Fixture" }
+                join(session, writer, locked.id, fixturePassword)
+                val files = checkNotNull(session.channelFiles(locked.id, fixturePassword))
+                val fileName = "attachment-${UUID.randomUUID()}.txt"
+                val bytes = byteArrayOf(1, 2, 3, 4)
+                val source = Files.write(temporary.newFile().toPath(), bytes)
+                success(files.upload("/$fileName", source))
+                val link =
+                    checkNotNull(
+                        ChannelAttachmentFormatter.formatChannelMessage(
+                            fixtureIpv4Loopback.hostAddress,
+                            fixturePort,
+                            checkNotNull(writer.snapshot.serverUid),
+                            locked.id,
+                            "/",
+                            fileName,
+                        ),
+                    )
+                val attachment = checkNotNull(ChannelAttachment.parse(link.substringAfter("[url=").substringBefore(']')))
+                val destination = temporary.newFolder().toPath()
+                val noPassword = checkNotNull(session.attachmentDownload(attachment))
+                assertTrue(noPassword.stage(destination) is ChannelFileResult.Failed)
+                val protected = checkNotNull(session.attachmentDownload(attachment, fixturePassword) { true })
+                assertArrayEquals(bytes, Files.readAllBytes(success(protected.stage(destination))))
+            }
+        }
+
     private suspend fun connect(
         session: Ts3SessionClient,
         listener: Listener,

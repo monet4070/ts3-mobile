@@ -3,7 +3,7 @@ package io.github.ts3mobile.audio.opus
 import io.github.ts3mobile.protocol.TimedEncodedVoiceFrame
 
 /** Owned by one capture only. All gate/queue transitions share a lock. */
-internal class CaptureVoiceBuffer {
+internal class CaptureVoiceBuffer(private val onTransmissionChanged: () -> Unit = {}) {
     private val frames = ArrayDeque<TimedEncodedVoiceFrame>()
     private var active = true
     private var speaking = false
@@ -11,26 +11,36 @@ internal class CaptureVoiceBuffer {
 
     @Synchronized fun revision(): Long = revision
 
-    @Synchronized fun publish(
+    fun publish(
         expectedRevision: Long,
         encoded: List<ByteArray>,
         isSpeaking: Boolean,
         encodedTimestamps: List<Long> = emptyList(),
     ): Int {
-        if (!active || revision != expectedRevision) return 0
-        var dropped = 0
-        for (index in encoded.indices) {
-            if (frames.size == CAPACITY) {
-                frames.removeFirst()
-                dropped++
+        val changed: Boolean
+        val dropped =
+            synchronized(this) {
+                if (!active || revision != expectedRevision) return 0
+                val wasTransmitting = transmittingLocked()
+                var evicted = 0
+                for (index in encoded.indices) {
+                    if (frames.size == CAPACITY) {
+                        frames.removeFirst()
+                        evicted++
+                    }
+                    frames.addLast(TimedEncodedVoiceFrame(encoded[index], encodedTimestamps.getOrNull(index)))
+                }
+                speaking = isSpeaking
+                changed = wasTransmitting != transmittingLocked()
+                evicted
             }
-            frames.addLast(TimedEncodedVoiceFrame(encoded[index], encodedTimestamps.getOrNull(index)))
-        }
-        speaking = isSpeaking
+        if (changed) onTransmissionChanged()
         return dropped
     }
 
-    @Synchronized fun isTransmitting(): Boolean = active && (speaking || frames.isNotEmpty())
+    @Synchronized fun isTransmitting(): Boolean = transmittingLocked()
+
+    private fun transmittingLocked(): Boolean = active && (speaking || frames.isNotEmpty())
 
     @Synchronized fun isReady(): Boolean = active && frames.isNotEmpty()
 
