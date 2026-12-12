@@ -4,17 +4,18 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.invite.IgnoredInviteField
@@ -79,12 +81,23 @@ internal fun PasteInviteAction(
     OutlinedButton(
         onClick = { showPaste = true },
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).guideAnchor(GuideAnchor.INVITE),
-        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.guideAnchor(GuideAnchor.INVITE),
+        colors =
+            ButtonDefaults.outlinedButtonColors(
+                containerColor = StageMenuBackground.copy(alpha = .72f),
+                contentColor = StageInk,
+                disabledContentColor = StageInk.copy(alpha = .55f),
+            ),
+        border = BorderStroke(1.dp, StageInk.copy(alpha = .28f)),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 6.dp),
     ) {
         AppIcon(UiIcon.Copy, null, Modifier.size(18.dp))
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.invite_paste))
+        Spacer(Modifier.size(6.dp))
+        Text(
+            stringResource(R.string.invite_paste),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
     if (enabled && showPaste) {
         PasteInviteDialog({ showPaste = false }) {

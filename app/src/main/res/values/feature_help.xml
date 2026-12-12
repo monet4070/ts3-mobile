@@ -32,7 +32,7 @@
     <string name="guide_attachment_title">Save an attachment from chat</string>
     <string name="guide_attachment_body">Tap a supported attachment and check the filename before downloading. Only files on the current server are supported. Nothing is downloaded or saved automatically: confirm the download, then choose where to save it.</string>
     <string name="guide_history_title">Keep chat history on this phone</string>
-    <string name="guide_history_body">Local chat history is off by default. Enable it under Settings to save new, eligible text on this device, and use Browse saved messages to read it offline. It does not recover older messages or sync to other devices.</string>
+    <string name="guide_history_body">Local chat history is off by default. Enable it under Settings → Channels and chat to save new, eligible text on this device, and use Browse saved messages to read it offline. It does not recover older messages or sync to other devices.</string>
     <string name="guide_notifications_title">Set up alerts and background listening</string>
     <string name="guide_notifications_body">Allow Android notifications for private messages and pokes. If they are quiet, check the notification channels and Do Not Disturb. The connection notification has listening and disconnect controls; turning off listening is not the same as turning off the mic.</string>
     <string name="guide_leave_title">Go away or leave the server</string>

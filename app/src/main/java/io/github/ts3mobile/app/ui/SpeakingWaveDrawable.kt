@@ -169,6 +169,7 @@ internal fun SpeakingWaveIcon(
     modifier: Modifier = Modifier,
     animated: Boolean = true,
 ) {
+    val runAnimation = animated && !io.github.ts3mobile.app.appearance.LocalStage.current.reduceMotion
     val tintArgb = tint.toArgb()
     Box(
         modifier =
@@ -192,7 +193,7 @@ internal fun SpeakingWaveIcon(
                     (imageView.drawable as? SpeakingWaveDrawable)
                         ?: SpeakingWaveDrawable(tintArgb).also { imageView.setImageDrawable(it) }
                 drawable.setTintColor(tintArgb)
-                if (animated) {
+                if (runAnimation) {
                     if (!drawable.isRunning) drawable.start()
                 } else {
                     if (drawable.isRunning) drawable.stop()

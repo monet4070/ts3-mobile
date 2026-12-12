@@ -32,7 +32,7 @@
     <string name="guide_attachment_title">保存聊天附件</string>
     <string name="guide_attachment_body">点支持的附件，核对文件名后再确认下载，只支持当前服务器上的文件。应用不会点开聊天就下载；下载完成后还要选保存位置。</string>
     <string name="guide_history_title">在手机上保留聊天记录</string>
-    <string name="guide_history_body">在「设置 → 本地数据」开启本地聊天历史（默认关闭）。开启后只在这台设备保存符合条件的新文本，可用「浏览已保存消息」离线查看。不会补存历史消息，也不会同步到其他设备。</string>
+    <string name="guide_history_body">在「设置 → 频道与聊天」开启本地聊天历史（默认关闭）。开启后只在这台设备保存符合条件的新文本，可用「浏览已保存消息」离线查看。不会补存历史消息，也不会同步到其他设备。</string>
     <string name="guide_notifications_title">设置提醒与后台收听</string>
     <string name="guide_notifications_body">想在后台收到私信或戳一下提醒，先允许 Android 通知。没有声音时检查通知类别与勿扰模式。连接通知可控制收听或断开；关闭收听不等于关闭麦克风。</string>
     <string name="guide_leave_title">暂离、断开与重连</string>

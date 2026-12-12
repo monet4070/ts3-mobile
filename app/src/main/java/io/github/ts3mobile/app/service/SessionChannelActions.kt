@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.protocol.ChannelInfoResult
+import io.github.ts3mobile.protocol.ClientInfoResult
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ControlOutcome
 import io.github.ts3mobile.protocol.ControlStatus
@@ -35,6 +36,28 @@ internal class SessionChannelActions(
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     ChannelInfoResult(ControlOutcome(ControlStatus.UNKNOWN))
+                }
+            if (result.outcome.status == ControlStatus.BUSY && busyAttempts++ < MAX_BUSY_RETRIES && valid()) {
+                delay(BUSY_RETRY_DELAY_MS)
+            } else {
+                return result
+            }
+        }
+    }
+
+    suspend fun loadClientDetails(clientId: Int): ClientInfoResult {
+        if (clientId <= 0) return ClientInfoResult(ControlOutcome(ControlStatus.NOT_SENT))
+        val session = synchronized(lock) { boundSession } ?: return ClientInfoResult(ControlOutcome(ControlStatus.NOT_SENT))
+        val valid = { synchronized(lock) { boundSession === session } && state.value.status.phase == ConnectionPhase.CONNECTED }
+        if (!valid()) return ClientInfoResult(ControlOutcome(ControlStatus.NOT_SENT))
+        var busyAttempts = 0
+        while (true) {
+            val result =
+                try {
+                    session.clientInfo(clientId, timeoutMs, valid)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    ClientInfoResult(ControlOutcome(ControlStatus.UNKNOWN))
                 }
             if (result.outcome.status == ControlStatus.BUSY && busyAttempts++ < MAX_BUSY_RETRIES && valid()) {
                 delay(BUSY_RETRY_DELAY_MS)

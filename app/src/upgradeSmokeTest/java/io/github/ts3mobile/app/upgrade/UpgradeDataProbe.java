@@ -76,17 +76,18 @@ public final class UpgradeDataProbe extends Instrumentation {
                 }
             }
             require(bookmarks != null, "Bookmark vault constructor unavailable");
-            Object form = type("settings.RememberedConnection").getConstructors()[0].newInstance(
-                "voice.example.com", "9987", "Upgrade fixture", "fixture-server-password");
-            Object bookmark = null;
-            for (Constructor<?> constructor : type("bookmarks.ServerBookmark").getConstructors()) {
-                if (constructor.getParameterTypes().length == 10) {
-                    bookmark = constructor.newInstance("upgrade-fixture", 0L, "Upgrade fixture", "voice.example.com",
-                        9987, "Upgrade fixture", 42, true, "fixture-server-password", "fixture-channel-password");
-                    break;
-                }
-            }
-            require(bookmark != null, "Bookmark constructor unavailable");
+            Object form = createRememberedConnection("voice.example.com", "9987", "Upgrade fixture", "fixture-server-password");
+            Object bookmark = createServerBookmark(
+                "upgrade-fixture",
+                0L,
+                "Upgrade fixture",
+                "voice.example.com",
+                9987,
+                "Upgrade fixture",
+                42,
+                true,
+                "fixture-server-password",
+                "fixture-channel-password");
             if ("seed".equals(stage)) {
                 require(!marker.contains("identity_digest"), "Fixture already exists");
                 require(!new File(context.getFilesDir(), "datastore/ts3_identity.preferences_pb").exists(), "Existing identity refused");
@@ -140,6 +141,48 @@ public final class UpgradeDataProbe extends Instrumentation {
 
     private Class<?> type(String suffix) throws ClassNotFoundException {
         return Class.forName(PACKAGE + suffix, true, targetLoader);
+    }
+
+    private Object createRememberedConnection(String host, String port, String nickname, String password) throws Exception {
+        for (Constructor<?> constructor : type("settings.RememberedConnection").getConstructors()) {
+            Class<?>[] params = constructor.getParameterTypes();
+            if (params.length == 4 && params[0] == String.class) {
+                return constructor.newInstance(host, port, nickname, password);
+            }
+            if (params.length == 5 && params[0] == String.class && params[4] == String.class) {
+                return constructor.newInstance(host, port, nickname, password, null);
+            }
+            if (params.length == 6 && params[0] == String.class && params[4] == String.class && params[5] == Integer.class) {
+                return constructor.newInstance(host, port, nickname, password, null, null);
+            }
+        }
+        throw new IllegalStateException("RememberedConnection constructor unavailable");
+    }
+
+    private Object createServerBookmark(
+        String id,
+        long revision,
+        String name,
+        String host,
+        int port,
+        String nickname,
+        Integer defaultChannelId,
+        boolean savePassword,
+        String password,
+        String channelPassword
+    ) throws Exception {
+        for (Constructor<?> constructor : type("bookmarks.ServerBookmark").getConstructors()) {
+            Class<?>[] params = constructor.getParameterTypes();
+            if (params.length == 10 && params[0] == String.class) {
+                return constructor.newInstance(
+                    id, revision, name, host, port, nickname, defaultChannelId, savePassword, password, channelPassword);
+            }
+            if (params.length == 11 && params[0] == String.class && params[10] == String.class) {
+                return constructor.newInstance(
+                    id, revision, name, host, port, nickname, defaultChannelId, savePassword, password, channelPassword, null);
+            }
+        }
+        throw new IllegalStateException("ServerBookmark constructor unavailable");
     }
 
     private Object tuningStore(Context context) throws Exception {

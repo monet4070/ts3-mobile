@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.floatingPttRecallIntent
@@ -34,6 +35,8 @@ import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.service.floatingPttSessionStatus
 import io.github.ts3mobile.app.service.floatingPttTarget
 import io.github.ts3mobile.app.service.isRecoveringFloatingPttChannel
+import io.github.ts3mobile.app.service.needsTalkPowerToSpeak
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.protocol.SessionSnapshot
 import kotlinx.coroutines.flow.StateFlow
 
@@ -146,6 +149,8 @@ internal class ConnectedPttProbeHost(
                     overlay.cancelActivePress()
                     active = null
                     preparation.recordEvent(FloatingPttEventReason.CAPTURE_TIMEOUT)
+                    val localized = wrapAppLocaleContext(application)
+                    Toast.makeText(localized, localized.getString(R.string.ptt_capture_timeout_notice), Toast.LENGTH_LONG).show()
                 }
                 val env = currentEnvironment(refreshAudioMode = false)
                 val decision = lifecycle.evaluate(env, state.value.floatingPttSessionStatus(), preparation.isValid)
@@ -387,20 +392,23 @@ internal class ConnectedPttProbeHost(
         val listenOnly = lifecycle.talkEligibility == FloatingPttTalkEligibility.LISTEN_ONLY
         val recording = !listenOnly && (session.isCapturing || session.actualAudioDevices.recording)
         val requested = !listenOnly && preparation.captureRequested
-        val transmitting = requested && session.isTransmitting
+        val talkPowerBlocked = session.needsTalkPowerToSpeak
+        val transmitting = requested && session.isTransmitting && !talkPowerBlocked
         val mode = if (listenOnly) null else preparation.mode
         val label =
             when {
                 reconnecting -> R.string.ptt_overlay_reconnecting
                 listenOnly -> R.string.ptt_overlay_listen_only_status
+                talkPowerBlocked && (requested || recording || session.isTransmitting) -> R.string.microphone_talk_power_required
                 transmitting -> R.string.ptt_connected_frames
                 recording && !requested -> R.string.ptt_overlay_releasing
                 recording && mode == MicrophoneMode.VOLUME_GATE -> R.string.ptt_connected_listening
                 recording -> R.string.ptt_connected_capture
                 requested -> R.string.ptt_overlay_starting
+                talkPowerBlocked -> R.string.microphone_talk_power_required
                 else -> R.string.ptt_overlay_idle
             }
-        val activeTone = recording || transmitting
+        val activeTone = (recording || transmitting) && !talkPowerBlocked
         val key =
             RenderKey(
                 session.snapshot,

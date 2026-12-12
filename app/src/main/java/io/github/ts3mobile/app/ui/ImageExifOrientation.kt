@@ -2,13 +2,12 @@ package io.github.ts3mobile.app.ui
 
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
-import java.io.IOException
 import java.io.InputStream
 
 internal fun readImageExifOrientation(stream: InputStream): Int =
     try {
         ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-    } catch (_: IOException) {
+    } catch (_: Exception) {
         ExifInterface.ORIENTATION_NORMAL
     }
 

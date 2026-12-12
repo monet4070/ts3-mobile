@@ -176,6 +176,44 @@ class AudioDiagnosticControllerTest {
             assertTrue(report.contains("{\"timeMs\":1050,\"elapsedRealtimeMs\":1050,\"windowMs\":50"))
         }
 
+    @Test fun idleWithoutPlaybackSchedulesNoPeriodicSamplingUntilPlaybackStartsAndCancelsOnStop() =
+        runTest {
+            val repository = AudioDiagnosticRepository(temporary.newFile(), backgroundScope, { 1_000 + testScheduler.currentTime })
+            var snapshot = AudioReceiveDiagnostics()
+            var polls = 0
+            val controller =
+                AudioDiagnosticController(
+                    repository,
+                    {
+                        polls++
+                        snapshot
+                    },
+                    { AudioDiagnosticContext() },
+                    { 1_000 + testScheduler.currentTime },
+                    { testScheduler.currentTime },
+                )
+            controller.start(backgroundScope)
+            runCurrent()
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals("Idle empty room must not wake periodic sampling", 1, polls)
+
+            snapshot = frame(1)
+            controller.onStarted(snapshot)
+            runCurrent()
+            snapshot = frame(2)
+            advanceTimeBy(5_100)
+            runCurrent()
+            assertEquals("Active playback must resume 5s periodic sampling", 2, polls)
+
+            snapshot = frame(3).copy(active = false)
+            controller.onStopped(snapshot)
+            runCurrent()
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals("Stopping playback must cancel periodic sampling immediately", 2, polls)
+        }
+
     private fun frame(count: Long) =
         AudioReceiveDiagnostics(
             1,

@@ -7,7 +7,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -112,19 +111,17 @@ internal fun ChannelFileImagePreviewDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FeatureAction(
-                    UiIcon.Download,
-                    stringResource(R.string.channel_files_image_save),
-                    onClick = {
-                        onDismiss()
-                        onSave()
-                    },
-                    enabled = !loading && files.isCurrent(),
-                    style = FeatureActionStyle.PRIMARY,
-                )
-                FeatureAction(UiIcon.Close, stringResource(R.string.action_close), onClick = onDismiss)
-            }
+            FeatureAction(
+                UiIcon.Download,
+                stringResource(R.string.channel_files_image_save),
+                onClick = {
+                    onDismiss()
+                    onSave()
+                },
+                enabled = !loading && files.isCurrent(),
+                style = FeatureActionStyle.PRIMARY,
+            )
+            FeatureAction(UiIcon.Close, stringResource(R.string.action_close), onClick = onDismiss)
         },
     )
 }

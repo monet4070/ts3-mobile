@@ -1,23 +1,29 @@
 package io.github.ts3mobile.app
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.drawable.Animatable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.bookmarks.BookmarkBackupDocumentBridge
@@ -40,6 +47,7 @@ import io.github.ts3mobile.app.service.PrivateMessageNotificationIntent
 import io.github.ts3mobile.app.service.PrivateMessageNotifications
 import io.github.ts3mobile.app.service.TeamSpeakService
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.service.VoiceVisit
 import io.github.ts3mobile.app.service.allowsOfflineActions
 import io.github.ts3mobile.app.settings.FeedbackEvent
 import io.github.ts3mobile.app.settings.FeedbackPolicy
@@ -50,11 +58,14 @@ import io.github.ts3mobile.app.settings.StarPromptRecord
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.ApplicationDocumentTheme
 import io.github.ts3mobile.app.ui.BookmarkBackupDialog
+import io.github.ts3mobile.app.ui.ColdLaunchIntroGate
 import io.github.ts3mobile.app.ui.FirstConnectPermissionDialog
 import io.github.ts3mobile.app.ui.FirstConnectPermissionPrefs
 import io.github.ts3mobile.app.ui.InviteDialog
+import io.github.ts3mobile.app.ui.LaunchIntroOverlay
 import io.github.ts3mobile.app.ui.MainScreen
 import io.github.ts3mobile.app.ui.PasteInviteAction
+import io.github.ts3mobile.app.ui.SplashExitTiming
 import io.github.ts3mobile.app.ui.StarPromptDialog
 import io.github.ts3mobile.app.ui.UploadPickerViewModel
 import io.github.ts3mobile.app.ui.asMicrophoneTrialController
@@ -63,8 +74,11 @@ import io.github.ts3mobile.app.ui.shareInvite
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ServerConfig
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import java.time.Duration
+import java.time.Instant
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<MainViewModel>()
@@ -81,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private var showFirstConnectPermissions by mutableStateOf(false)
     private var firstConnectPermissionsDismissed by mutableStateOf(false)
     private var microphonePromptAttempted by mutableStateOf(false)
+    private var cancelPendingSplashExit: (() -> Unit)? = null
     private val floatingPttAutoShow = FloatingPttAutoShow(this) { serviceBinder }
 
     private val notificationPermission =
@@ -99,6 +114,12 @@ class MainActivity : ComponentActivity() {
             serviceBinder?.refreshMicrophonePermission()
             val requestedMode = viewModel.pendingMicrophoneMode
             viewModel.pendingMicrophoneMode = null
+            val visit = viewModel.pendingVoiceVisit
+            viewModel.pendingVoiceVisit = null
+            if (granted && serviceBinder?.state?.value?.let { visit?.matches(it) } != true) {
+                pushToTalkPressed = false
+                return@registerForActivityResult
+            }
             if (granted && requestedMode != null) {
                 serviceBinder?.setMicrophoneMode(requestedMode)
             } else if (granted && pushToTalkPressed) {
@@ -136,16 +157,93 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         diagnosticReports.restorePicker()
         if (savedInstanceState == null) acceptEntryIntent(intent)
+        val hasDirectEntryTarget =
+            viewModel.inviteEntry.preview.value != null || viewModel.chatNotificationEntry.destination.value != null
+        val reduceMotion = (application as? Ts3MobileApplication)?.stageAppearance?.state?.value?.reduceMotion == true
+        val initialPlayLaunchIntro =
+            ColdLaunchIntroGate.tryAcquire(
+                isFreshCreation = savedInstanceState == null,
+                isLauncherIntent = ColdLaunchIntroGate.isLauncherEntry(intent),
+                hasDirectEntryTarget = hasDirectEntryTarget,
+                reduceMotion = reduceMotion,
+                animatorsEnabled = ValueAnimator.areAnimatorsEnabled(),
+            )
+        val useNativeSplashAnimation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val initialPlayLegacyIntro = initialPlayLaunchIntro && !useNativeSplashAnimation
+        val connectionRevealReadyState = mutableStateOf(!initialPlayLaunchIntro)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView ->
+                if (!initialPlayLaunchIntro) {
+                    connectionRevealReadyState.value = true
+                    splashView.remove()
+                    return@setOnExitAnimationListener
+                }
+                val iconStart = splashView.iconAnimationStart
+                val elapsedMs = iconStart?.let { Duration.between(it, Instant.now()).toMillis() }
+                val durationMs = splashView.iconAnimationDuration?.toMillis()
+                if (elapsedMs == null) {
+                    val drawable = (splashView.iconView as? ImageView)?.drawable
+                    if (drawable is Animatable && !drawable.isRunning) {
+                        drawable.start()
+                    }
+                }
+                val holdDelayMs = SplashExitTiming.computeHoldDelayMs(elapsedMs, durationMs)
+                val startExit =
+                    Runnable {
+                        cancelPendingSplashExit = null
+                        if (isDestroyed || isFinishing) {
+                            splashView.remove()
+                            return@Runnable
+                        }
+                        connectionRevealReadyState.value = true
+                        splashView.iconView?.animate()
+                            ?.translationY(-20f * resources.displayMetrics.density)
+                            ?.alpha(0f)
+                            ?.setDuration(SplashExitTiming.EXIT_FADE_MS)
+                            ?.setInterpolator(AccelerateDecelerateInterpolator())
+                            ?.start()
+                        splashView.animate()
+                            .alpha(0f)
+                            .setDuration(SplashExitTiming.EXIT_FADE_MS)
+                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .withEndAction { splashView.remove() }
+                            .start()
+                    }
+                if (holdDelayMs > 0L) {
+                    cancelPendingSplashExit = {
+                        splashView.removeCallbacks(startExit)
+                        splashView.animate().cancel()
+                        splashView.iconView?.animate()?.cancel()
+                        splashView.remove()
+                    }
+                    splashView.postDelayed(startExit, holdDelayMs)
+                } else {
+                    startExit.run()
+                }
+            }
+        }
         enableEdgeToEdge()
         applyInitialWindowTheme()
         setContent {
             ApplicationDocumentTheme(documentSaves, uploadPicker.picker) {
+                var showLaunchIntro by remember { mutableStateOf(initialPlayLegacyIntro) }
+                val connectionRevealReady by remember { connectionRevealReadyState }
+                if (initialPlayLaunchIntro && useNativeSplashAnimation) {
+                    LaunchedEffect(Unit) {
+                        delay(SplashExitTiming.MAX_WAIT_SAFETY_MS)
+                        connectionRevealReadyState.value = true
+                    }
+                }
                 LaunchedEffect(viewModel.pendingConnection) { launchPendingConnectionIfVisible() }
                 val boundService = serviceBinder
                 val fallbackState = remember { MutableStateFlow(TeamSpeakServiceState()) }
                 val serviceState by key(boundService) { (boundService?.state ?: fallbackState).collectAsStateWithLifecycle() }
                 val fallbackChat = remember { MutableStateFlow(ChatState()) }
                 val chatState by key(boundService) { (boundService?.chatState ?: fallbackChat).collectAsStateWithLifecycle() }
+                LaunchedEffect(boundService, serviceState.status.phase, serviceState.snapshot.currentChannelId, chatState.binding) {
+                    if (boundService != null) uploadPicker.picker.discardStaleChatImage()
+                }
                 val fallbackPreferences = remember { MutableStateFlow(MicrophonePreferenceState()) }
                 val microphonePreferences by (serviceBinder?.microphonePreferenceState ?: fallbackPreferences).collectAsStateWithLifecycle()
                 val form by viewModel.form.collectAsStateWithLifecycle()
@@ -170,124 +268,151 @@ class MainActivity : ComponentActivity() {
                         serviceState.snapshot.currentChannelId?.let { ServerInvite.shareText(endpoint.host, endpoint.port, it) }
                     }
 
-                MainScreen(
-                    form = form,
-                    history = history,
-                    historyError = historyError,
-                    serviceState = serviceState,
-                    onHostChanged = viewModel::setHost,
-                    onPortChanged = viewModel::setPort,
-                    onNicknameChanged = viewModel::setNickname,
-                    onPasswordChanged = viewModel::setPassword,
-                    onHistorySelected = viewModel::applyHistoryEntry,
-                    onHistoryRemoved = viewModel::removeHistoryEntry,
-                    onConnect = {
-                        viewModel.submitAndRemember()
-                    },
-                    onDisconnect = {
-                        TeamSpeakService.disconnect(this)
-                    },
-                    onPlaybackMutedChange = { muted ->
-                        serviceBinder?.setPlaybackMuted(muted)
-                    },
-                    onParticipantMutedChange = { key, muted ->
-                        serviceBinder?.setParticipantMuted(key, muted)
-                    },
-                    onParticipantVolumeChange = { key, volumePercent ->
-                        serviceBinder?.setParticipantVolume(key, volumePercent)
-                    },
-                    onAudioRouteSelected = { routeId ->
-                        serviceBinder?.selectAudioRoute(routeId)
-                    },
-                    onAudioInputSelected = { routeId -> serviceBinder?.selectAudioInput(routeId) },
-                    onMicrophoneModeChanged = ::setMicrophoneMode,
-                    onPushToTalkChanged = ::setPushToTalkPressed,
-                    onJoinChannel = { channelId, password ->
-                        serviceBinder?.joinChannel(channelId, password, serviceState.bookmarkConnection?.token)
-                    },
-                    onCopyDiagnostics = diagnosticReports::copy,
-                    onSaveDiagnostics = diagnosticReports::save,
-                    onMarkAudioIssue = { diagnosticReports.mark { serviceBinder?.markAudioIssue() == true } },
-                    onKeepCpuAwakeChanged = { serviceBinder?.setKeepCpuAwake(it) },
-                    onRefreshBackgroundRuntime = { serviceBinder?.refreshBackgroundRuntime() },
-                    onBatterySettings = ::openBatterySettings,
-                    onAppSettings = ::openAppSettings,
-                    chatState = chatState,
-                    onChatDraft = { serviceBinder?.updateChatDraft(it) },
-                    onChatSend = { serviceBinder?.submitText() },
-                    onChatVisible = { key, sequence -> serviceBinder?.markChatVisibleThrough(key, sequence) },
-                    onOpenPrivateChat = { serviceBinder?.openPrivateChat(it) },
-                    onChatConversationSelected = { serviceBinder?.selectChat(it) },
-                    onChatConversationClosed = { serviceBinder?.closeChat(it) },
-                    onPoke = { recipient, reason -> serviceBinder?.poke(recipient, reason) ?: false },
-                    onPokeDismiss = { serviceBinder?.dismissPoke(it) },
-                    microphonePreferenceStatus = microphonePreferences.status,
-                    onMicrophonePreferenceEdit = { field, settings -> serviceBinder?.editMicrophonePreference(field, settings) },
-                    onMicrophonePreferenceCommit = { serviceBinder?.commitMicrophonePreferences() },
-                    onMicrophonePreferenceRetry = { serviceBinder?.retryMicrophonePreferences() },
-                    onMicrophonePreferenceReset = { serviceBinder?.resetMicrophonePreferences() },
-                    bookmarks = bookmarks,
-                    canUseBookmarkConnection = serviceBinder != null,
-                    onBookmarkSave = viewModel::saveBookmark,
-                    onBookmarkSaveFromConnection = { entry, selection ->
-                        viewModel.saveBookmarkValidated(entry) { serviceBinder?.validateBookmarkSelection(entry, selection) == true }
-                    },
-                    onBookmarkRemove = viewModel::removeBookmark,
-                    onBookmarkSelect = viewModel::applyBookmark,
-                    onBookmarkConnect = { entry ->
-                        if (serviceBinder?.state?.value?.status?.phase?.allowsOfflineActions == true) {
-                            viewModel.connectBookmark(entry)
-                        }
-                    },
-                    onBookmarkReload = viewModel::reloadBookmarks,
-                    onBookmarkReset = viewModel::clearDamagedBookmarks,
-                    onOpenBookmarkBackup = { showBookmarkBackup = true },
-                    onAwayChanged = { away, message -> serviceBinder?.setAway(away, message) },
-                    onPresenceRetry = { serviceBinder?.retryPresence() },
-                    onResolveUserChannel = { id, uid -> serviceBinder?.resolveUserChannel(id, uid) },
-                    onIdentityManagement = {
-                        startActivity(
-                            Intent(this, io.github.ts3mobile.app.identity.IdentityManagementActivity::class.java),
-                        )
-                    },
-                    onAppearance = { startActivity(Intent(this, io.github.ts3mobile.app.appearance.AppearanceActivity::class.java)) },
-                    onOpenRepository = { openProjectRepository(this) },
-                    onCheckUpdates = { startActivity(Intent(this, io.github.ts3mobile.app.updates.UpdatesActivity::class.java)) },
-                    featureHelpAvailable = serviceBinder != null && invitePreview == null && chatNotification == null,
-                    chatNotification = chatNotification,
-                    onChatNotificationConsumed = viewModel.chatNotificationEntry::consumed,
-                    onUserNavigation = viewModel.chatNotificationEntry::cancel,
-                    onNotificationSettings = ::openNotificationSettings,
-                    onPreviewSoundCue = ::previewSoundCue,
-                    microphoneLevels = serviceBinder?.microphoneLevels ?: remember { emptyFlow() },
-                    onShareServerInvite = serverInvite?.let { { shareInvite(it) } },
-                    onShareChannelInvite = channelInvite?.let { { shareInvite(it) } },
-                    microphoneTrial = remember(serviceBinder) { serviceBinder?.asMicrophoneTrialController() },
-                    openChannelFiles =
-                        serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }?.let {
-                                binder ->
-                            binder::currentChannelFiles
+                Box(Modifier.fillMaxSize()) {
+                    MainScreen(
+                        form = form,
+                        history = history,
+                        historyError = historyError,
+                        serviceState = serviceState,
+                        onHostChanged = viewModel::setHost,
+                        onClearIdentityProfile = viewModel::clearIdentityProfile,
+                        onPortChanged = viewModel::setPort,
+                        onNicknameChanged = viewModel::setNickname,
+                        onPasswordChanged = viewModel::setPassword,
+                        onHistorySelected = viewModel::applyHistoryEntry,
+                        onHistoryRemoved = viewModel::removeHistoryEntry,
+                        onConnect = {
+                            viewModel.submitAndRemember()
                         },
-                    openServerImages =
-                        serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
-                            ?.let { binder -> binder::currentServerImages },
-                    openOwnAvatar =
-                        serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
-                            ?.let { binder -> binder::currentOwnAvatar },
-                    onLoadChannelDetails = serviceBinder?.let { binder -> binder::loadChannelDetails },
-                    onSetTalkPowerRequest = serviceBinder?.let { binder -> binder::setTalkPowerRequest },
-                    openChatAttachment =
-                        serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
-                            ?.let { binder -> binder::openChatAttachment },
-                    connectionActions = {
-                        PasteInviteAction(
-                            enabled =
-                                invitePreview == null && serviceState.status.phase.allowsOfflineActions &&
-                                    viewModel.pendingConnection == null,
-                            onInvite = viewModel.inviteEntry::accept,
-                        )
-                    },
-                )
+                        onDisconnect = {
+                            TeamSpeakService.disconnect(this@MainActivity)
+                        },
+                        onPlaybackMutedChange = { muted ->
+                            serviceBinder?.setPlaybackMuted(muted)
+                        },
+                        onParticipantMutedChange = { key, muted ->
+                            serviceBinder?.setParticipantMuted(key, muted)
+                        },
+                        onParticipantVolumeChange = { key, volumePercent ->
+                            serviceBinder?.setParticipantVolume(key, volumePercent)
+                        },
+                        onAudioRouteSelected = { routeId ->
+                            serviceBinder?.selectAudioRoute(routeId)
+                        },
+                        onAudioInputSelected = { routeId -> serviceBinder?.selectAudioInput(routeId) },
+                        onMicrophoneModeChanged = ::setMicrophoneMode,
+                        onPushToTalkChanged = ::setPushToTalkPressed,
+                        onJoinChannel = { channelId, password ->
+                            serviceBinder?.joinChannel(channelId, password, serviceState.bookmarkConnection?.token)
+                        },
+                        onCopyDiagnostics = diagnosticReports::copy,
+                        onSaveDiagnostics = diagnosticReports::save,
+                        onMarkAudioIssue = { diagnosticReports.mark { serviceBinder?.markAudioIssue() == true } },
+                        onKeepCpuAwakeChanged = { serviceBinder?.setKeepCpuAwake(it) },
+                        onRefreshBackgroundRuntime = { serviceBinder?.refreshBackgroundRuntime() },
+                        onBatterySettings = ::openBatterySettings,
+                        onAppSettings = ::openAppSettings,
+                        chatState = chatState,
+                        onChatDraft = { serviceBinder?.updateChatDraft(it) },
+                        onChatSend = { serviceBinder?.submitText() },
+                        onChatVisible = { key, sequence -> serviceBinder?.markChatVisibleThrough(key, sequence) },
+                        onOpenPrivateChat = { serviceBinder?.openPrivateChat(it) },
+                        onChatConversationSelected = { serviceBinder?.selectChat(it) },
+                        onChatConversationClosed = { serviceBinder?.closeChat(it) },
+                        onPoke = { recipient, reason -> serviceBinder?.poke(recipient, reason) ?: false },
+                        onPokeDismiss = { serviceBinder?.dismissPoke(it) },
+                        microphonePreferenceStatus = microphonePreferences.status,
+                        onMicrophonePreferenceEdit = { field, settings -> serviceBinder?.editMicrophonePreference(field, settings) },
+                        onMicrophonePreferenceCommit = { serviceBinder?.commitMicrophonePreferences() },
+                        onMicrophonePreferenceRetry = { serviceBinder?.retryMicrophonePreferences() },
+                        onMicrophonePreferenceReset = { serviceBinder?.resetMicrophonePreferences() },
+                        bookmarks = bookmarks,
+                        canUseBookmarkConnection = serviceBinder != null,
+                        onBookmarkSave = viewModel::saveBookmark,
+                        onBookmarkSaveFromConnection = { entry, selection ->
+                            viewModel.saveBookmarkValidated(entry) { serviceBinder?.validateBookmarkSelection(entry, selection) == true }
+                        },
+                        onBookmarkRemove = viewModel::removeBookmark,
+                        onBookmarkSelect = viewModel::applyBookmark,
+                        onBookmarkConnect = { entry ->
+                            if (serviceBinder?.state?.value?.status?.phase?.allowsOfflineActions == true) {
+                                viewModel.connectBookmark(entry)
+                            }
+                        },
+                        onBookmarkReload = viewModel::reloadBookmarks,
+                        onBookmarkReset = viewModel::clearDamagedBookmarks,
+                        onOpenBookmarkBackup = { showBookmarkBackup = true },
+                        onAwayChanged = { away, message -> serviceBinder?.setAway(away, message) },
+                        onPresenceRetry = { serviceBinder?.retryPresence() },
+                        onResolveUserChannel = { id, uid -> serviceBinder?.resolveUserChannel(id, uid) },
+                        onIdentityManagement = {
+                            startActivity(
+                                Intent(this@MainActivity, io.github.ts3mobile.app.identity.IdentityManagementActivity::class.java),
+                            )
+                        },
+                        onAppearance = {
+                            startActivity(Intent(this@MainActivity, io.github.ts3mobile.app.appearance.AppearanceActivity::class.java))
+                        },
+                        onOpenRepository = { openProjectRepository(this@MainActivity) },
+                        onCheckUpdates = {
+                            startActivity(Intent(this@MainActivity, io.github.ts3mobile.app.updates.UpdatesActivity::class.java))
+                        },
+                        featureHelpAvailable = serviceBinder != null && invitePreview == null && chatNotification == null,
+                        chatNotification = chatNotification,
+                        onChatNotificationConsumed = viewModel.chatNotificationEntry::consumed,
+                        onUserNavigation = viewModel.chatNotificationEntry::cancel,
+                        onNotificationSettings = ::openNotificationSettings,
+                        onPreviewSoundCue = ::previewSoundCue,
+                        microphoneLevels = serviceBinder?.microphoneLevels ?: remember { emptyFlow() },
+                        onShareServerInvite = serverInvite?.let { { shareInvite(it) } },
+                        onShareChannelInvite = channelInvite?.let { { shareInvite(it) } },
+                        microphoneTrial = remember(serviceBinder) { serviceBinder?.asMicrophoneTrialController() },
+                        openChannelFiles =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }?.let {
+                                    binder ->
+                                binder::currentChannelFiles
+                            },
+                        openServerImages =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                                ?.let { binder -> binder::currentServerImages },
+                        openOwnAvatar =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                                ?.let { binder -> binder::currentOwnAvatar },
+                        onLoadChannelDetails = serviceBinder?.let { binder -> binder::loadChannelDetails },
+                        onLoadClientDetails = serviceBinder?.let { binder -> binder::loadClientDetails },
+                        onSetTalkPowerRequest = serviceBinder?.let { binder -> binder::setTalkPowerRequest },
+                        moderationCallbacks =
+                            chatState.binding?.attempt?.let { attempt ->
+                                serviceBinder?.moderationCallbacks(attempt, serviceState.snapshot.participants)
+                            },
+                        openChatAttachment =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                                ?.let { binder -> binder::openChatAttachment },
+                        onSendChannelMessage =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                                ?.let { binder -> binder::sendChannelChatMessage },
+                        openChatImageFiles =
+                            serviceBinder?.takeIf { resources.getBoolean(R.bool.channel_files_probe_enabled) }
+                                ?.let { binder -> binder::chatImageFiles },
+                        connectionActions = {
+                            PasteInviteAction(
+                                enabled =
+                                    invitePreview == null && serviceState.status.phase.allowsOfflineActions &&
+                                        viewModel.pendingConnection == null,
+                                onInvite = viewModel.inviteEntry::accept,
+                            )
+                        },
+                        connectionRevealReady = connectionRevealReady,
+                    )
+                    LaunchIntroOverlay(
+                        visible = showLaunchIntro,
+                        onRevealStart = { connectionRevealReadyState.value = true },
+                        onFinished = {
+                            connectionRevealReadyState.value = true
+                            showLaunchIntro = false
+                        },
+                    )
+                }
                 if (showBookmarkBackup) {
                     BookmarkBackupDialog(
                         bookmarkState = bookmarks,
@@ -512,6 +637,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelPendingSplashExit?.invoke()
+        cancelPendingSplashExit = null
         // System pickers and Home stop this Activity while its session UI and pending results are still alive.
         if (isBound) {
             unbindService(serviceConnection)
@@ -555,7 +682,7 @@ class MainActivity : ComponentActivity() {
         }
         val started =
             viewModel.startPendingConnection(request) {
-                TeamSpeakService.tryConnect(this, it.config, it.fromInvite, it.requireIdle)
+                TeamSpeakService.tryConnect(this, it.config, it.fromInvite, it.requireIdle, it.identityProfileId)
             }
         if (started == false) {
             Toast.makeText(this, R.string.status_connection_start_denied, Toast.LENGTH_LONG).show()
@@ -632,6 +759,7 @@ class MainActivity : ComponentActivity() {
         ) {
             serviceBinder?.setPushToTalkPressed(true)
         } else {
+            viewModel.pendingVoiceVisit = serviceBinder?.state?.value?.let(::VoiceVisit)
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -647,6 +775,7 @@ class MainActivity : ComponentActivity() {
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             viewModel.pendingMicrophoneMode = mode
+            viewModel.pendingVoiceVisit = serviceBinder?.state?.value?.let(::VoiceVisit)
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         } else {
             viewModel.pendingMicrophoneMode = null

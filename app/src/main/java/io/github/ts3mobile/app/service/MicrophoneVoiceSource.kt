@@ -1,12 +1,14 @@
 package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.protocol.EncodedVoiceSource
+import io.github.ts3mobile.protocol.SignaledEncodedVoiceSource
 import io.github.ts3mobile.protocol.TimedEncodedVoiceFrame
 import io.github.ts3mobile.protocol.TimedEncodedVoiceSource
+import io.github.ts3mobile.protocol.VoiceAvailabilitySignal
 import java.util.concurrent.atomic.AtomicReference
 
 /** The send boundary closes synchronously before potentially blocking capture teardown. */
-internal class MicrophoneVoiceSource(private val capture: EncodedVoiceSource) : TimedEncodedVoiceSource {
+internal class MicrophoneVoiceSource(private val capture: EncodedVoiceSource) : TimedEncodedVoiceSource, SignaledEncodedVoiceSource {
     private data class Gate(
         val revision: Long,
         val authorized: (() -> Boolean)? = null,
@@ -17,9 +19,23 @@ internal class MicrophoneVoiceSource(private val capture: EncodedVoiceSource) : 
     }
 
     private val gate = AtomicReference(Gate(0L))
+    private val availability = VoiceAvailabilitySignal()
+
+    override fun observeVoiceAvailability(onChange: () -> Unit): AutoCloseable? {
+        val captureObserver =
+            (capture as? SignaledEncodedVoiceSource)?.observeVoiceAvailability {
+                if (isEnabled()) onChange()
+            } ?: return null
+        val gateObserver = availability.observe(onChange)
+        return AutoCloseable {
+            gateObserver.close()
+            captureObserver.close()
+        }
+    }
 
     fun disable() {
-        gate.updateAndGet { Gate((it.revision + 2) and -2L) }
+        val previous = gate.getAndUpdate { Gate((it.revision + 2) and -2L) }
+        if (previous.revision and 1L != 0L) availability.signal()
     }
 
     fun currentRevision(): Long = gate.get().revision
@@ -32,7 +48,9 @@ internal class MicrophoneVoiceSource(private val capture: EncodedVoiceSource) : 
     ): Boolean {
         val current = gate.get()
         val opened = Gate(expectedRevision or 1L, authorized, onFrame, floatingMode)
-        return current.revision == expectedRevision && gate.compareAndSet(current, opened)
+        if (current.revision != expectedRevision || !gate.compareAndSet(current, opened)) return false
+        availability.signal()
+        return true
     }
 
     fun isEnabled(): Boolean = gate.get().isOpen()

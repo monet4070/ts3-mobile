@@ -27,16 +27,15 @@ internal class AudioDiagnosticController(
 
     @Volatile private var ended = false
     private var observedContext: AudioDiagnosticContext? = null
+    private var samplingScope: CoroutineScope? = null
     private var sampling: Job? = null
+    private var stopped = false
 
-    fun start(scope: CoroutineScope) {
-        sampling =
-            scope.launch {
-                while (isActive) {
-                    sampleNow()
-                    delay(SAMPLE_INTERVAL_MS)
-                }
-            }
+    @Synchronized fun start(scope: CoroutineScope) {
+        if (stopped) return
+        samplingScope = scope
+        sampleNow()
+        if (session != 0L && !ended) ensureSamplingLocked()
     }
 
     @Synchronized fun sampleNow(force: Boolean = false) {
@@ -109,8 +108,40 @@ internal class AudioDiagnosticController(
         }
     }
 
-    fun serviceStopped() {
+    @Synchronized fun serviceStopped() {
+        stopped = true
+        samplingScope = null
+        cancelSamplingLocked()
+    }
+
+    private fun ensureSamplingLocked() {
+        val scope = samplingScope ?: return
+        if (stopped || ended || session == 0L || sampling?.isActive == true) return
+        sampling =
+            scope.launch {
+                while (isActive) {
+                    delay(SAMPLE_INTERVAL_MS)
+                    if (!samplePeriodicIfActive()) break
+                }
+            }
+    }
+
+    @Synchronized private fun samplePeriodicIfActive(): Boolean {
+        if (stopped || ended || session == 0L) {
+            sampling = null
+            return false
+        }
+        sampleNow()
+        if (ended) {
+            sampling = null
+            return false
+        }
+        return true
+    }
+
+    private fun cancelSamplingLocked() {
         sampling?.cancel()
+        sampling = null
     }
 
     private fun accept(
@@ -139,6 +170,9 @@ internal class AudioDiagnosticController(
         if (final || !snapshot.active) {
             repository.end(session)
             ended = true
+            cancelSamplingLocked()
+        } else {
+            ensureSamplingLocked()
         }
     }
 

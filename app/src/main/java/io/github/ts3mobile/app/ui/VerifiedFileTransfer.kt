@@ -60,6 +60,7 @@ internal class VerifiedFileTransfer(
     val saveIssue: DocumentSaveResult?
         get() = saves.issue(owner) ?: lastSaveResult?.takeUnless { it == DocumentSaveResult.CANCELED || it == DocumentSaveResult.SAVED }
     val canSave: Boolean get() = staged != null && saves.available || saves.canRetry(owner)
+    val stagedPath: Path? get() = staged?.path
     val locked: Boolean get() = downloading || saving || staged != null || saves.canRetry(owner)
 
     fun resetFeedback() {
@@ -130,6 +131,7 @@ internal fun ChannelFileFailure.fileMessage(): Int =
         ChannelFileFailure.TIMED_OUT -> R.string.channel_files_timeout
         ChannelFileFailure.RECONNECT_REQUIRED -> R.string.channel_files_reconnect
         ChannelFileFailure.TOO_LARGE -> R.string.channel_files_too_large
+        ChannelFileFailure.BUSY -> R.string.upload_busy
         ChannelFileFailure.SESSION_CHANGED -> R.string.channel_files_session_changed
         else -> R.string.channel_files_failed
     }

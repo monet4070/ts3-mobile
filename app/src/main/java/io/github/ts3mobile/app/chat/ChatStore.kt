@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.chat
 
 import io.github.ts3mobile.protocol.MAX_POKE_INPUT_BYTES
 import io.github.ts3mobile.protocol.MAX_TEXT_EVENT_BYTES
+import io.github.ts3mobile.protocol.MAX_TEXT_INPUT_BYTES
 import io.github.ts3mobile.protocol.TextEventIssue
 import io.github.ts3mobile.protocol.TextSendOutcome
 import io.github.ts3mobile.protocol.TextTarget
@@ -152,6 +153,21 @@ class ChatStore(
         val target = current.target ?: return null
         updateConversation(current.selected) { it.copy(draft = "", draftOverflow = false) }
         return appendOutgoing(binding, current.selected, target, current.draft, ChatMessageType.TEXT)
+    }
+
+    @Synchronized fun claimChannelMessage(
+        binding: ChatBinding,
+        body: String,
+    ): ChatSubmission? {
+        val current = mutable.value
+        val channelId = binding.channelId ?: return null
+        if (activeAttempt != binding.attempt || current.binding != binding || !current.connected ||
+            current.switching || current.sending || body.isBlank() ||
+            body.toByteArray(Charsets.UTF_8).size > MAX_TEXT_INPUT_BYTES
+        ) {
+            return null
+        }
+        return appendOutgoing(binding, ChatConversationKey.Channel, TextTarget.Channel(channelId), body, ChatMessageType.TEXT)
     }
 
     @Synchronized fun claimPoke(

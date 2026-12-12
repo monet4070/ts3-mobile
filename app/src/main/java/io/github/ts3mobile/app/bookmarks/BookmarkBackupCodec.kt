@@ -47,7 +47,7 @@ internal class BookmarkBackupCodec(
             throw BookmarkBackupException(BookmarkBackupFailure.RESOURCE_LIMIT)
         }
         return entries.map { entry ->
-            val normalized = entry.normalizedForSave()
+            val normalized = entry.normalizedForSave().copy(identityProfileId = null)
             if (includePasswords) {
                 normalized
             } else {

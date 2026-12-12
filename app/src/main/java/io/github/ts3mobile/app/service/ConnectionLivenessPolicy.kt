@@ -21,6 +21,7 @@ internal object ConnectionLivenessPolicy {
      * replaced or the user disconnected first.
      */
     const val PROBE_TIMEOUT_MS = 5_000L
+    const val PROBE_RETRY_DELAY_MS = 100L
 
     /** The default network dropped while a session was established. */
     const val NETWORK_LOST_DETAIL = "network connection lost"

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -61,6 +63,8 @@ internal fun IdentityManagementScreen(
     restoreActive: Boolean = false,
     securityContent: (@Composable () -> Unit)? = null,
     restoreContent: (@Composable () -> Unit)? = null,
+    profilesContent: (@Composable ((String) -> Unit) -> Unit)? = null,
+    onDisconnect: (() -> Unit)? = null,
 ) {
     var creatingBackup by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -70,16 +74,21 @@ internal fun IdentityManagementScreen(
     val idle = !state.working && !state.pickerOutstanding && !restoreActive
     val canExport = idle && useState == IdentityUseState.IDLE && state.snapshot?.active != null && !state.snapshot.unreadable
 
+    val copyUid: (String) -> Unit = { uid ->
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("TeamSpeak UID", uid))
+        scope.launch { snackbar.showSnackbar(copiedLabel) }
+    }
+
     SettingsPage(R.string.identity_title, onBack = onClose, snackbar = snackbar) {
+        if (useState == IdentityUseState.CONNECTION) {
+            IdentityConnectedBanner(onDisconnect)
+        }
         CurrentIdentitySection(
             snapshot = state.snapshot,
             idle = idle,
             onRefresh = onRefresh,
-            onCopyUid = { uid ->
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("TeamSpeak UID", uid))
-                scope.launch { snackbar.showSnackbar(copiedLabel) }
-            },
+            onCopyUid = copyUid,
         )
         securityContent?.invoke()
         SettingsSection(
@@ -87,6 +96,11 @@ internal fun IdentityManagementScreen(
             UiIcon.Lock,
             Modifier.guideAnchor(GuideAnchor.IDENTITY_OPERATIONS),
         ) {
+            Text(
+                stringResource(R.string.identity_backup_primary_only_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (useState == IdentityUseState.CONNECTION) {
                 IdentityStatusLine(R.string.identity_disconnect_first, UiIcon.Info)
             }
@@ -103,12 +117,34 @@ internal fun IdentityManagementScreen(
             }
             restoreContent?.invoke()
         }
+        profilesContent?.invoke(copyUid)
     }
     if (creatingBackup) {
         CreateBackupDialog(canExport, onDismiss = { creatingBackup = false }, onExport = { secret, repeated ->
             creatingBackup = false
             onExport(secret, repeated)
         })
+    }
+}
+
+@Composable
+private fun IdentityConnectedBanner(onDisconnect: (() -> Unit)?) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IdentityStatusLine(R.string.identity_disconnect_to_modify, UiIcon.Info)
+            if (onDisconnect != null) {
+                OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.action_disconnect))
+                }
+            }
+        }
     }
 }
 
@@ -199,38 +235,54 @@ private fun CurrentIdentitySection(
             summary != null -> {
                 Surface(
                     Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.identity_uid, summary.uid),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        IconButton(onClick = { onCopyUid(summary.uid) }, modifier = Modifier.size(48.dp)) {
-                            AppIcon(
-                                UiIcon.Copy,
-                                stringResource(R.string.identity_copy_uid),
-                                Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary,
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.identity_uid, summary.uid),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                IconButton(onClick = { onCopyUid(summary.uid) }, modifier = Modifier.size(40.dp)) {
+                                    AppIcon(
+                                        UiIcon.Copy,
+                                        stringResource(R.string.identity_copy_uid),
+                                        Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                stringResource(R.string.identity_security, summary.keyOffset, summary.securityLevel),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.identity_security, summary.keyOffset, summary.securityLevel),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             else -> Text(stringResource(R.string.identity_empty), style = MaterialTheme.typography.titleSmall)
         }
@@ -304,7 +356,7 @@ internal fun BackupPasswordField(
         },
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
         colors = connectionFieldColors(),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     )
 }

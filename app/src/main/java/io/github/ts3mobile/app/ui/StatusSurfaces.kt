@@ -21,38 +21,44 @@ import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.protocol.ConnectionPhase
 
+private val StageOfflineDot = Color(0xFFA9B2BE)
+
 @Composable
-internal fun StatusIndicator(phase: ConnectionPhase) {
+internal fun StatusIndicator(
+    phase: ConnectionPhase,
+    onDarkStage: Boolean = false,
+) {
     val (labelId, color) =
         when (phase) {
-            ConnectionPhase.DISCONNECTED -> R.string.status_disconnected to MaterialTheme.colorScheme.onSurfaceVariant
-            ConnectionPhase.CONNECTING -> R.string.status_connecting to MaterialTheme.colorScheme.tertiary
-            ConnectionPhase.RECONNECTING -> R.string.status_reconnecting to MaterialTheme.colorScheme.tertiary
+            ConnectionPhase.DISCONNECTED ->
+                R.string.status_disconnected to
+                    if (onDarkStage) StageInk.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant
+            ConnectionPhase.CONNECTING ->
+                R.string.status_connecting to
+                    if (onDarkStage) StageAccent else MaterialTheme.colorScheme.tertiary
+            ConnectionPhase.RECONNECTING ->
+                R.string.status_reconnecting to
+                    if (onDarkStage) StageAccent else MaterialTheme.colorScheme.tertiary
             ConnectionPhase.CONNECTED ->
                 R.string.status_connected to
-                    if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+                    if (!onDarkStage && MaterialTheme.colorScheme.background.luminance() > 0.5f) {
                         Color(0xFF238340)
                     } else {
                         Color(0xFF6ED58B)
                     }
-            ConnectionPhase.DISCONNECTING -> R.string.status_disconnecting to MaterialTheme.colorScheme.tertiary
-            ConnectionPhase.ERROR -> R.string.status_error to MaterialTheme.colorScheme.error
+            ConnectionPhase.DISCONNECTING ->
+                R.string.status_disconnecting to
+                    if (onDarkStage) StageAccent else MaterialTheme.colorScheme.tertiary
+            ConnectionPhase.ERROR ->
+                R.string.status_error to
+                    if (onDarkStage) StageMutedRed else MaterialTheme.colorScheme.error
         }
 
-    androidx.compose.material3.Surface(
-        color = color.copy(alpha = 0.10f),
-        shape = MaterialTheme.shapes.small,
-        contentColor = color,
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .background(color, CircleShape),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(stringResource(labelId), style = MaterialTheme.typography.labelMedium)
-        }
+    val dotColor = if (onDarkStage && phase == ConnectionPhase.DISCONNECTED) StageOfflineDot else color
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(dotColor, CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(labelId), style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 

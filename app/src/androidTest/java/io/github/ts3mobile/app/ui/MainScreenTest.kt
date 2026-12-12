@@ -11,9 +11,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -77,6 +77,7 @@ class MainScreenTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Design studio"))
         rule.onNodeWithText("Design studio").performClick()
         // A single tap waits for the combined-clickable double-tap window.
+        rule.mainClock.advanceTimeBy(500)
         rule.waitUntil(timeoutMillis = 2_000) {
             rule.onAllNodesWithText("Morgan").fetchSemanticsNodes().isNotEmpty()
         }
@@ -107,7 +108,7 @@ class MainScreenTest {
         rule.onNodeWithText("150%").assertIsDisplayed()
         rule.onNodeWithText("Diagnostics").assertDoesNotExist()
         rule.onNodeWithContentDescription("More options").performClick()
-        savePopupPreview("diagnostics-menu-open")
+        saveSheetPreview("diagnostics-menu-open")
         rule.onNodeWithText("Settings").performClick()
         rule.onNodeWithText("Diagnostics").performScrollTo().performClick()
         rule.onNodeWithText("Copy").performClick()
@@ -138,7 +139,7 @@ class MainScreenTest {
         val fixture = UiFixture(connected = true)
         rule.setContent { fixture.Render(fontScale = 1.8f) }
         rule.onNodeWithText("Hold").performClick()
-        savePopupPreview("microphone-menu-open")
+        saveSheetPreview("microphone-menu-open")
         rule.onNodeWithText("Always on").performClick()
         rule.runOnIdle { assertEquals(MicrophoneMode.CONTINUOUS, fixture.state.value.microphoneMode) }
     }
@@ -208,10 +209,10 @@ class MainScreenTest {
         }
     }
 
-    private fun savePopupPreview(name: String) {
+    private fun saveSheetPreview(name: String) {
         val output = File(rule.activity.getExternalFilesDir(null), "ui-previews").apply { mkdirs() }
         File(output, "$name.png").outputStream().use {
-            check(rule.onNode(isPopup()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+            check(rule.onNode(hasTestTag("session_sheet")).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
         }
     }
 }

@@ -62,6 +62,7 @@ class SessionRecoveryRaceTest {
                 override suspend fun finishTerminalFailure(
                     status: ConnectionStatus,
                     epoch: Long,
+                    message: UserMessage?,
                 ) = error("Unexpected terminal result")
 
                 override suspend fun suspendAudioForReconnect(epoch: Long): Boolean = true

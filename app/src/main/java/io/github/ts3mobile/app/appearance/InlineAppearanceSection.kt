@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,15 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.ui.AppIcon
 import io.github.ts3mobile.app.ui.FeatureAction
 import io.github.ts3mobile.app.ui.FeatureNotice
-import io.github.ts3mobile.app.ui.SectionLabel
 import io.github.ts3mobile.app.ui.SettingsChoiceCard
 import io.github.ts3mobile.app.ui.SettingsSection
 import io.github.ts3mobile.app.ui.UiIcon
@@ -40,50 +38,48 @@ internal fun InlineAppearanceSection(
     onRetry: () -> Unit,
     onReset: () -> Unit,
     enabled: Boolean = true,
+    title: Int = R.string.appearance_title,
 ) {
     val interactive = enabled && !state.busy && state.status != ThemePreferenceStatus.READ_FAILED
     val failed = state.status == ThemePreferenceStatus.READ_FAILED || state.status == ThemePreferenceStatus.WRITE_FAILED
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.appearance_title), Modifier.padding(start = 4.dp).semantics { heading() })
-        SettingsSection(stringResource(R.string.appearance_mode_title), UiIcon.Sliders) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stacked = LocalDensity.current.fontScale > 1.35f || maxWidth < 290.dp
-                if (stacked) {
-                    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            SettingsChoiceCard(
-                                title = stringResource(mode.label()),
-                                selected = mode == state.mode,
-                                enabled = interactive,
-                                preview = { ThemeSwatch(mode) },
-                                onSelect = { onSelect(mode) },
-                            )
-                        }
+    SettingsSection(stringResource(title), UiIcon.Sliders) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = LocalDensity.current.fontScale > 1.35f || maxWidth < 290.dp
+            if (stacked) {
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        SettingsChoiceCard(
+                            title = stringResource(mode.label()),
+                            selected = mode == state.mode,
+                            enabled = interactive,
+                            preview = { ThemeSwatch(mode) },
+                            onSelect = { onSelect(mode) },
+                        )
                     }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            CompactThemePreviewCard(
-                                mode = mode,
-                                selected = mode == state.mode,
-                                enabled = interactive,
-                                modifier = Modifier.weight(1f),
-                                onSelect = { onSelect(mode) },
-                            )
-                        }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        CompactThemePreviewCard(
+                            mode = mode,
+                            selected = mode == state.mode,
+                            enabled = interactive,
+                            modifier = Modifier.weight(1f),
+                            onSelect = { onSelect(mode) },
+                        )
                     }
                 }
             }
-            if (failed) {
-                FeatureNotice(UiIcon.Info, stringResource(state.status.label()), error = true)
-                FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onRetry, Modifier.fillMaxWidth())
-                FeatureAction(UiIcon.Sliders, stringResource(R.string.appearance_reset), onReset, Modifier.fillMaxWidth())
-            } else if (state.busy) {
-                FeatureNotice(UiIcon.Refresh, stringResource(state.status.label()))
-            }
+        }
+        if (failed) {
+            FeatureNotice(UiIcon.Info, stringResource(state.status.label()), error = true)
+            FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onRetry, Modifier.fillMaxWidth())
+            FeatureAction(UiIcon.Sliders, stringResource(R.string.appearance_reset), onReset, Modifier.fillMaxWidth())
+        } else if (state.busy) {
+            FeatureNotice(UiIcon.Refresh, stringResource(state.status.label()))
         }
     }
 }
@@ -102,7 +98,7 @@ private fun CompactThemePreviewCard(
     val borderColor = if (selected) palette.primary.copy(alpha = alpha) else palette.outlineVariant
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         color = if (selected) palette.primaryContainer else palette.surface,
         contentColor = contentColor,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
@@ -115,7 +111,7 @@ private fun CompactThemePreviewCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ThemeSwatch(mode, Modifier.fillMaxWidth().height(54.dp))
+            ThemeSwatch(mode, Modifier.fillMaxWidth().height(42.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

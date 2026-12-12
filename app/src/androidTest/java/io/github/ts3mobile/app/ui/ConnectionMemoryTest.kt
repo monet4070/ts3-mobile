@@ -44,7 +44,7 @@ class ConnectionMemoryTest {
                 rule.onNodeWithText(scenario.text(R.string.field_port)).performScrollTo().performTextReplacement(fixture.port)
                 rule.onNodeWithText(scenario.text(R.string.field_nickname)).performScrollTo().performTextReplacement(fixture.nickname)
                 rule.onNodeWithText(
-                    scenario.text(R.string.field_server_password),
+                    scenario.text(R.string.connection_password),
                 ).performScrollTo().performTextReplacement(fixture.password)
                 rule.waitUntil(5_000L) { runBlocking { vault.read() == fixture } }
             }
@@ -103,6 +103,22 @@ class ConnectionMemoryTest {
                 }
             assertEquals(fixtureFailure, failure)
             assertEquals(original, vault.read())
+        }
+
+    @Test fun missingExtraIdentityCanBeClearedWithoutChangingConnectionFields() =
+        withRestoredConnectionSettings { vault ->
+            val fixture =
+                RememberedConnection("saved.example.invalid", "10011", "Remembered Alex", "fixture-only", "absent-fixture")
+            vault.write(fixture)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val missing = scenario.text(R.string.status_bound_identity_missing)
+                rule.waitUntil(5_000L) {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(missing)).fetchSemanticsNodes().isNotEmpty()
+                }
+                rule.onNodeWithText(scenario.text(R.string.connection_use_default_identity)).performScrollTo().performClick()
+                rule.onNodeWithText(missing).assertDoesNotExist()
+                rule.waitUntil(5_000L) { runBlocking { vault.read() == fixture.copy(identityProfileId = null) } }
+            }
         }
 
     private fun withRestoredConnectionSettings(test: suspend (ConnectionSettingsVault) -> Unit) =

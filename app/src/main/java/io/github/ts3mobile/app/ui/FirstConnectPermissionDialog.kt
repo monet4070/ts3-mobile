@@ -179,7 +179,7 @@ internal fun FirstConnectPermissionDialog(
         },
         dismissButton = {
             if (!status.allGranted) {
-                OutlinedButton(onClick = onDismiss) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.testTag("first_connect_listen_first")) {
                     Text(stringResource(R.string.first_connect_perm_later))
                 }
             }

@@ -11,6 +11,7 @@
         <exclude domain="file" path="datastore/ts3_bookmark_channels.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_chat_history.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_identity.preferences_pb" />
+        <exclude domain="file" path="datastore/ts3_identity_profiles.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_server_history.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_updates.preferences_pb" />
         <exclude domain="sharedpref" path="background_voice.xml" />
@@ -21,6 +22,8 @@
         <exclude domain="sharedpref" path="ts3_appearance_boot.xml" />
         <exclude domain="sharedpref" path="diagnostic_exit.xml" />
         <exclude domain="sharedpref" path="star_prompt_state.xml" />
+        <exclude domain="sharedpref" path="ts3_chat_image_preview.xml" />
+        <exclude domain="sharedpref" path="ts3_moderation_preferences.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/ts3_appearance.preferences_pb" />
@@ -33,6 +36,7 @@
         <exclude domain="file" path="datastore/ts3_bookmark_channels.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_chat_history.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_identity.preferences_pb" />
+        <exclude domain="file" path="datastore/ts3_identity_profiles.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_server_history.preferences_pb" />
         <exclude domain="file" path="datastore/ts3_updates.preferences_pb" />
         <exclude domain="sharedpref" path="background_voice.xml" />
@@ -43,6 +47,8 @@
         <exclude domain="sharedpref" path="ts3_appearance_boot.xml" />
         <exclude domain="sharedpref" path="diagnostic_exit.xml" />
         <exclude domain="sharedpref" path="star_prompt_state.xml" />
+        <exclude domain="sharedpref" path="ts3_chat_image_preview.xml" />
+        <exclude domain="sharedpref" path="ts3_moderation_preferences.xml" />
     </device-transfer>
 </data-extraction-rules>
 

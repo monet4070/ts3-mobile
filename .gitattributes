@@ -6,3 +6,5 @@ gradlew text eol=lf
 # Unified-diff blank context lines require a single space.
 audio-opus/src/test/cpp/opus-compat/legacy-build.patch whitespace=-blank-at-eol
 tools/ts3j-patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
+# Existing timer source uses tabs after the unified-diff context prefix.
+tools/ts3j-patches/0007-on-demand-voice-sender.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

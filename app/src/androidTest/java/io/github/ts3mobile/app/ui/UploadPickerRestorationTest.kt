@@ -15,17 +15,27 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
+import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.bookmarks.BookmarkConnection
+import io.github.ts3mobile.app.chat.ChatBinding
+import io.github.ts3mobile.app.chat.ChatConversation
+import io.github.ts3mobile.app.chat.ChatConversationKey
+import io.github.ts3mobile.app.chat.ChatNotificationDestination
+import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.protocol.ChannelFileEntry
 import io.github.ts3mobile.protocol.ChannelFileResult
 import io.github.ts3mobile.protocol.ChannelFiles
 import io.github.ts3mobile.protocol.OwnAvatarControl
 import io.github.ts3mobile.protocol.ServerImage
+import io.github.ts3mobile.protocol.TextRejection
+import io.github.ts3mobile.protocol.TextSendOutcome
+import io.github.ts3mobile.protocol.VirtualServerUid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -257,6 +267,128 @@ class UploadPickerRestorationTest {
             rule.onNodeWithText("Upload avatar").performClick()
             rule.runOnIdle { assertTrue(uploadedSize > 0) }
         } finally {
+            retainedScope.cancel()
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun chatImageSurvivesRecreationAndRetriesOnlyTheLinkAfterRejection() = chatImageSession(copyUnknownLink = false)
+
+    @Test fun chatImageStaysVisibleOnNotificationNavigationAndConfirmsCopy() = chatImageSession(copyUnknownLink = true)
+
+    private fun chatImageSession(copyUnknownLink: Boolean) {
+        val state = fixtureAttachmentState(checkNotNull(VirtualServerUid.parse(UID)))
+        val binding = ChatBinding(1, 2, 1, 4)
+        val chat =
+            ChatState(
+                binding = binding,
+                connected = true,
+                sessionToken = "fixture-chat",
+                conversations =
+                    listOf(
+                        ChatConversation(),
+                        ChatConversation(id = 1, key = ChatConversationKey.User("fixture-alice"), title = "Alice"),
+                        ChatConversation(id = 2, key = ChatConversationKey.User("fixture-bob"), title = "Bob"),
+                    ),
+            )
+        val notification = mutableStateOf<ChatNotificationDestination?>(null)
+        val picker = DelayedPicker(photo = true)
+        val retainedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val retained = UploadPickerState(SavedStateHandle(), retainedScope)
+        val finishUpload = CompletableDeferred<Unit>()
+        val finishFirstSend = CompletableDeferred<TextSendOutcome>()
+        var uploads = 0
+        var sends = 0
+        val files =
+            object : ChannelFiles {
+                override val supportsUpload = true
+
+                override fun isCurrent() = true
+
+                override suspend fun list(directory: String) = ChannelFileResult.Success(emptyList<ChannelFileEntry>())
+
+                override suspend fun stageDownload(
+                    remotePath: String,
+                    privateDirectory: Path,
+                ): ChannelFileResult<Path> = error("Download not requested")
+
+                override suspend fun upload(
+                    remotePath: String,
+                    stagedFile: Path,
+                    overwrite: Boolean,
+                    onProgress: (Long, Long) -> Unit,
+                ): ChannelFileResult<Unit> {
+                    uploads++
+                    onProgress(5, 10)
+                    finishUpload.await()
+                    return ChannelFileResult.Success(Unit)
+                }
+            }
+        val resolver = rule.activity.contentResolver
+        val uri = uploadTestDocument(resolver, previewPng(80))
+        val restore = StateRestorationTester(rule)
+        val confirm = rule.activity.getString(R.string.chat_send_image_confirm)
+        val progress = rule.activity.getString(R.string.chat_send_image_progress, 50)
+        try {
+            restore.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    UploadPickerHost(retained) {
+                        ConnectedContent(
+                            state = state,
+                            chat = chat,
+                            chatNotification = notification.value,
+                            onChatNotificationConsumed = { notification.value = null },
+                            onDisconnect = {},
+                            onPlaybackMutedChange = {},
+                            onParticipantMutedChange = { _, _ -> },
+                            onParticipantVolumeChange = { _, _ -> },
+                            onAudioRouteSelected = {},
+                            onMicrophoneModeChanged = {},
+                            onPushToTalkChanged = {},
+                            onJoinChannel = { _, _ -> },
+                            openChatImageFiles = { files },
+                            onSendChannelMessage = { expected, _, current ->
+                                assertEquals(binding, expected)
+                                assertTrue(current())
+                                if (++sends == 1) finishFirstSend.await() else TextSendOutcome.Accepted
+                            },
+                        )
+                    }
+                }
+            }
+            rule.onNodeWithText(rule.activity.getString(R.string.tab_chat)).performClick()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.chat_send_image_action)).performClick()
+            rule.runOnIdle { picker.returnResult(uri) }
+            rule.onNodeWithText(confirm).assertIsDisplayed()
+            restore.emulateSavedInstanceStateRestore()
+            rule.onNodeWithText(confirm).performClick()
+            rule.onNodeWithText(progress).assertIsDisplayed()
+            restore.emulateSavedInstanceStateRestore()
+            rule.onNodeWithText(progress).assertIsDisplayed()
+            if (copyUnknownLink) {
+                rule.runOnIdle { notification.value = ChatNotificationDestination("fixture", "fixture-chat", 0, setOf(1, 2)) }
+                rule.onNodeWithTag("chat_notification_conversations").assertExists()
+                rule.onNodeWithText(progress).assertIsDisplayed()
+            }
+            finishUpload.complete(Unit)
+            rule.onNodeWithText(rule.activity.getString(R.string.chat_sending)).assertIsDisplayed()
+            if (copyUnknownLink) {
+                finishFirstSend.complete(TextSendOutcome.Unknown)
+                rule.onNodeWithText(rule.activity.getString(R.string.chat_copy)).performClick()
+                rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_link_copied)).assertIsDisplayed()
+                rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_retry_link)).assertDoesNotExist()
+                rule.onNodeWithText(rule.activity.getString(R.string.action_close)).performClick()
+            } else {
+                finishFirstSend.complete(TextSendOutcome.Rejected(TextRejection.PERMISSION, null))
+                rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_retry_link)).performClick()
+            }
+            rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_title)).assertDoesNotExist()
+            rule.runOnIdle {
+                assertEquals(1, uploads)
+                assertEquals(if (copyUnknownLink) 1 else 2, sends)
+            }
+        } finally {
+            rule.runOnIdle { retained.clearRetainedSessions() }
             retainedScope.cancel()
             resolver.delete(uri, null, null)
         }

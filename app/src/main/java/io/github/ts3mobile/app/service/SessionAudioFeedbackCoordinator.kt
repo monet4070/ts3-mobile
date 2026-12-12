@@ -44,7 +44,15 @@ internal class SessionAudioFeedbackCoordinator(
             var previousPhase: ConnectionPhase? = null
             var previousTransmitting: Boolean? = null
             var previousMode: MicrophoneMode? = null
-            state.collect { snapshot ->
+            state.distinctUntilChanged { old, new ->
+                old.status == new.status &&
+                    old.snapshot == new.snapshot &&
+                    old.isTransmitting == new.isTransmitting &&
+                    old.transmissionMode == new.transmissionMode &&
+                    old.audioRouting == new.audioRouting &&
+                    old.playbackMuted == new.playbackMuted &&
+                    old.bookmarkConnection == new.bookmarkConnection
+            }.collect { snapshot ->
                 val connectionToken = snapshot.bookmarkConnection?.token
                 val channelId = snapshot.snapshot.currentChannelId
                 val phase = snapshot.status.phase

@@ -1,12 +1,16 @@
 package io.github.ts3mobile.app
 
 import android.app.Application
+import io.github.ts3mobile.app.appearance.OwnAvatarCache
+import io.github.ts3mobile.app.appearance.StageAppearanceStore
 import io.github.ts3mobile.app.appearance.ThemePreferenceController
 import io.github.ts3mobile.app.appearance.readCachedThemeMode
 import io.github.ts3mobile.app.appearance.syncPlatformThemeMode
 import io.github.ts3mobile.app.appearance.themePreferenceStore
 import io.github.ts3mobile.app.chat.ChatHistoryController
 import io.github.ts3mobile.app.chat.ChatHistoryVault
+import io.github.ts3mobile.app.identity.IdentityProfileRepository
+import io.github.ts3mobile.app.identity.IdentityProfileStore
 import io.github.ts3mobile.app.identity.IdentityRepository
 import io.github.ts3mobile.app.identity.IdentityVault
 import io.github.ts3mobile.app.service.AudioDiagnosticRepository
@@ -43,6 +47,7 @@ class Ts3MobileApplication : Application() {
     }
 
     internal val identities by lazy { IdentityRepository(IdentityVault(this).storage) }
+    internal val identityProfiles by lazy { IdentityProfileRepository(IdentityProfileStore(this), identities.gate) }
     internal val chatHistory by lazy { ChatHistoryController(CoroutineScope(SupervisorJob() + Dispatchers.IO), ChatHistoryVault(this)) }
 
     /** The archive read runs here, never on the caller's thread; see OfflineAudioDiagnosticsTest. */
@@ -68,6 +73,10 @@ class Ts3MobileApplication : Application() {
     }
 
     private val appearanceScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    internal val stageAppearance by lazy {
+        StageAppearanceStore(File(noBackupFilesDir, "stage.v1"), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
+    internal val ownAvatars by lazy { OwnAvatarCache(File(noBackupFilesDir, "own-avatars")) }
     internal val appearance by lazy {
         ThemePreferenceController(
             scope = appearanceScope,

@@ -1,17 +1,28 @@
 package io.github.ts3mobile.app.identity
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,9 +34,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.ui.AppIcon
 import io.github.ts3mobile.app.ui.InputDialog
 import io.github.ts3mobile.app.ui.SettingsSection
 import io.github.ts3mobile.app.ui.UiIcon
@@ -140,26 +158,37 @@ internal fun IdentitySecuritySection(
     var confirmHighTarget by remember { mutableStateOf(false) }
 
     val canStart = canRaise && !otherBusy && !state.active && useState == IdentityUseState.IDLE
+    val presets = SECURITY_PRESETS.filter { it > currentLevel }
 
-    SettingsSection(stringResource(R.string.identity_security_section_title), UiIcon.Shield) {
-        Text(
-            stringResource(R.string.identity_security_section_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    SettingsSection(
+        title = stringResource(R.string.identity_security_section_title),
+        icon = UiIcon.Shield,
+        infoTitle = stringResource(R.string.identity_security_section_title),
+        infoBody = stringResource(R.string.identity_security_section_description),
+    ) {
         if (!canRaise) {
             IdentityStatusLine(R.string.identity_security_max_reached, UiIcon.Check)
         } else if (state.active) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Text(
-                stringResource(
-                    R.string.identity_security_progress,
-                    state.currentLevel.coerceAtLeast(currentLevel),
-                    state.targetLevel,
-                    state.hashesChecked,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape))
+                    Text(
+                        stringResource(
+                            R.string.identity_security_progress,
+                            state.currentLevel.coerceAtLeast(currentLevel),
+                            state.targetLevel,
+                            state.hashesChecked,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
             if (state.status == IdentitySecurityStatus.SAVING) {
                 IdentityStatusLine(R.string.identity_security_saving, UiIcon.Info)
             } else {
@@ -186,39 +215,76 @@ internal fun IdentitySecuritySection(
                 }
             }
         } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SECURITY_PRESETS.filter { it > currentLevel }.forEach { preset ->
-                    FilterChip(
-                        selected = selectedTarget == preset,
-                        onClick = { selectedTarget = preset },
-                        enabled = canStart,
-                        label = { Text(stringResource(R.string.identity_security_level_chip, preset)) },
-                    )
+            if (presets.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val useFlow = LocalDensity.current.fontScale > 1.35f || maxWidth < 290.dp
+                    if (useFlow) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            presets.forEach { preset ->
+                                SecurityPresetPill(
+                                    label = stringResource(R.string.identity_security_level_chip, preset),
+                                    selected = selectedTarget == preset,
+                                    enabled = canStart,
+                                    onSelect = { selectedTarget = preset },
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            presets.forEach { preset ->
+                                SecurityPresetPill(
+                                    label = stringResource(R.string.identity_security_level_chip, preset),
+                                    selected = selectedTarget == preset,
+                                    enabled = canStart,
+                                    modifier = Modifier.weight(1f),
+                                    onSelect = { selectedTarget = preset },
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                OutlinedButton(
-                    onClick = { selectedTarget = (selectedTarget - 1).coerceAtLeast(minTarget) },
-                    enabled = canStart && selectedTarget > minTarget,
-                ) { Text("−") }
-                Text(
-                    stringResource(R.string.identity_security_target_label, selectedTarget),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(
-                    onClick = {
-                        selectedTarget = (selectedTarget + 1).coerceAtMost(Ts3IdentitySecurityImprover.MAX_TARGET_LEVEL)
-                    },
-                    enabled = canStart && selectedTarget < Ts3IdentitySecurityImprover.MAX_TARGET_LEVEL,
-                ) { Text("+") }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = { selectedTarget = (selectedTarget - 1).coerceAtLeast(minTarget) },
+                        enabled = canStart && selectedTarget > minTarget,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(40.dp),
+                    ) { Text("−", style = MaterialTheme.typography.titleMedium) }
+                    Text(
+                        stringResource(R.string.identity_security_target_label, selectedTarget),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            selectedTarget = (selectedTarget + 1).coerceAtMost(Ts3IdentitySecurityImprover.MAX_TARGET_LEVEL)
+                        },
+                        enabled = canStart && selectedTarget < Ts3IdentitySecurityImprover.MAX_TARGET_LEVEL,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(40.dp),
+                    ) { Text("+", style = MaterialTheme.typography.titleMedium) }
+                }
             }
             if (selectedTarget > HIGH_LEVEL_WARNING_THRESHOLD) {
                 Text(
@@ -271,6 +337,51 @@ internal fun IdentitySecuritySection(
 }
 
 @Composable
+private fun SecurityPresetPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+) {
+    val palette = MaterialTheme.colorScheme
+    val alpha = if (enabled) 1f else 0.48f
+    val contentColor = (if (selected) palette.onPrimaryContainer else palette.onSurface).copy(alpha = alpha)
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = if (selected) palette.primaryContainer else palette.surface,
+        contentColor = contentColor,
+        border =
+            BorderStroke(
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) palette.primary.copy(alpha = alpha) else palette.outlineVariant,
+            ),
+    ) {
+        Row(
+            Modifier
+                .heightIn(min = 40.dp)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        ) {
+            if (selected) {
+                AppIcon(UiIcon.Check, null, Modifier.size(14.dp), tint = palette.primary.copy(alpha = alpha))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SecurityOutcomeLine(state: IdentitySecurityState) {
     val (text, icon, error) =
         when (state.status) {
@@ -283,7 +394,7 @@ private fun SecurityOutcomeLine(state: IdentitySecurityState) {
             IdentitySecurityStatus.FAILED -> {
                 val res =
                     when (state.failure) {
-                        IdentityFailure.BUSY -> R.string.identity_disconnect_first
+                        IdentityFailure.BUSY -> R.string.identity_disconnect_to_modify
                         else -> R.string.identity_store_failed
                     }
                 Triple(stringResource(res), UiIcon.Info, true)
@@ -293,7 +404,7 @@ private fun SecurityOutcomeLine(state: IdentitySecurityState) {
     val tint = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            io.github.ts3mobile.app.ui.AppIcon(icon, null, Modifier, tint)
+            AppIcon(icon, null, Modifier.size(16.dp), tint)
             Text(text, style = MaterialTheme.typography.titleSmall, color = tint)
         }
     }

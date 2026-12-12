@@ -1,6 +1,5 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -132,39 +130,31 @@ private fun AudioRouteMenu(
                 AppIcon(UiIcon.ChevronDown, null, Modifier.size(13.dp), tint = contentColor.copy(alpha = 0.78f))
             }
         }
-        val menuBg = if (onDarkStage) StageMenuBackground else MaterialTheme.colorScheme.surfaceContainer
-        val menuBorder = if (onDarkStage) StageMenuBorder else MaterialTheme.colorScheme.outlineVariant
-        val itemInk = if (onDarkStage) StageInk else MaterialTheme.colorScheme.onSurface
-        val checkTint = if (onDarkStage) StageAccent else MaterialTheme.colorScheme.primary
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = UnifiedMenuShape,
-            containerColor = menuBg,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, menuBorder),
-        ) {
-            routing.routes.forEach { route ->
-                val selected = route.id == routing.selectedRouteId
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            route.resolveLabel(LocalContext.current),
-                            color = if (selected) checkTint else itemInk,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onRouteSelected(route.id)
-                    },
-                    leadingIcon = {
-                        if (selected) AppIcon(UiIcon.Check, null, tint = checkTint) else Spacer(Modifier.size(20.dp))
-                    },
-                )
+        val itemInk = MaterialTheme.colorScheme.onSurface
+        val checkTint = MaterialTheme.colorScheme.primary
+        if (expanded) {
+            SessionSheet(stringResource(R.string.audio_device_output_title), { expanded = false }) {
+                routing.routes.forEach { route ->
+                    val selected = route.id == routing.selectedRouteId
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                route.resolveLabel(LocalContext.current),
+                                color = if (selected) checkTint else itemInk,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onRouteSelected(route.id)
+                        },
+                        leadingIcon = {
+                            if (selected) AppIcon(UiIcon.Check, null, tint = checkTint) else Spacer(Modifier.size(20.dp))
+                        },
+                    )
+                }
             }
         }
     }

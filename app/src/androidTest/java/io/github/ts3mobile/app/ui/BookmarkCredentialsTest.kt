@@ -113,7 +113,9 @@ class BookmarkCredentialsTest {
         openEdit()
         field("Port").performTextReplacement("9988")
         save()
-        rule.onNodeWithText("Bookmark operation failed. Saved bookmarks were kept. Please try again.").performScrollTo().assertIsDisplayed()
+        rule.onNode(
+            hasText("Bookmark operation failed. Saved bookmarks were kept. Please try again.") and hasAnyAncestor(isDialog()),
+        ).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Cancel").performClick()
         rule.runOnIdle {
             assertEquals(original, fixture.bookmarks.value.entries.single())
@@ -126,7 +128,8 @@ class BookmarkCredentialsTest {
         UiFixture(connected).apply { bookmarks.value = BookmarkState(listOf(original), loading = false) }
 
     private fun openEdit() {
-        rule.onNodeWithText("Choose a saved server").performScrollTo().performClick()
+        rule.onNodeWithText("Bookmarks").performScrollTo().performClick()
+        rule.onNodeWithText("All bookmarks").performScrollTo().performClick()
         editStudio()
     }
 
@@ -144,7 +147,8 @@ class BookmarkCredentialsTest {
         expected: ServerConfig,
     ) {
         rule.onNodeWithText("Close").performClick()
-        rule.onNodeWithText("Choose a saved server").performScrollTo().performClick()
+        rule.onNodeWithText("Bookmarks").performScrollTo().performClick()
+        rule.onNodeWithText("All bookmarks").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Connect to Studio").performScrollTo().performClick()
         rule.runOnIdle {
             val viewModels = ViewModelStore()

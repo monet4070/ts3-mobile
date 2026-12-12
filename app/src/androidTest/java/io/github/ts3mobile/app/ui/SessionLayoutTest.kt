@@ -14,8 +14,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,9 +46,20 @@ class SessionLayoutTest {
         val fixture = UiFixture()
         rule.setContent { fixture.Render() }
         rule.onNodeWithText("Connect").assertIsDisplayed()
-        rule.onNodeWithText("Choose a saved server").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Bookmarks").assertIsDisplayed().performClick()
+        rule.onNodeWithText("All bookmarks").assertIsDisplayed().performClick()
         rule.onNodeWithText("Add bookmark").assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, fixture.connects) }
+    }
+
+    @Test fun narrowConnectionTabsKeepWholeWordsWhenTheActionChanges() {
+        val fixture = UiFixture()
+        rule.setContent { Box(Modifier.width(360.dp)) { fixture.Render(showInvite = true) } }
+        assertTextFits("Recent")
+        rule.onNodeWithText("Bookmarks").performScrollTo().performClick()
+        assertTextFits("Bookmarks")
+        assertTextFits("Recent")
+        assertTextFits("All bookmarks")
     }
 
     @Test fun sessionShortcutsReleasePttBeforeOpeningTheirDialogs() {
@@ -86,6 +97,7 @@ class SessionLayoutTest {
             Box(Modifier.width(320.dp).height(640.dp)) { fixture.Render(fontScale = 1.8f) }
         }
         assertTextFits("Disconnect")
+        assertTextFits("Push to talk")
         rule.onNodeWithContentDescription("More options").assertIsDisplayed().performClick()
         rule.onNodeWithText("Settings").performClick()
         rule.onNodeWithText("Diagnostics").performScrollTo().performClick()
@@ -105,6 +117,19 @@ class SessionLayoutTest {
         rule.runOnIdle { assertEquals(1, fixture.disconnects) }
     }
 
+    @Test fun chineseLargeTextPttFitsAndOnlyConfirmedVoiceShowsTalking() {
+        val fixture = UiFixture(connected = true)
+        rule.setContent { Box(Modifier.width(320.dp).height(640.dp)) { fixture.Render(fontScale = 1.8f, locale = "zh-CN") } }
+        assertTextFits("按住说话")
+        rule.onNodeWithContentDescription("按住说话").performTouchInput { down(center) }
+        assertTextFits("准备发言")
+        rule.onNodeWithText("正在说话").assertDoesNotExist()
+        rule.runOnIdle { fixture.state.value = fixture.state.value.copy(isTransmitting = true) }
+        assertTextFits("正在说话")
+        rule.onNodeWithText("正在说话").performTouchInput { cancel() }
+        rule.runOnIdle { assertEquals(listOf(true, false), fixture.transmission) }
+    }
+
     @Test fun narrowMicrophoneSelectorUsesItsActualAvailableWidth() {
         val fixture = UiFixture(connected = true)
         rule.setContent { Box(Modifier.width(320.dp)) { fixture.Render() } }
@@ -121,8 +146,8 @@ class SessionLayoutTest {
         rule.setContent { fixture.Render(locale = "zh-CN") }
         val usesMenu = rule.onAllNodesWithText("关闭").fetchSemanticsNodes().isEmpty()
         if (usesMenu) rule.onNodeWithText("音量门控").assertIsDisplayed().performClick()
-        listOf("关闭", "按住", "常开", "音量门控").forEach { assertTextFits(it, inPopup = usesMenu) }
-        savePreview("session-gate-zh", inPopup = usesMenu)
+        listOf("关闭", "按住", "常开", "音量门控").forEach { assertTextFits(it, inSheet = usesMenu) }
+        savePreview("session-gate-zh", inSheet = usesMenu)
     }
 
     @Test fun liveSpeakerRailReflectsActiveVoiceAndOwnTransmission() {
@@ -188,12 +213,12 @@ class SessionLayoutTest {
 
     private fun assertTextFits(
         text: String,
-        inPopup: Boolean = false,
+        inSheet: Boolean = false,
     ) {
         val layouts = mutableListOf<TextLayoutResult>()
         val node =
-            if (inPopup) {
-                rule.onNode(hasText(text) and hasAnyAncestor(isPopup()), useUnmergedTree = true)
+            if (inSheet) {
+                rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag("session_sheet")), useUnmergedTree = true)
             } else {
                 rule.onNodeWithText(text, useUnmergedTree = true)
             }
@@ -218,11 +243,11 @@ class SessionLayoutTest {
 
     private fun savePreview(
         name: String,
-        inPopup: Boolean = false,
+        inSheet: Boolean = false,
     ) {
         val output = File(rule.activity.getExternalFilesDir(null), "ui-previews").apply { mkdirs() }
         File(output, "$name.png").outputStream().use {
-            val node = if (inPopup) rule.onNode(isPopup()) else rule.onRoot()
+            val node = if (inSheet) rule.onNode(hasTestTag("session_sheet")) else rule.onRoot()
             check(node.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
         }
     }

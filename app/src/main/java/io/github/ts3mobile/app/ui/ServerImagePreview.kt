@@ -90,7 +90,12 @@ internal class ServerImagePreviewScope(private val handle: () -> ServerImages?) 
     }
 
     suspend fun loadAvatar(image: ServerImage.Avatar): Bitmap? =
-        cachedAvatar(image) ?: (cache.load(image, handle) as? ImagePreviewResult.Ready)?.bitmap
+        cachedAvatar(image) ?: (cache.load(image, automatic = true, handle = handle) as? ImagePreviewResult.Ready)?.bitmap
+
+    fun cachedIcon(image: ServerImage.Icon): Bitmap? = cache.cached(image, handle)
+
+    suspend fun loadIcon(image: ServerImage.Icon): Bitmap? =
+        cachedIcon(image) ?: (cache.load(image, automatic = true, handle = handle) as? ImagePreviewResult.Ready)?.bitmap
 
     @Composable
     fun Show(snapshot: SessionSnapshot) {
@@ -100,7 +105,7 @@ internal class ServerImagePreviewScope(private val handle: () -> ServerImages?) 
             return
         }
         var result by remember(chosen) { mutableStateOf<ImagePreviewResult?>(null) }
-        LaunchedEffect(chosen) { result = cache.load(chosen.image, handle) }
+        LaunchedEffect(chosen) { result = cache.load(chosen.image, handle = handle) }
         val title = imagePreviewTitle(chosen.target)
         InputDialog(
             onDismissRequest = { selection = null },
@@ -162,10 +167,12 @@ internal sealed interface ImagePreviewResult {
 }
 
 internal class ServerImagePreviewCache(private val now: () -> Long = System::nanoTime) {
-    private val mutex = Mutex()
+    private val automaticLoads = Mutex()
+    private val manualLoads = Mutex()
     private val cacheLock = Any()
-    private val bitmaps = LruCache<ServerImage, Bitmap>(16)
-    private val failures = LruCache<ServerImage, Long>(32)
+    private val iconBitmaps = byteBudgetLru(MAX_ICON_CACHE_BYTES)
+    private val avatarBitmaps = byteBudgetLru(MAX_AVATAR_CACHE_BYTES)
+    private val failures = LruCache<ServerImage, Long>(MAX_FAILURE_ENTRIES)
     private var owner: ServerImages? = null
 
     fun cached(
@@ -174,7 +181,7 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
     ): Bitmap? {
         val current = handle() ?: return null
         return synchronized(cacheLock) {
-            if (owner == current) bitmaps.get(image) else null
+            if (owner == current) bucketFor(image).get(image) else null
         }
     }
 
@@ -187,25 +194,26 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
         synchronized(cacheLock) {
             selectOwner(images)
             failures.remove(image)
-            bitmaps.put(image, bitmap)
+            avatarBitmaps.put(image, bitmap)
         }
         return true
     }
 
     suspend fun load(
         image: ServerImage,
+        automatic: Boolean = false,
         handle: () -> ServerImages?,
     ): ImagePreviewResult =
-        mutex.withLock {
+        (if (automatic) automaticLoads else manualLoads).withLock {
             val images = handle() ?: return@withLock ImagePreviewResult.Unavailable
             val cachedHit =
                 synchronized(cacheLock) {
                     selectOwner(images)
-                    bitmaps.get(image)
+                    bucketFor(image).get(image)
                 }
             if (cachedHit != null) return@withLock ImagePreviewResult.Ready(cachedHit)
             if (failures.get(image)?.let { now() - it < FAILURE_COOLDOWN } == true) return@withLock ImagePreviewResult.Unavailable
-            val result = images.download(image)
+            val result = if (automatic) images.downloadAutomatic(image) else images.download(image)
             if (handle() != images) return@withLock ImagePreviewResult.Unavailable
             cached(image, handle)?.let { return@withLock ImagePreviewResult.Ready(it) }
             if (result is ChannelFileResult.Failed) {
@@ -222,14 +230,21 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
             }
             failures.remove(image)
             synchronized(cacheLock) {
-                if (owner == images) bitmaps.put(image, bitmap)
+                if (owner == images) bucketFor(image).put(image, bitmap)
             }
             ImagePreviewResult.Ready(bitmap)
         }
 
+    private fun bucketFor(image: ServerImage): LruCache<ServerImage, Bitmap> =
+        when (image) {
+            is ServerImage.Icon -> iconBitmaps
+            is ServerImage.Avatar -> avatarBitmaps
+        }
+
     private fun selectOwner(images: ServerImages) {
         if (owner == images) return
-        bitmaps.evictAll()
+        iconBitmaps.evictAll()
+        avatarBitmaps.evictAll()
         failures.evictAll()
         owner = images
     }
@@ -249,7 +264,18 @@ internal class ServerImagePreviewCache(private val now: () -> Long = System::nan
     }
 
     private companion object {
+        const val MAX_ICON_CACHE_BYTES = 1 * 1024 * 1024
+        const val MAX_AVATAR_CACHE_BYTES = 4 * 1024 * 1024
+        const val MAX_FAILURE_ENTRIES = 64
         val STATIC_TYPES = setOf("image/png", "image/jpeg")
         val FAILURE_COOLDOWN = TimeUnit.SECONDS.toNanos(10)
+
+        fun byteBudgetLru(maxBytes: Int): LruCache<ServerImage, Bitmap> =
+            object : LruCache<ServerImage, Bitmap>(maxBytes) {
+                override fun sizeOf(
+                    key: ServerImage,
+                    value: Bitmap,
+                ): Int = value.allocationByteCount.coerceAtLeast(1)
+            }
     }
 }

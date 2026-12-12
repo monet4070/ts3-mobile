@@ -22,7 +22,7 @@ class RememberedConnectionTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun unknownVersionsAreRejected() {
-        RememberedConnectionCodec.decode(byteArrayOf(0, 0, 0, 2))
+        RememberedConnectionCodec.decode(byteArrayOf(0, 0, 0, 4))
     }
 
     @Test fun startupRestoresAllFourFields() {
@@ -46,5 +46,31 @@ class RememberedConnectionTest {
                 .restoreRememberedConnection(saved, ConnectionFormEdits(host = true))
         assertEquals("other.example.com", form.host)
         assertEquals("", form.password)
+    }
+
+    @Test fun remembersTheExtraIdentityOnlyForTheSavedEndpoint() {
+        val bound = saved.copy(identityProfileId = "fixture-profile")
+        val decoded = RememberedConnectionCodec.decode(RememberedConnectionCodec.encode(bound))
+        assertEquals(bound, decoded)
+        assertEquals("fixture-profile", ConnectionFormState().restoreRememberedConnection(decoded, ConnectionFormEdits()).identityProfileId)
+        val edited = ConnectionFormState(host = "other.example.invalid")
+        assertEquals(null, edited.restoreRememberedConnection(decoded, ConnectionFormEdits(host = true)).identityProfileId)
+    }
+
+    @Test fun clearingTheIdentityBeforeDiskLoadKeepsTheOtherRestoredFields() {
+        val bound = saved.copy(identityProfileId = "fixture-profile")
+        val form = ConnectionFormState().restoreRememberedConnection(bound, ConnectionFormEdits(identityProfile = true))
+        assertEquals(saved, form.toRememberedConnection())
+    }
+
+    @Test fun remembersDefaultChannelOnlyForTheSavedEndpoint() {
+        val withChannel = saved.copy(identityProfileId = "fixture-profile", defaultChannelId = 42)
+        val decoded = RememberedConnectionCodec.decode(RememberedConnectionCodec.encode(withChannel))
+        assertEquals(withChannel, decoded)
+        assertEquals(42, ConnectionFormState().restoreRememberedConnection(decoded, ConnectionFormEdits()).defaultChannelId)
+        val channelOnly = saved.copy(defaultChannelId = 9)
+        assertEquals(channelOnly, RememberedConnectionCodec.decode(RememberedConnectionCodec.encode(channelOnly)))
+        val edited = ConnectionFormState(host = "other.example.invalid")
+        assertEquals(null, edited.restoreRememberedConnection(decoded, ConnectionFormEdits(host = true)).defaultChannelId)
     }
 }

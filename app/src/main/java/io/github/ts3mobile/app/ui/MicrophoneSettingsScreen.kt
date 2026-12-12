@@ -2,14 +2,18 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,9 +29,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
@@ -56,6 +63,7 @@ internal fun MicrophoneSettingsScreen(
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit = {},
     onAudioInputSelected: (Int) -> Unit = {},
     trialController: MicrophoneTrialController? = null,
+    searchTarget: Int? = null,
 ) {
     val commit by rememberUpdatedState(onCommit)
     DisposableEffect(Unit) { onDispose { commit() } }
@@ -78,7 +86,7 @@ internal fun MicrophoneSettingsScreen(
             SettingsSection(
                 title = stringResource(R.string.microphone_trial_and_gate_title),
                 icon = UiIcon.Activity,
-                modifier = Modifier.testTag("microphone_gate_section"),
+                modifier = Modifier.testTag("microphone_gate_section").searchTarget(searchTarget == R.string.microphone_gate_threshold),
                 infoTitle = stringResource(R.string.microphone_trial_title),
                 infoBody = stringResource(R.string.microphone_trial_description),
             ) {
@@ -94,93 +102,109 @@ internal fun MicrophoneSettingsScreen(
                     },
                     onThresholdCommit = onCommit,
                 )
-                Text(
-                    stringResource(R.string.microphone_gate_visual_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-            SettingsSection(stringResource(R.string.microphone_mode_section_title), UiIcon.Mic) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MicrophoneMode.entries.forEach { mode ->
-                        val selected = state.microphoneMode == mode
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            contentColor =
-                                if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            border =
-                                BorderStroke(
-                                    if (selected) 1.5.dp else 1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                        ) {
-                            Text(
-                                text = stringResource(mode.settingsLabelResource),
-                                modifier =
-                                    Modifier
-                                        .heightIn(min = 40.dp)
-                                        .selectable(selected = selected, role = Role.RadioButton) { onMicrophoneModeChanged(mode) }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+            SettingsSection(
+                stringResource(R.string.microphone_mode_section_title),
+                UiIcon.Mic,
+                Modifier.searchTarget(searchTarget == R.string.microphone_mode_section_title),
+            ) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stacked = LocalDensity.current.fontScale > 1.35f || maxWidth < 280.dp
+                    if (stacked) {
+                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MicrophoneMode.entries.forEach { mode ->
+                                SettingsOptionCard(
+                                    title = stringResource(mode.settingsLabelResource),
+                                    selected = state.microphoneMode == mode,
+                                    onSelect = { onMicrophoneModeChanged(mode) },
+                                )
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MicrophoneMode.entries.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { mode ->
+                                        MicrophoneModePill(
+                                            label = stringResource(mode.settingsLabelResource),
+                                            selected = state.microphoneMode == mode,
+                                            modifier = Modifier.weight(1f),
+                                            onSelect = { onMicrophoneModeChanged(mode) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             MicrophoneInputSection(state, onAudioInputSelected)
-            SettingsSection(volumeLabel, UiIcon.Mic) {
+            SettingsSection(
+                title = volumeLabel,
+                modifier = Modifier.searchTarget(searchTarget == R.string.microphone_input_volume),
+                icon = UiIcon.Mic,
+                infoTitle = volumeLabel,
+                infoBody = stringResource(R.string.microphone_gain_info),
+            ) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.microphone_volume_value, settings.volumePercent),
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.align(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    ) {
+                        Text(
+                            stringResource(R.string.microphone_volume_value, settings.volumePercent),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                     if (settings.volumePercent != 100) {
                         OutlinedButton(
                             onClick = {
                                 onChange(MicrophonePreferenceField.VOLUME, settings.copy(volumePercent = 100))
                                 onCommit()
                             },
+                            shape = CircleShape,
                             modifier = Modifier.align(Alignment.CenterVertically),
                         ) {
                             Text(stringResource(R.string.microphone_volume_reset_100))
                         }
                     }
                 }
-                MicrophoneInputVolumeSlider(
-                    volumePercent = settings.volumePercent,
-                    onVolumeChanged = { onChange(MicrophonePreferenceField.VOLUME, settings.copy(volumePercent = it)) },
-                    onCommit = onCommit,
-                )
-                Text(
-                    stringResource(R.string.microphone_gain_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MicrophoneInputVolumeSlider(
+                        volumePercent = settings.volumePercent,
+                        onVolumeChanged = { onChange(MicrophonePreferenceField.VOLUME, settings.copy(volumePercent = it)) },
+                        onCommit = onCommit,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("0%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("100%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("200%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            SettingsSection(stringResource(R.string.microphone_processing_title), UiIcon.Sliders) {
+            SettingsSection(
+                title = stringResource(R.string.microphone_processing_title),
+                icon = UiIcon.Sliders,
+                infoTitle = stringResource(R.string.microphone_processing_title),
+                infoBody = stringResource(R.string.microphone_processing_info),
+            ) {
                 SettingsToggleRow(
                     title = stringResource(R.string.microphone_noise_suppression),
+                    modifier = Modifier.searchTarget(searchTarget == R.string.microphone_noise_suppression),
                     checked = settings.noiseSuppression,
                     onCheckedChange = { onChange(MicrophonePreferenceField.NOISE_SUPPRESSION, settings.copy(noiseSuppression = it)) },
-                    detail = stringResource(R.string.microphone_noise_suppression_summary),
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsToggleRow(
                     title = stringResource(R.string.microphone_echo_cancellation),
+                    modifier = Modifier.searchTarget(searchTarget == R.string.microphone_echo_cancellation),
                     checked = settings.echoCancellation,
                     onCheckedChange = { onChange(MicrophonePreferenceField.ECHO_CANCELLATION, settings.copy(echoCancellation = it)) },
                     detail =
@@ -218,6 +242,46 @@ internal fun MicrophoneSettingsScreen(
             },
             dismissButton = { FeatureAction(UiIcon.Close, stringResource(R.string.action_cancel), { confirmReset = false }) },
         )
+    }
+}
+
+@Composable
+private fun MicrophoneModePill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+) {
+    val palette = MaterialTheme.colorScheme
+    val contentColor = if (selected) palette.onPrimaryContainer else palette.onSurface
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = if (selected) palette.primaryContainer else palette.surface,
+        contentColor = contentColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) palette.primary else palette.outlineVariant),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            if (selected) {
+                AppIcon(UiIcon.Check, null, Modifier.size(14.dp), tint = palette.primary)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

@@ -1,14 +1,10 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.settings.PlaybackPreferenceState
@@ -37,31 +33,36 @@ internal fun PlaybackProfileSection(
     onSelect: (ReceiveDelayProfile) -> Unit,
     onRetry: () -> Unit,
 ) {
+    val interactive = state.profile != null && !state.busy
     SettingsSection(
-        stringResource(R.string.playback_profile_title),
-        UiIcon.Headphones,
+        title = stringResource(R.string.playback_profile_title),
+        icon = UiIcon.Headphones,
+        infoTitle = stringResource(R.string.playback_profile_title),
+        infoBody = stringResource(R.string.playback_profile_info),
     ) {
+        SettingsSegmentedChoice(
+            options =
+                listOf(
+                    SettingsSegmentedOption(
+                        label = stringResource(R.string.playback_profile_stability),
+                        selected = state.profile == ReceiveDelayProfile.STABILITY,
+                        enabled = interactive,
+                        onSelect = { onSelect(ReceiveDelayProfile.STABILITY) },
+                    ),
+                    SettingsSegmentedOption(
+                        label = stringResource(R.string.playback_profile_balanced),
+                        selected = state.profile == ReceiveDelayProfile.BALANCED,
+                        enabled = interactive,
+                        onSelect = { onSelect(ReceiveDelayProfile.BALANCED) },
+                    ),
+                ),
+            modifier = Modifier.guideAnchor(GuideAnchor.PLAYBACK_PROFILE),
+        )
         Text(
             stringResource(R.string.playback_settings_lifetime),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(Modifier.selectableGroup().guideAnchor(GuideAnchor.PLAYBACK_PROFILE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaybackProfileOption(
-                R.string.playback_profile_stability,
-                R.string.playback_profile_stability_summary,
-                state,
-                ReceiveDelayProfile.STABILITY,
-                onSelect,
-            )
-            PlaybackProfileOption(
-                R.string.playback_profile_balanced,
-                R.string.playback_profile_balanced_summary,
-                state,
-                ReceiveDelayProfile.BALANCED,
-                onSelect,
-            )
-        }
         when {
             state.busy ->
                 FeatureNotice(
@@ -75,17 +76,6 @@ internal fun PlaybackProfileSection(
             state.failed -> FeatureNotice(UiIcon.Info, stringResource(R.string.playback_write_failed), error = true)
         }
     }
-}
-
-@Composable
-private fun PlaybackProfileOption(
-    title: Int,
-    summary: Int,
-    state: PlaybackPreferenceState,
-    profile: ReceiveDelayProfile,
-    onSelect: (ReceiveDelayProfile) -> Unit,
-) {
-    PlaybackRadioOption(title, summary, state.profile == profile, state.profile != null && !state.busy) { onSelect(profile) }
 }
 
 @Composable

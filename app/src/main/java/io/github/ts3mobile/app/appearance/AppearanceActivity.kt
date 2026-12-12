@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
+import io.github.ts3mobile.app.ui.ServiceLiveMicrophoneHost
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 
@@ -24,8 +25,10 @@ class AppearanceActivity : ComponentActivity() {
         val preferences = (application as Ts3MobileApplication).appearance
         setContent {
             ApplicationTheme {
-                val state by preferences.state.collectAsStateWithLifecycle()
-                AppearanceScreen(state, preferences::select, preferences::retry, preferences::reset, ::finish)
+                ServiceLiveMicrophoneHost {
+                    val state by preferences.state.collectAsStateWithLifecycle()
+                    AppearanceScreen(state, preferences::select, preferences::retry, preferences::reset, ::finish)
+                }
             }
         }
     }

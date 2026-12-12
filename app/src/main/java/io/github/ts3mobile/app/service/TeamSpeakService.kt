@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
@@ -32,6 +33,7 @@ import io.github.ts3mobile.app.settings.MicrophonePreferenceField
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.app.settings.microphonePreferenceStore
+import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.audio.opus.AudioDeviceRouter
 import io.github.ts3mobile.audio.opus.AudioRoutingState
 import io.github.ts3mobile.audio.opus.MicrophoneSettings
@@ -70,11 +72,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override val sessionGeneration = SessionGeneration()
     override val mutableState = MutableStateFlow(TeamSpeakServiceState())
     override val networkAvailable = MutableStateFlow(false)
+
+    @Volatile private var appVisible = false
     private val state = mutableState.asStateFlow()
     private val binder = SessionBinder()
     private lateinit var chatController: SessionChatController
     private lateinit var sessionControls: SessionControlsController
     private lateinit var channelActions: SessionChannelActions
+    private lateinit var moderationActions: SessionModerationActions
     private lateinit var connectionCoordinator: ConnectionCoordinator
 
     private lateinit var identities: IdentityRepository
@@ -158,6 +163,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             }
         channelActions = SessionChannelActions(state)
+        moderationActions = SessionModerationActions(state)
         val playbackStatus =
             PlaybackStatusController(
                 mutableState,
@@ -325,6 +331,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 }
                 val fromInvite = intent.getBooleanExtra(EXTRA_FROM_INVITE, false)
                 val requireIdle = fromInvite || intent.getBooleanExtra(EXTRA_REQUIRE_IDLE, false)
+                val identityProfileId = intent.getStringExtra(EXTRA_IDENTITY_PROFILE_ID)?.takeIf { it.isNotBlank() }
                 if (requireIdle && !mutableState.value.status.phase.allowsOfflineActions) {
                     rejectConnectionStart(R.string.status_disconnected, startId)
                     return START_NOT_STICKY
@@ -335,7 +342,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                     return START_NOT_STICKY
                 }
                 sessionDiagnostics.record(DiagnosticEventKind.CONNECT_REQUESTED)
-                if (connectionCoordinator.beginConnection(config, rememberEndpoint = !fromInvite)) {
+                if (connectionCoordinator.beginConnection(config, rememberEndpoint = !fromInvite, identityProfileId = identityProfileId)) {
                     notifications.startConnecting(config.host)
                 } else {
                     // A bound Service survives stopSelfResult; satisfy the promotion deadline
@@ -405,6 +412,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         sessionDiagnostics.close()
         sessionControls.close()
         channelActions.close()
+        moderationActions.close()
         clearQuickTile()
         requestQuickTileRefresh()
         pokeAlerts.close()
@@ -440,6 +448,10 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override fun refreshDiagnostics() {
         val snapshot = diagnosticsRecorder.snapshot()
         mutableState.update { current -> current.copy(diagnostics = snapshot) }
+    }
+
+    override fun refreshDiagnosticsOnTick() {
+        if (appVisible) refreshDiagnostics()
     }
 
     override fun updateNotification() {
@@ -537,6 +549,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     override suspend fun createIdentity(): String = identities.getOrCreateForConnection()
 
+    override suspend fun createIdentity(identityProfileId: String?): String =
+        if (identityProfileId.isNullOrBlank()) {
+            identities.getOrCreateForConnection()
+        } else {
+            (application as Ts3MobileApplication).identityProfiles.readMaterialForConnection(identityProfileId)
+        }
+
     override fun startAudioRouting() = audioRouter.start()
 
     override fun stopAudioRouting() {
@@ -571,6 +590,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override fun attachMicrophoneTo(session: Ts3SessionClient) {
         sessionControls.attach(session)
         channelActions.attach(session)
+        moderationActions.attach(session)
         microphoneController.attachTo(session)
     }
 
@@ -580,8 +600,17 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
     override fun invalidateFloatingPtt() {
         val preparation = connectedPtt ?: return
+        val movedByServer = mutableState.value.microphonePausedByServerMove
         microphoneController.disarmFloatingPtt()
-        mainHandler.post { if (!destroyed && preparation.isActive) preparation.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED) }
+        mainHandler.post {
+            if (!destroyed && preparation.isActive) {
+                preparation.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED)
+                if (movedByServer) {
+                    val localized = wrapAppLocaleContext(this)
+                    Toast.makeText(localized, localized.getString(R.string.ptt_closed_channel_changed), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     override fun reconcileMicrophone() {
@@ -775,13 +804,17 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             get() = this@TeamSpeakService.state
 
         fun setAppVisible(visible: Boolean) {
+            appVisible = visible
             microphoneTrial.setVisible(visible)
             pokeAlerts.setAppVisible(visible)
             privateMessageAlerts.setAppVisible(visible)
             audioFeedback.setAppVisible(visible)
             if (visible) refreshMicrophonePermission()
             microphoneController.setAppVisible(visible)
-            if (visible) backgroundRuntime.refresh()
+            if (visible) {
+                backgroundRuntime.refresh()
+                refreshDiagnostics()
+            }
         }
 
         val microphoneTrialState: StateFlow<MicrophoneTrialState> get() = microphoneTrial.state
@@ -860,10 +893,30 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
         suspend fun loadChannelDetails(channelId: Int) = channelActions.loadChannelDetails(channelId)
 
+        suspend fun loadClientDetails(clientId: Int) = channelActions.loadClientDetails(clientId)
+
         suspend fun setTalkPowerRequest(
             requested: Boolean,
             message: String,
         ) = channelActions.setTalkPowerRequest(requested, message)
+
+        internal fun moderationCallbacks(
+            attempt: Long,
+            participants: List<io.github.ts3mobile.protocol.Ts3Participant>,
+        ): io.github.ts3mobile.app.ui.ModerationCallbacks {
+            fun sessionCurrent() = !sessionGeneration.isDisconnectRequested && connectionCoordinator.isChatAttemptCurrent(attempt)
+
+            fun targetCurrent(id: Int): Boolean {
+                val expected = participants.firstOrNull { it.id == id } ?: return false
+                return sessionCurrent() && state.value.snapshot.participants.any { it.matchesModerationTarget(expected) }
+            }
+            return io.github.ts3mobile.app.ui.ModerationCallbacks(
+                moveClient = { request -> moderationActions.moveClient(request) { targetCurrent(request.clientId) } },
+                setClientTalker = { request -> moderationActions.setClientTalker(request) { targetCurrent(request.clientId) } },
+                kickClient = { request -> moderationActions.kickClient(request) { targetCurrent(request.clientId) } },
+                createTemporaryChannel = { request -> moderationActions.createTemporaryChannel(request, ::sessionCurrent) },
+            )
+        }
 
         fun setMicrophoneSettings(settings: MicrophoneSettings) = microphonePreferences.replace(settings)
 
@@ -887,11 +940,12 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 microphoneController.setMode(mode)
                 return
             }
+            val visit = VoiceVisit(mutableState.value)
             microphoneTrial.stop()
             serviceScope.launch {
                 val released = microphoneTrial.stopAndAwait()
                 mainHandler.post {
-                    if (destroyed || requestId != pendingModeRequestId) return@post
+                    if (destroyed || requestId != pendingModeRequestId || !visit.matches(mutableState.value)) return@post
                     if (released) {
                         microphoneController.setMode(mode)
                     } else {
@@ -921,6 +975,8 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
 
         internal fun currentChannelFiles() = connectionCoordinator.currentChannelFiles()
 
+        internal fun chatImageFiles(binding: io.github.ts3mobile.app.chat.ChatBinding) = connectionCoordinator.chatImageFiles(binding)
+
         internal fun currentServerImages(expectedToken: String) = connectionCoordinator.currentServerImages(expectedToken)
 
         internal fun currentOwnAvatar(expectedToken: String) = connectionCoordinator.currentOwnAvatar(expectedToken)
@@ -930,6 +986,12 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             attempt: Long,
             attachment: io.github.ts3mobile.protocol.ChannelAttachment,
         ) = connectionCoordinator.openChatAttachment(token, attempt, attachment)
+
+        internal suspend fun sendChannelChatMessage(
+            expected: io.github.ts3mobile.app.chat.ChatBinding,
+            body: String,
+            visitIsCurrent: () -> Boolean,
+        ) = chatController.sendChannelMessage(expected, body, visitIsCurrent)
 
         suspend fun redactedDiagnosticsJson(): String {
             sessionDiagnostics.awaitReady()
@@ -961,14 +1023,16 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         private const val EXTRA_CHANNEL_PASSWORD = "channel_password"
         private const val EXTRA_FROM_INVITE = "from_invite"
         private const val EXTRA_REQUIRE_IDLE = "require_idle"
+        private const val EXTRA_IDENTITY_PROFILE_ID = "identity_profile_id"
 
         fun connect(
             context: Context,
             config: ServerConfig,
             fromInvite: Boolean = false,
             requireIdle: Boolean = fromInvite,
+            identityProfileId: String? = null,
         ) {
-            tryConnect(context, config, fromInvite, requireIdle)
+            tryConnect(context, config, fromInvite, requireIdle, identityProfileId)
         }
 
         internal fun tryConnect(
@@ -976,9 +1040,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             config: ServerConfig,
             fromInvite: Boolean,
             requireIdle: Boolean,
+            identityProfileId: String? = null,
         ): Boolean =
             try {
-                ContextCompat.startForegroundService(context, connectionIntent(context, config, fromInvite, requireIdle))
+                ContextCompat.startForegroundService(
+                    context,
+                    connectionIntent(context, config, fromInvite, requireIdle, identityProfileId),
+                )
                 true
             } catch (failure: IllegalStateException) {
                 if (android.os.Build.VERSION.SDK_INT < 31 || failure !is ForegroundServiceStartNotAllowedException) throw failure
@@ -991,6 +1059,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             config: ServerConfig,
             fromInvite: Boolean = false,
             requireIdle: Boolean = fromInvite,
+            identityProfileId: String? = null,
         ): Intent =
             Intent(context, TeamSpeakService::class.java)
                 .setAction(ACTION_CONNECT)
@@ -1002,6 +1071,9 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 .putExtra(EXTRA_CHANNEL_PASSWORD, config.channelPassword)
                 .putExtra(EXTRA_FROM_INVITE, fromInvite)
                 .putExtra(EXTRA_REQUIRE_IDLE, requireIdle)
+                .apply {
+                    if (!identityProfileId.isNullOrBlank()) putExtra(EXTRA_IDENTITY_PROFILE_ID, identityProfileId)
+                }
 
         fun disconnect(context: Context) {
             context.startService(

@@ -2,11 +2,13 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +47,7 @@ internal fun BackgroundAndNotificationsScreen(
     onAppSettings: () -> Unit,
     onOpenPrivateMessageChannel: () -> Unit,
     onBack: () -> Unit,
+    searchTarget: Int? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -75,14 +78,16 @@ internal fun BackgroundAndNotificationsScreen(
             infoTitle = stringResource(R.string.background_vendor_info_title),
             infoBody = stringResource(R.string.background_vendor_note),
         ) {
-            HealthActionRow(
-                title = stringResource(R.string.background_battery_exempt),
-                detail = stringResource(R.string.background_battery_exempt_detail),
-                ready = background.batteryOptimizationExempt,
-                readyText = stringResource(R.string.settings_badge_ready),
-                actionText = stringResource(R.string.first_connect_perm_action_settings),
-                onClick = onBatterySettings,
-            )
+            Box(Modifier.searchTarget(searchTarget == R.string.background_battery_exempt)) {
+                HealthActionRow(
+                    title = stringResource(R.string.background_battery_exempt),
+                    detail = stringResource(R.string.background_battery_exempt_detail),
+                    ready = background.batteryOptimizationExempt,
+                    readyText = stringResource(R.string.settings_badge_ready),
+                    actionText = stringResource(R.string.first_connect_perm_action_settings),
+                    onClick = onBatterySettings,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             HealthActionRow(
                 title = stringResource(R.string.background_open_app_settings),
@@ -93,12 +98,13 @@ internal fun BackgroundAndNotificationsScreen(
                 onClick = onAppSettings,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsToggleRow(
-                title = stringResource(R.string.background_keep_cpu_awake),
-                checked = background.keepCpuAwake,
-                onCheckedChange = onKeepCpuAwakeChanged,
-                detail = stringResource(R.string.background_keep_cpu_note),
-            )
+            Box(Modifier.searchTarget(searchTarget == R.string.background_keep_cpu_awake)) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.background_keep_cpu_awake),
+                    checked = background.keepCpuAwake,
+                    onCheckedChange = onKeepCpuAwakeChanged,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { showTechDetails = !showTechDetails }.padding(vertical = 4.dp),
@@ -137,7 +143,9 @@ internal fun BackgroundAndNotificationsScreen(
             }
         }
 
-        NotificationChannelsSection(notificationStatus, onOpenPrivateMessageChannel)
+        Box(Modifier.searchTarget(searchTarget == R.string.private_message_notification_settings)) {
+            NotificationChannelsSection(notificationStatus, onOpenPrivateMessageChannel)
+        }
     }
 }
 
@@ -147,7 +155,7 @@ private fun HealthConclusionCard(issueCount: Int) {
     val allReady = issueCount == 0
     val container = if (allReady) colors.secondaryContainer else colors.tertiaryContainer
     val content = if (allReady) colors.onSecondaryContainer else colors.onTertiaryContainer
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = container, contentColor = content) {
         Row(
             Modifier.padding(14.dp),
             verticalAlignment = Alignment.Top,
@@ -163,10 +171,12 @@ private fun HealthConclusionCard(issueCount: Int) {
                     },
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Text(
-                    stringResource(if (allReady) R.string.health_all_ready_body else R.string.health_issues_body),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                if (!allReady) {
+                    Text(
+                        stringResource(R.string.health_issues_body),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }

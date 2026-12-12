@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.bookmarks.BookmarkChannelEndpoint
 import io.github.ts3mobile.app.bookmarks.BookmarkChannelSelection
 import io.github.ts3mobile.app.bookmarks.BookmarkChannelSnapshotStore
@@ -59,7 +60,9 @@ internal fun BookmarkEditor(
     onDismiss: () -> Unit,
 ) {
     var draft by remember(original.id, original.revision) { mutableStateOf(BookmarkDraft(original, selection = initialSelection)) }
-    var expanded by remember(original.id) { mutableStateOf(original.defaultChannelId != null || original.rememberPasswords) }
+    var expanded by remember(original.id) {
+        mutableStateOf(original.defaultChannelId != null || original.rememberPasswords || original.identityProfileId != null)
+    }
     var submitted by remember(original.id) { mutableStateOf<ServerBookmark?>(null) }
     var choosingChannel by remember(original.id) { mutableStateOf(false) }
     LaunchedEffect(state.entries, state.busy, state.failed, submitted) {
@@ -207,6 +210,44 @@ internal fun BookmarkEditor(
                                 stringResource(R.string.bookmark_browse_saved_channels),
                                 { choosingSavedChannel = true },
                                 enabled = enabled,
+                            )
+                        }
+                    }
+                    val app = applicationContext as? Ts3MobileApplication
+                    val profileRepo = app?.identityProfiles
+                    var extraProfiles by remember(profileRepo) {
+                        mutableStateOf(profileRepo?.state?.value?.entries.orEmpty())
+                    }
+                    LaunchedEffect(profileRepo) {
+                        if (profileRepo != null) {
+                            extraProfiles = profileRepo.refresh()
+                        }
+                    }
+                    if (extraProfiles.isNotEmpty() || entry.identityProfileId != null) {
+                        Text(
+                            stringResource(R.string.bookmark_identity_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SettingsFlatRadioRow(
+                            label = stringResource(R.string.bookmark_identity_default),
+                            selected = entry.identityProfileId == null,
+                            enabled = enabled,
+                            onSelect = { draft = draft.copy(entry = draft.entry.copy(identityProfileId = null)) },
+                        )
+                        extraProfiles.forEach { profile ->
+                            SettingsFlatRadioRow(
+                                label = stringResource(R.string.bookmark_identity_profile_option, profile.name, profile.securityLevel),
+                                selected = entry.identityProfileId == profile.id,
+                                enabled = enabled,
+                                onSelect = { draft = draft.copy(entry = draft.entry.copy(identityProfileId = profile.id)) },
+                            )
+                        }
+                        if (entry.identityProfileId != null && extraProfiles.none { it.id == entry.identityProfileId }) {
+                            Text(
+                                stringResource(R.string.bookmark_identity_missing_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
                             )
                         }
                     }

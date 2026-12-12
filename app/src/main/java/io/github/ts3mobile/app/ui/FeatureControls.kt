@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +51,9 @@ internal fun FeatureAction(
     style: FeatureActionStyle = FeatureActionStyle.QUIET,
 ) {
     val target = modifier.heightIn(min = 48.dp)
-    val shape = MaterialTheme.shapes.small
+    val shape = CircleShape
     val colors = MaterialTheme.colorScheme
-    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    val padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     if (style == FeatureActionStyle.QUIET) {
         OutlinedButton(
             onClick,
@@ -127,14 +129,14 @@ internal fun FeatureNotice(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(16.dp),
         color = if (error) colors.errorContainer else colors.surfaceVariant,
         contentColor = if (error) colors.onErrorContainer else colors.onSurfaceVariant,
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIcon(icon, null, Modifier.size(16.dp))
             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)

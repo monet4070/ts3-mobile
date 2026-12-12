@@ -10,7 +10,7 @@ internal val TailSyncTypography =
     Typography(
         headlineSmall =
             TextStyle(
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 22.sp,
                 lineHeight = 30.sp,
@@ -18,10 +18,10 @@ internal val TailSyncTypography =
             ),
         titleLarge =
             TextStyle(
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 20.sp,
-                lineHeight = 28.sp,
+                fontSize = 24.sp,
+                lineHeight = 32.sp,
                 letterSpacing = (-0.4).sp,
             ),
         titleMedium =

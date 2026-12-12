@@ -19,6 +19,8 @@ import io.github.ts3mobile.protocol.ConnectionFailureCategory
 fun UserMessage.resolve(context: Context): String =
     when (this) {
         UserMessage.IdentityMaintenance -> context.getString(R.string.status_identity_maintenance)
+        UserMessage.BoundIdentityMissing -> context.getString(R.string.status_bound_identity_missing)
+        UserMessage.BoundIdentityUnreadable -> context.getString(R.string.status_bound_identity_unreadable)
         UserMessage.PreviousSessionBusy -> context.getString(R.string.status_previous_session_busy)
         UserMessage.NotConnected -> context.getString(R.string.status_not_connected)
         UserMessage.SessionExpired -> context.getString(R.string.status_session_expired)
@@ -62,10 +64,12 @@ fun UserMessage.resolve(context: Context): String =
 /** A categorized refusal must not fall back to the server's technical wording. */
 internal fun TeamSpeakServiceState.resolveStatusText(context: Context): String? {
     statusMessage?.let { return it.resolve(context) }
-    if (status.category == ConnectionFailureCategory.CLONES_LIMIT) {
-        return context.connectionLimitGuidance()
+    return when (status.category) {
+        ConnectionFailureCategory.CLONES_LIMIT -> context.connectionLimitGuidance()
+        ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL ->
+            context.getString(R.string.status_security_level_too_low)
+        ConnectionFailureCategory.UNCLASSIFIED -> status.detail
     }
-    return status.detail
 }
 
 private fun Context.connectionLimitGuidance(): String =

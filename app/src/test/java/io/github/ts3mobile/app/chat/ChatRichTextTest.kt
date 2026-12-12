@@ -64,6 +64,29 @@ class ChatRichTextTest {
         )
     }
 
+    @Test fun parsesDefaultTeamSpeakWelcomeWwwUrlSafelyAndRejectsMalformedWwwTargets() {
+        val welcome = "Welcome to TeamSpeak, check [URL]www.teamspeak.com[/URL] for latest information"
+        val parsed = ChatRichTextParser.parse(welcome)
+        assertEquals("Welcome to TeamSpeak, check www.teamspeak.com for latest information", parsed.text)
+        assertEquals(
+            listOf("https://www.teamspeak.com"),
+            parsed.spans.filter { it.style == ChatTextStyle.LINK }.map { it.url },
+        )
+
+        val labeled = ChatRichTextParser.parse("[URL=www.example.invalid/rules]Rules[/URL]")
+        assertEquals("Rules", labeled.text)
+        assertEquals(listOf("https://www.example.invalid/rules"), labeled.spans.map { it.url })
+
+        listOf(
+            "[URL]www.[/URL]",
+            "[URL]www..example.invalid[/URL]",
+            "[URL]www.user@example.invalid[/URL]",
+            "[URL]www.example.invalid:70000[/URL]",
+        ).forEach { invalid ->
+            assertEquals(ChatRichText(invalid), ChatRichTextParser.parse(invalid))
+        }
+    }
+
     @Test fun unsupportedTagsAndInvalidTargetsDoNotBecomeClickable() {
         val inputs =
             listOf(

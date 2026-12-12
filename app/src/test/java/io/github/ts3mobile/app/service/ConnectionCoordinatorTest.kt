@@ -1,6 +1,8 @@
 package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.app.chat.SessionChatController
+import io.github.ts3mobile.app.identity.IdentityFailure
+import io.github.ts3mobile.app.identity.IdentityOperationException
 import io.github.ts3mobile.app.identity.IdentityRepository
 import io.github.ts3mobile.app.identity.IdentityStoreFixture
 import io.github.ts3mobile.app.identity.IdentityUseGate
@@ -13,6 +15,7 @@ import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.DisconnectOutcome
 import io.github.ts3mobile.protocol.EncodedVoiceSource
+import io.github.ts3mobile.protocol.LivenessProbeResult
 import io.github.ts3mobile.protocol.ServerConfig
 import io.github.ts3mobile.protocol.SessionSnapshot
 import io.github.ts3mobile.protocol.TextNotSentReason
@@ -49,6 +52,8 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit.SECONDS
 
 /**
  * Drives the connection state machine through a fake host with no Android
@@ -98,6 +103,27 @@ class ConnectionCoordinatorTest {
         host.advance()
         connectEstablished()
         assertEquals(saved, host.state.value.participantAudioSettings)
+    }
+
+    @Test fun terminalCleanupKeepsTheLocalizedBoundIdentityFailure() {
+        val errors =
+            listOf(
+                IdentityFailure.EMPTY to UserMessage.BoundIdentityMissing,
+                IdentityFailure.UNREADABLE to UserMessage.BoundIdentityUnreadable,
+                IdentityFailure.STORAGE_FAILED to UserMessage.BoundIdentityUnreadable,
+            )
+        for ((failure, message) in errors) {
+            host.identityAction = { throw IdentityOperationException(failure) }
+            assertTrue(coordinator.beginConnection(CONFIG, identityProfileId = "fixture-profile"))
+            host.advance()
+
+            assertEquals(ConnectionPhase.ERROR, host.state.value.status.phase)
+            assertFalse(host.state.value.status.retryable)
+            assertNull(host.state.value.status.detail)
+            assertEquals(message, host.state.value.statusMessage)
+            assertEquals(IdentityUseState.IDLE, identityGate.state.value)
+            assertEquals(0, host.session.connectCalls)
+        }
     }
 
     @Test fun nextManualConnectionUsesTheConfirmedReplacementAndThenTheConfirmedRollback() =
@@ -274,6 +300,63 @@ class ConnectionCoordinatorTest {
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
     }
 
+    @Test fun continuousCaptureWaitsForTheObservedDefaultChannelAfterACommandReply() {
+        host.mutableState.value = host.state.value.copy(microphoneMode = MicrophoneMode.CONTINUOUS)
+        host.session.emittedStatusOnConnect = ConnectionStatus(ConnectionPhase.CONNECTED)
+        host.session.connectAction = { host.session.listener!!.onSnapshotChanged(ownChannel(1)) }
+        coordinator.beginConnection(CONFIG.copy(defaultChannelId = 7))
+        host.advance()
+        assertTrue(host.microphoneReconciliations.isEmpty())
+        assertFalse(host.state.value.canUseChannelMicrophone)
+        assertTrue(host.sessionMutex.tryLock())
+        host.sessionMutex.unlock()
+
+        host.session.listener!!.onSnapshotChanged(ownChannel(7))
+        host.advance()
+        assertEquals(listOf(7), host.microphoneReconciliations)
+        assertTrue(host.state.value.canUseChannelMicrophone)
+        assertFalse(chat.state.value.switching)
+    }
+
+    @Test fun aMissingSelfMoveTimesOutAndLateArrivalDoesNotResumeTheGate() {
+        host.mutableState.value = host.state.value.copy(microphoneMode = MicrophoneMode.VOLUME_GATE)
+        connectEstablished()
+        val listener = checkNotNull(host.session.listener)
+        assertFalse(host.state.value.canUseChannelMicrophone)
+        listener.onSnapshotChanged(ownChannel(1))
+        assertEquals(listOf(1), host.microphoneReconciliations)
+        coordinator.joinChannel(7, "")
+        assertEquals(1, host.microphoneStops)
+        advance(1_100)
+        assertEquals(UserMessage.ChannelMoveUnconfirmed(7), host.state.value.channelError)
+        assertFalse(chat.state.value.switching)
+        listener.onSnapshotChanged(ownChannel(7))
+        assertNull(host.state.value.channelError)
+        assertTrue(host.state.value.microphonePausedForChannel)
+        assertFalse(host.state.value.canUseChannelMicrophone)
+        assertEquals(listOf(1), host.microphoneReconciliations)
+    }
+
+    @Test fun reconnectKeepsTheLobbyMutedAndAnUnexpectedMoveRequiresUserAction() {
+        host.mutableState.value = host.state.value.copy(microphoneMode = MicrophoneMode.CONTINUOUS)
+        beginFloatingPttReconnect(returningChannelId = 1)
+        host.microphoneReconciliations.clear()
+        host.session.joinAction = { target ->
+            assertFalse(host.state.value.canUseChannelMicrophone)
+            host.session.listener!!.onSnapshotChanged(ownChannel(target))
+            assertFalse(host.state.value.canUseChannelMicrophone)
+        }
+        host.advance()
+        assertEquals(listOf(42), host.microphoneReconciliations)
+        val stops = host.microphoneStops
+        host.session.listener!!.onOwnChannelMoved(9)
+        assertEquals(stops + 1, host.microphoneStops)
+        host.session.listener!!.onSnapshotChanged(ownChannel(9))
+        assertTrue(host.state.value.microphonePausedForChannel)
+        assertTrue(host.state.value.microphonePausedByServerMove)
+        assertFalse(host.state.value.canUseChannelMicrophone)
+    }
+
     @Test fun defaultChannelCompletionReleasesChatAfterSnapshotArrivesBeforeCommandResult() {
         host.session.emittedStatusOnConnect = ConnectionStatus(ConnectionPhase.CONNECTED)
         host.session.connectAction = { host.session.listener!!.onSnapshotChanged(ownChannel(1)) }
@@ -287,11 +370,15 @@ class ConnectionCoordinatorTest {
     }
 
     @Test fun failedDefaultChannelJoinReleasesChatInOriginalChannel() {
+        host.mutableState.value = host.state.value.copy(microphoneMode = MicrophoneMode.VOLUME_GATE)
         host.session.emittedStatusOnConnect = ConnectionStatus(ConnectionPhase.CONNECTED)
         host.session.connectAction = { host.session.listener!!.onSnapshotChanged(ownChannel(1)) }
         host.session.joinAction = { throw IOException("fixture refusal") }
         coordinator.beginConnection(CONFIG.copy(defaultChannelId = 7))
         host.advance()
+        assertTrue(host.microphoneReconciliations.isEmpty())
+        assertFalse(host.state.value.canUseChannelMicrophone)
+        assertEquals(MicrophoneMode.VOLUME_GATE, host.state.value.microphoneMode)
         chat.updateDraft("still in lobby")
         assertTrue(host.state.value.channelError is UserMessage.ChannelRestoreFailed)
         assertFalse(chat.state.value.switching)
@@ -852,6 +939,23 @@ class ConnectionCoordinatorTest {
         assertEquals(1, host.session.livenessCalls)
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
         assertEquals(1, host.session.connectCalls)
+    }
+
+    @Test
+    fun localCommandContentionOnSwitchDoesNotRetireALiveTransport() {
+        coordinator.onNetworkChanged(availableNetwork(generation = 1L))
+        connectEstablished()
+        host.session.detailedLiveness = LivenessProbeResult.NOT_SUBMITTED
+
+        coordinator.onNetworkChanged(availableNetwork(generation = 2L))
+        host.advance()
+        advance(101L)
+        host.advance()
+
+        assertEquals(2, host.session.livenessCalls)
+        assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+        assertEquals(1, host.session.connectCalls)
+        assertEquals(0, host.session.closeCalls)
     }
 
     @Test
@@ -1644,6 +1748,18 @@ class ConnectionCoordinatorTest {
     }
 
     @Test
+    fun watchTicksDelegateToTickScopedDiagnosticsRefresh() {
+        connectEstablished()
+        val unconditionalBefore = host.diagnosticsRefreshes
+        val ticksBefore = host.diagnosticsTickRefreshes
+
+        advance(3_500L)
+
+        assertEquals(unconditionalBefore, host.diagnosticsRefreshes)
+        assertTrue("Expected watch ticks during 3.5s connected window", host.diagnosticsTickRefreshes - ticksBefore >= 3)
+    }
+
+    @Test
     fun anOldExitTeardownCannotStopANewerExitThatIsStillRunning() {
         connectEstablished()
         coordinator.requestExit(ExitTrigger.TASK_REMOVED)
@@ -1807,6 +1923,55 @@ class ConnectionCoordinatorTest {
         assertEquals(null, chat.state.value.scope)
         listener.onPoke(io.github.ts3mobile.protocol.Ts3PokeEvent(8, "fixture-peer", "Fixture peer", "stale poke"))
         assertEquals(null, chat.state.value.pokeNotice)
+    }
+
+    @Test(timeout = 5_000)
+    fun slowSnapshotNotificationDoesNotBlockVoiceAdmission() {
+        connectEstablished()
+        val listener = checkNotNull(host.session.listener)
+        val notificationStarted = CountDownLatch(1)
+        val releaseNotification = CountDownLatch(1)
+        host.notificationAction = {
+            notificationStarted.countDown()
+            check(releaseNotification.await(3, SECONDS))
+        }
+        val publish = FutureTask { listener.onSnapshotChanged(SessionSnapshot.Empty) }
+        Thread(publish, "Snapshot Test").apply { isDaemon = true }.start()
+        try {
+            assertTrue(notificationStarted.await(2, SECONDS))
+            val voice = FutureTask { listener.onVoiceFrame(VOICE_FRAME) }
+            Thread(voice, "Voice Test").apply { isDaemon = true }.start()
+            voice.get(1, SECONDS)
+            assertEquals(1, host.submittedVoiceFrames)
+        } finally {
+            releaseNotification.countDown()
+            publish.get(2, SECONDS)
+        }
+    }
+
+    @Test
+    fun incomingVoiceChatAndPokeAreAcceptedAsSoonAsTheSessionIsReady() {
+        host.session.emittedStatusOnConnect = null
+        host.session.connectAction = {
+            val listener = checkNotNull(host.session.listener)
+            listener.onSnapshotChanged(
+                SessionSnapshot(
+                    ownClientId = 7,
+                    participants = listOf(Ts3Participant(7, 10, "Fixture", false, false, false)),
+                ),
+            )
+            listener.onStatusChanged(ConnectionStatus(ConnectionPhase.CONNECTED))
+            listener.onVoiceFrame(VOICE_FRAME)
+            listener.onTextMessage(Ts3TextEvent(TextTargetMode.CHANNEL, null, 8, null, "Fixture peer", "first message"))
+            listener.onPoke(io.github.ts3mobile.protocol.Ts3PokeEvent(8, "fixture-peer", "Fixture peer", "first poke"))
+        }
+
+        coordinator.beginConnection(CONFIG)
+        host.advance()
+
+        assertEquals(1, host.submittedVoiceFrames)
+        assertEquals(1, chat.state.value.messages.count { it.body == "first message" })
+        assertEquals("first poke", chat.state.value.pokeNotice?.body)
     }
 
     private fun connectEstablished() {
@@ -2108,6 +2273,14 @@ class ConnectionCoordinatorTest {
         var livenessCalls = 0
         var livenessGate: (suspend () -> Unit)? = null
 
+        var detailedLiveness: LivenessProbeResult? = null
+
+        override suspend fun verifyLivenessResult(timeoutMs: Long): LivenessProbeResult {
+            val result = detailedLiveness ?: return super.verifyLivenessResult(timeoutMs)
+            livenessCalls++
+            return result
+        }
+
         override suspend fun verifyLiveness(timeoutMs: Long): Boolean {
             livenessCalls++
             val result = livenessResult
@@ -2160,9 +2333,20 @@ class ConnectionCoordinatorTest {
 
         override fun conciseMessage(error: Throwable): String = error::class.java.simpleName
 
-        override fun updateNotification() = Unit
+        var notificationAction: () -> Unit = {}
 
-        override fun refreshDiagnostics() = Unit
+        override fun updateNotification() = notificationAction()
+
+        var diagnosticsRefreshes = 0
+        var diagnosticsTickRefreshes = 0
+
+        override fun refreshDiagnostics() {
+            diagnosticsRefreshes++
+        }
+
+        override fun refreshDiagnosticsOnTick() {
+            diagnosticsTickRefreshes++
+        }
 
         var initialParticipantAudio = emptyMap<String, ParticipantAudioSettings>()
 
@@ -2221,7 +2405,11 @@ class ConnectionCoordinatorTest {
 
         override fun invalidateFloatingPtt() = onFloatingPttInvalidated()
 
-        override fun reconcileMicrophone() = Unit
+        val microphoneReconciliations = mutableListOf<Int?>()
+
+        override fun reconcileMicrophone() {
+            microphoneReconciliations += state.value.snapshot.currentChannelId
+        }
 
         override fun applyParticipantAudioSettings(snapshot: SessionSnapshot) = Unit
 

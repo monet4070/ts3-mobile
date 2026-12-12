@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.service.audioControlKey
 import io.github.ts3mobile.protocol.Ts3Participant
 
 @Composable
@@ -44,32 +45,28 @@ internal fun ParticipantAvatarTile(
         }
     val status = statusLabel?.let { stringResource(it) }
     val avatar = participant.avatar
-    if (avatar == null || previews == null) {
-        IconTile(
-            icon,
-            Modifier.semantics { if (status != null) contentDescription = status },
-            accented = isSpeaking,
-            animatedSpeaking = isSpeaking,
-        )
-        return
-    }
-
-    var bitmap by remember(avatar, previews) { mutableStateOf(previews.cachedAvatar(avatar)) }
+    var bitmap by remember(avatar, previews) { mutableStateOf(avatar?.let { previews?.cachedAvatar(it) }) }
     LaunchedEffect(avatar, previews, visible) {
-        if (visible && bitmap == null) bitmap = previews.loadAvatar(avatar)
+        if (visible && bitmap == null && avatar != null && previews != null) bitmap = previews.loadAvatar(avatar)
     }
     val previewLabel = stringResource(R.string.server_image_avatar)
     Box(
-        Modifier.size(40.dp).clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button) { previews.open(ServerImageTarget.Participant(participant.id), avatar) }
-            .semantics {
-                contentDescription = previewLabel
-                if (status != null) stateDescription = status
+        Modifier.size(40.dp).then(
+            if (avatar != null && previews != null) {
+                Modifier.clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button) { previews.open(ServerImageTarget.Participant(participant.id), avatar) }
+                    .semantics {
+                        contentDescription = previewLabel
+                        if (status != null) stateDescription = status
+                    }
+            } else {
+                Modifier.semantics { if (status != null) contentDescription = status }
             },
+        ),
     ) {
-        val thumbnail = previews.uploadedThumbnail(avatar) ?: bitmap
+        val thumbnail = previews?.uploadedThumbnail(avatar) ?: bitmap
         if (thumbnail == null) {
-            IconTile(icon, accented = isSpeaking, animatedSpeaking = isSpeaking)
+            DefaultAvatar(participant.nickname, participant.audioControlKey(), Modifier.fillMaxSize())
         } else {
             Image(
                 remember(thumbnail) { thumbnail.asImageBitmap() },
@@ -77,20 +74,20 @@ internal fun ParticipantAvatarTile(
                 modifier = Modifier.fillMaxSize().testTag("participant_avatar_thumbnail"),
                 contentScale = ContentScale.Crop,
             )
-            if (status != null) {
-                val colors = MaterialTheme.colorScheme
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomEnd).size(16.dp),
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = if (isSpeaking) colors.primaryContainer else colors.surfaceVariant,
-                    contentColor = if (isSpeaking) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isSpeaking) {
-                            SpeakingWaveIcon(null, colors.onPrimaryContainer, Modifier.size(11.dp))
-                        } else {
-                            AppIcon(icon, null, Modifier.size(11.dp))
-                        }
+        }
+        if (status != null) {
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                modifier = Modifier.align(Alignment.BottomEnd).size(16.dp),
+                shape = MaterialTheme.shapes.extraSmall,
+                color = if (isSpeaking) colors.primaryContainer else colors.surfaceVariant,
+                contentColor = if (isSpeaking) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isSpeaking) {
+                        SpeakingWaveIcon(null, colors.onPrimaryContainer, Modifier.size(11.dp))
+                    } else {
+                        AppIcon(icon, null, Modifier.size(11.dp))
                     }
                 }
             }

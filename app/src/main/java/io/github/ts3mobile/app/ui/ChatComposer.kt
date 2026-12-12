@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -31,13 +32,24 @@ internal fun ChatComposer(
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
     onFocus: () -> Unit,
+    onPickImage: (() -> Unit)? = null,
 ) {
     val tooLong = state.draftOverflow || state.draftBytes > MAX_TEXT_INPUT_BYTES
     val keyboardOpen = WindowInsets.isImeVisible
     val warning = tooLong || !state.connected || state.switching && !state.active.isPrivate || state.sending || state.target == null
+    val canSendChannelImage = !state.active.isPrivate && state.connected && !state.switching && !state.sending && onPickImage != null
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!state.active.isPrivate && onPickImage != null) {
+                IconButton(
+                    onClick = onPickImage,
+                    enabled = canSendChannelImage,
+                    modifier = Modifier.padding(end = 4.dp).testTag("chat_pick_image"),
+                ) {
+                    AppIcon(UiIcon.Image, stringResource(R.string.chat_send_image_action))
+                }
+            }
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = onDraft,

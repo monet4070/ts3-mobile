@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +35,11 @@ internal fun MicrophoneTuningCapture(
             onThresholdCommit,
         )
         if (state.status.phase == ConnectionPhase.CONNECTED && state.microphoneMode == MicrophoneMode.PUSH_TO_TALK) {
-            Text(stringResource(R.string.microphone_tuning_send_warning))
+            Text(
+                stringResource(R.string.microphone_tuning_send_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             PushToTalkButton(state.isTransmitting, onPushToTalkChanged)
         } else if (state.isCapturing || state.microphoneMode.requiresContinuousCapture) {
             OutlinedButton(onClick = { onMicrophoneModeChanged(MicrophoneMode.OFF) }) {

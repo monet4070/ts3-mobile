@@ -39,9 +39,15 @@ internal sealed interface UploadPickerTarget {
         val clientId: Int,
         val uid: String,
     ) : UploadPickerTarget
+
+    data class ChatImage(
+        override val sessionToken: String,
+        override val attempt: Long?,
+        val channelId: Int,
+    ) : UploadPickerTarget
 }
 
-internal enum class UploadPickerKind { CHANNEL, AVATAR }
+internal enum class UploadPickerKind { CHANNEL, AVATAR, CHAT_IMAGE }
 
 internal data class UploadChoice(
     val target: UploadPickerTarget,
@@ -92,6 +98,8 @@ internal class UploadPickerState(
         private set
     var activeAvatar by mutableStateOf<RetainedAvatarSession?>(null)
         private set
+    var activeChatImage by mutableStateOf<ChatImageSendSession?>(null)
+        private set
 
     // The original handle also checks the channel visit generation if the user leaves and returns.
     // It survives configuration changes with the ViewModel. A prior process cannot own this service session.
@@ -102,6 +110,7 @@ internal class UploadPickerState(
         isCurrent: () -> Boolean,
         open: () -> Unit,
     ): Boolean {
+        pending?.takeIf { (it.ready || current == null) && !isCurrent(it.target) }?.let { discard(it.target) }
         if (pending != null || !isCurrent()) return false
         current = isCurrent
         update(UploadChoice(target))
@@ -178,6 +187,23 @@ internal class UploadPickerState(
     fun clearRetainedSessions() {
         clearChannelUpload(null)
         clearAvatar(null)
+        activeChatImage?.let(::clearChatImage)
+    }
+
+    fun retainChatImage(session: ChatImageSendSession) {
+        activeChatImage?.cancel()
+        activeChatImage = session
+    }
+
+    fun clearChatImage(session: ChatImageSendSession) {
+        if (activeChatImage !== session) return
+        activeChatImage = null
+        session.cancel()
+    }
+
+    fun discardStaleChatImage() {
+        pending?.takeIf { it.ready && it.target is UploadPickerTarget.ChatImage && !isCurrent(it.target) }?.let { discard(it.target) }
+        activeChatImage?.takeUnless { it.files.isCurrent() }?.let(::clearChatImage)
     }
 
     private fun update(choice: UploadChoice?) {
@@ -210,14 +236,22 @@ internal fun UploadPickerHost(
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
             state.accept(UploadPickerKind.AVATAR, it)
         }
+    val chatImages =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+            state.accept(UploadPickerKind.CHAT_IMAGE, it)
+        }
     val binding =
-        remember(state, files, images) {
+        remember(state, files, images, chatImages) {
             UploadPickerBinding(state) { target, current ->
                 state.launch(target, current) {
                     when (target) {
                         is UploadPickerTarget.Channel -> files.launch(arrayOf("*/*"))
                         is UploadPickerTarget.Avatar ->
                             images.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        is UploadPickerTarget.ChatImage ->
+                            chatImages.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
                     }
@@ -231,6 +265,7 @@ private fun UploadPickerTarget.kind(): UploadPickerKind =
     when (this) {
         is UploadPickerTarget.Channel -> UploadPickerKind.CHANNEL
         is UploadPickerTarget.Avatar -> UploadPickerKind.AVATAR
+        is UploadPickerTarget.ChatImage -> UploadPickerKind.CHAT_IMAGE
     }
 
 private fun UploadChoice.save() =
@@ -247,6 +282,10 @@ private fun UploadChoice.save() =
                 putInt("id", value.clientId)
                 putString("target", value.uid)
             }
+            is UploadPickerTarget.ChatImage -> {
+                putInt("id", value.channelId)
+                putString("target", "/")
+            }
         }
         putBoolean("ready", ready)
         putParcelable("uri", uri)
@@ -260,6 +299,7 @@ private fun Bundle.readChoice(): UploadChoice? {
         when (getString("kind")) {
             UploadPickerKind.CHANNEL.name -> UploadPickerTarget.Channel(session, attempt, getInt("id"), detail)
             UploadPickerKind.AVATAR.name -> UploadPickerTarget.Avatar(session, attempt, getInt("id"), detail)
+            UploadPickerKind.CHAT_IMAGE.name -> UploadPickerTarget.ChatImage(session, attempt, getInt("id"))
             else -> return null
         }
     return UploadChoice(target, getBoolean("ready"), BundleCompat.getParcelable(this, "uri", Uri::class.java))

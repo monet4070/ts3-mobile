@@ -12,11 +12,13 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -58,7 +60,7 @@ class BookmarkBackupCodecAndMergeTest {
 
     @Test
     fun roundTripPreservesOrStripsPasswordsAccordingToOption() {
-        val entries = listOf(sampleBookmark())
+        val entries = listOf(sampleBookmark().copy(identityProfileId = "local-profile"))
         val pass = "correct horse battery staple".toCharArray()
 
         val withPwPlain = codec.encodePlaintext(entries, includePasswords = true)
@@ -68,6 +70,8 @@ class BookmarkBackupCodecAndMergeTest {
         assertTrue(decodedWithPw[0].rememberPasswords)
         assertEquals("server-secret", decodedWithPw[0].password)
         assertEquals("chan-secret", decodedWithPw[0].channelPassword)
+        assertNull(decodedWithPw[0].identityProfileId)
+        assertEquals(1, DataInputStream(ByteArrayInputStream(withPwPlain)).readInt())
 
         val noPwPlain = codec.encodePlaintext(entries, includePasswords = false)
         val noPwContainer = codec.encrypt(noPwPlain, pass)
@@ -76,6 +80,47 @@ class BookmarkBackupCodecAndMergeTest {
         assertFalse(decodedNoPw[0].rememberPasswords)
         assertEquals("", decodedNoPw[0].password)
         assertEquals("", decodedNoPw[0].channelPassword)
+        assertNull(decodedNoPw[0].identityProfileId)
+    }
+
+    @Test
+    fun passwordFreeImportPreservesSecretsOnlyForTheSameEndpointAndChannel() {
+        val current = sampleBookmark().copy(identityProfileId = "local-profile")
+        val withoutPasswords = codec.prepareEntriesForBackup(listOf(current), includePasswords = false).single()
+        val duplicate = planBookmarkImport(listOf(current), listOf(withoutPasswords))
+        assertEquals(1, duplicate.preview.skippedCount)
+        assertEquals(current, duplicate.merged.single())
+
+        val changedChannel = planBookmarkImport(listOf(current), listOf(withoutPasswords.copy(defaultChannelId = 5))).merged.single()
+        assertEquals(current.password, changedChannel.password)
+        assertEquals("", changedChannel.channelPassword)
+        assertEquals(current.identityProfileId, changedChannel.identityProfileId)
+
+        val changedEndpoint =
+            planBookmarkImport(listOf(current), listOf(withoutPasswords.copy(host = "different.example.invalid"))).merged.single()
+        assertEquals("", changedEndpoint.password)
+        assertEquals("", changedEndpoint.channelPassword)
+        assertNull(changedEndpoint.identityProfileId)
+    }
+
+    @Test
+    fun importingLegacyBindingsKeepsLocalBindingsAndAddsUnboundBookmarks() {
+        val current = sampleBookmark().copy(identityProfileId = "local-profile")
+        val legacyUpdate = current.copy(nickname = "Updated", identityProfileId = "another-device")
+        val legacyNew = sampleBookmark(id = "new", host = "another.example.invalid").copy(identityProfileId = "another-device")
+        val incoming = codec.decodePlaintext(BookmarkCodec.encode(listOf(legacyUpdate, legacyNew)))
+
+        val plan = planBookmarkImport(listOf(current), incoming)
+
+        assertEquals(1, plan.preview.updatedCount)
+        assertEquals(1, plan.preview.addedCount)
+        assertEquals("local-profile", plan.merged[0].identityProfileId)
+        assertEquals("Updated", plan.merged[0].nickname)
+        assertNull(plan.merged[1].identityProfileId)
+
+        val duplicate = planBookmarkImport(listOf(current), listOf(current.copy(identityProfileId = null)))
+        assertEquals(1, duplicate.preview.skippedCount)
+        assertEquals(listOf(current), duplicate.merged)
     }
 
     @Test

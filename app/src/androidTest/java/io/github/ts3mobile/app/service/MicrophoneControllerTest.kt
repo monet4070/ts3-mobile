@@ -32,6 +32,40 @@ import java.util.concurrent.TimeUnit
 
 /** Only a fake microphone is constructed: no AudioRecord, permission or network use. */
 class MicrophoneControllerTest {
+    @Test fun aChannelSwitchBlocksFramesAndCannotReplayAPress() =
+        Fixture().use { fixture ->
+            val source = fixture.bindFloatingSource()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setPushToTalkPressed(true)
+            assertTrue(source.pollEncodedFrame() != null)
+            fixture.state.value = fixture.state.value.copy(switchingChannelId = 7)
+            assertNull(source.pollEncodedFrame())
+            fixture.controller.stopImmediately()
+            fixture.controller.setPushToTalkPressed(true)
+            fixture.state.value = fixture.state.value.copy(switchingChannelId = null)
+            fixture.controller.reconcile()
+            assertNull(source.pollEncodedFrame())
+            fixture.controller.setPushToTalkPressed(true)
+            assertTrue(source.pollEncodedFrame() != null)
+        }
+
+    @Test fun resumeRequiresUserChoiceAfterARejectedMoveEvenIfVisibilityChanges() =
+        Fixture().use { fixture ->
+            val source = fixture.bindFloatingSource()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.CONTINUOUS)
+            assertTrue(source.pollEncodedFrame() != null)
+            fixture.state.value = fixture.state.value.copy(switchingChannelId = 7)
+            fixture.controller.stopImmediately()
+            fixture.state.value = fixture.state.value.copy(switchingChannelId = null, microphonePausedForChannel = true)
+            fixture.controller.setAppVisible(false)
+            fixture.controller.setAppVisible(true)
+            assertNull(source.pollEncodedFrame())
+            assertEquals(1, fixture.capture.starts)
+            fixture.controller.setMode(MicrophoneMode.CONTINUOUS)
+            assertTrue(source.pollEncodedFrame() != null)
+        }
+
     @Test fun preparingBeforeHomeCannotCaptureUntilTheMainActivityHasPaused() =
         Fixture().use { fixture ->
             val source = fixture.bindFloatingSource()
@@ -465,7 +499,13 @@ class MicrophoneControllerTest {
         trialInputReleased: () -> Boolean = { true },
     ) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val state = MutableStateFlow(TeamSpeakServiceState(status = ConnectionStatus(ConnectionPhase.CONNECTED)))
+        val state =
+            MutableStateFlow(
+                TeamSpeakServiceState(
+                    status = ConnectionStatus(ConnectionPhase.CONNECTED),
+                    snapshot = SessionSnapshot(participants = listOf(Ts3Participant(1, 2, "Test", false, false, false)), ownClientId = 1),
+                ),
+            )
         val foreground = mutableListOf<Boolean>()
         var permission = true
         var onPromotion: () -> Unit = {}

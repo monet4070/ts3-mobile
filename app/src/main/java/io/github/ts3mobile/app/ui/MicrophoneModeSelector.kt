@@ -1,18 +1,21 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +37,7 @@ import io.github.ts3mobile.app.service.MicrophoneMode
 internal fun MicrophoneModeSelector(
     mode: MicrophoneMode,
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit,
+    onOpenMicrophoneSettings: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -72,46 +76,63 @@ internal fun MicrophoneModeSelector(
                 AppIcon(UiIcon.ChevronDown, null, Modifier.size(14.dp))
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = UnifiedMenuShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            MicrophoneMode.entries.forEach { option ->
-                val selected = mode == option
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            microphoneModeLabel(option),
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                    leadingIcon = {
-                        if (selected) {
-                            AppIcon(UiIcon.Check, null, tint = MaterialTheme.colorScheme.primary)
-                        } else {
-                            Spacer(Modifier.size(20.dp))
+        if (expanded) {
+            SessionSheet(stringResource(R.string.microphone_mode_section_title), { expanded = false }) {
+                MicrophoneMode.entries.forEach { option ->
+                    val selected = mode == option
+                    val (icon, hint) =
+                        when (option) {
+                            MicrophoneMode.OFF -> UiIcon.MicOff to R.string.ptt_off_hint
+                            MicrophoneMode.PUSH_TO_TALK -> UiIcon.Mic to R.string.ptt_hold_hint
+                            MicrophoneMode.CONTINUOUS -> UiIcon.Radio to R.string.ptt_open_hint
+                            MicrophoneMode.VOLUME_GATE -> UiIcon.Audio to R.string.ptt_gate_hint
                         }
-                    },
-                    onClick = {
-                        expanded = false
-                        onMicrophoneModeChanged(option)
-                    },
-                )
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) colors.primaryContainer else colors.surface)
+                            .selectable(selected, role = Role.RadioButton) {
+                                expanded = false
+                                onMicrophoneModeChanged(option)
+                            }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(icon, null, tint = colors.onPrimaryContainer)
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text(microphoneModeLabel(option), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                        if (selected) AppIcon(UiIcon.Check, null, tint = colors.onPrimaryContainer)
+                    }
+                }
+                if (onOpenMicrophoneSettings != null) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            expanded = false
+                            onOpenMicrophoneSettings()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.stage_full_mic_settings),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        AppIcon(UiIcon.ChevronRight, null, Modifier.size(16.dp))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun microphoneModeLabel(mode: MicrophoneMode): String =
+internal fun microphoneModeLabel(mode: MicrophoneMode): String =
     stringResource(
         when (mode) {
             MicrophoneMode.OFF -> R.string.microphone_mode_off

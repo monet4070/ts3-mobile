@@ -21,3 +21,19 @@ internal fun ReleasePushToTalkEffect(onPushToTalkChanged: (Boolean) -> Unit) {
         }
     }
 }
+
+/** Opening a panel and losing window focus can finish the same press. Release it once. */
+@Composable
+internal fun rememberPushToTalkDispatcher(onChange: (Boolean) -> Unit): (Boolean) -> Unit {
+    val currentChange by rememberUpdatedState(onChange)
+    return androidx.compose.runtime.remember {
+        var last: Boolean? = null
+        val dispatch: (Boolean) -> Unit = { down ->
+            if (down || last != false) {
+                last = down
+                currentChange(down)
+            }
+        }
+        dispatch
+    }
+}

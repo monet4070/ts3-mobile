@@ -1,8 +1,6 @@
 package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.chat.ChatHistoryController
+import io.github.ts3mobile.app.identity.IdentityProfileSummary
 import io.github.ts3mobile.app.identity.IdentityReadVersion
 import io.github.ts3mobile.app.identity.IdentitySnapshot
 import kotlinx.coroutines.launch
@@ -27,14 +26,14 @@ internal fun ChatHistorySettingsScreen(
     readIdentity: suspend () -> IdentitySnapshot,
     onBack: () -> Unit,
     titleRes: Int = R.string.chat_history_title,
-    localAudioSettings: (@Composable () -> Unit)? = null,
+    extraIdentities: List<IdentityProfileSummary> = emptyList(),
 ) {
     val status by history.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var browsing by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<HistoryAction?>(null) }
     if (browsing && status.enabled) {
-        ChatHistoryBrowser(history, status, identity, readIdentity) { browsing = false }
+        ChatHistoryBrowser(history, status, identity, readIdentity, { browsing = false }, extraIdentities)
         return
     }
     SettingsPage(titleRes, onBack) {
@@ -53,11 +52,6 @@ internal fun ChatHistorySettingsScreen(
                 },
                 enabled = canToggle,
                 modifier = Modifier.guideAnchor(GuideAnchor.HISTORY_TOGGLE),
-            )
-            Text(
-                stringResource(R.string.chat_history_short_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (status.enabled) {
@@ -91,7 +85,6 @@ internal fun ChatHistorySettingsScreen(
                 enabled = !status.busy,
             )
         }
-        localAudioSettings?.invoke()
     }
     action?.let { confirmed ->
         val title =

@@ -353,6 +353,13 @@ private fun BookmarkImportPreviewCard(preview: BookmarkImportPreview) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (preview.addedCount > 0) {
+                Text(
+                    stringResource(R.string.bookmark_backup_preview_default_identity),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (preview.overflowCount > 0) {
                 Text(
                     stringResource(R.string.bookmark_backup_preview_overflow, preview.overflowCount),

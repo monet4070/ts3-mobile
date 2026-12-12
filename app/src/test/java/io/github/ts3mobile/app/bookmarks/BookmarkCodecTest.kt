@@ -42,7 +42,7 @@ class BookmarkCodecTest {
     @Test fun rejectsCorruptionUnknownVersionTrailingBytesDuplicatesAndOverCapacity() {
         val bytes = BookmarkCodec.encode(listOf(entry))
         assertThrows(IllegalArgumentException::class.java) { BookmarkCodec.decode(bytes + byteArrayOf(1)) }
-        assertThrows(IllegalArgumentException::class.java) { BookmarkCodec.decode(byteArrayOf(0, 0, 0, 2)) }
+        assertThrows(IllegalArgumentException::class.java) { BookmarkCodec.decode(byteArrayOf(0, 0, 0, 3)) }
         assertThrows(Exception::class.java) { BookmarkCodec.decode(bytes.copyOf(10)) }
         assertThrows(IllegalArgumentException::class.java) { BookmarkCodec.encode(listOf(entry, entry)) }
         val full = (1..50).map { entry.copy(id = "item-$it", revision = 1) }

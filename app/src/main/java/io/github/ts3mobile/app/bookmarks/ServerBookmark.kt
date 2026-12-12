@@ -22,6 +22,7 @@ data class ServerBookmark(
     val rememberPasswords: Boolean = false,
     val password: String = "",
     val channelPassword: String = "",
+    val identityProfileId: String? = null,
 ) {
     fun validate() {
         require(id.matches(Regex("[a-zA-Z0-9-]{1,64}")) && revision >= 0)
@@ -29,6 +30,7 @@ data class ServerBookmark(
         require(toConfig().validationError() == null)
         require(defaultChannelId == null || defaultChannelId > 0)
         require(password.toByteArray().size <= 1024 && channelPassword.toByteArray().size <= 1024)
+        require(identityProfileId == null || identityProfileId.matches(Regex("[a-zA-Z0-9-]{1,64}")))
     }
 
     fun forStorage(): ServerBookmark = if (rememberPasswords) this else copy(password = "", channelPassword = "")
@@ -50,8 +52,9 @@ internal object BookmarkCodec {
     fun encode(entries: List<ServerBookmark>): ByteArray =
         ByteArrayOutputStream().use { bytes ->
             require(entries.size <= MAX_ENTRIES && entries.map { it.id }.distinct().size == entries.size)
+            val version = if (entries.any { it.identityProfileId != null }) 2 else 1
             DataOutputStream(bytes).use { out ->
-                out.writeInt(1)
+                out.writeInt(version)
                 out.writeInt(entries.size)
                 entries.forEach { original ->
                     original.validate()
@@ -61,6 +64,7 @@ internal object BookmarkCodec {
                     out.writeInt(entry.port)
                     out.writeInt(entry.defaultChannelId ?: 0)
                     out.writeBoolean(entry.rememberPasswords)
+                    if (version == 2) out.writeUTF(entry.identityProfileId.orEmpty())
                     require(bytes.size() <= MAX_ARCHIVE_BYTES) { "Bookmark archive exceeds its size limit" }
                 }
             }
@@ -69,12 +73,19 @@ internal object BookmarkCodec {
 
     fun decode(bytes: ByteArray): List<ServerBookmark> =
         DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(bytes.size <= MAX_ARCHIVE_BYTES && input.readInt() == 1)
+            require(bytes.size <= MAX_ARCHIVE_BYTES)
+            val version = input.readInt()
+            require(version == 1 || version == 2)
             val count = input.readInt()
             require(count in 0..MAX_ENTRIES)
             val entries =
                 List(count) {
                     val fields = List(6) { input.readUTF() }
+                    val revision = input.readLong()
+                    val port = input.readInt()
+                    val defaultChannelId = input.readInt().let { if (it == 0) null else it }
+                    val rememberPasswords = input.readBoolean()
+                    val identityProfileId = if (version == 2) input.readUTF().ifEmpty { null } else null
                     ServerBookmark(
                         id = fields[0],
                         name = fields[1],
@@ -82,10 +93,11 @@ internal object BookmarkCodec {
                         nickname = fields[3],
                         password = fields[4],
                         channelPassword = fields[5],
-                        revision = input.readLong(),
-                        port = input.readInt(),
-                        defaultChannelId = input.readInt().let { if (it == 0) null else it },
-                        rememberPasswords = input.readBoolean(),
+                        revision = revision,
+                        port = port,
+                        defaultChannelId = defaultChannelId,
+                        rememberPasswords = rememberPasswords,
+                        identityProfileId = identityProfileId,
                     ).also { entry ->
                         entry.validate()
                         require(entry == entry.forStorage())

@@ -30,19 +30,19 @@ import org.junit.Test
 class MicrophoneVolumeShortcutTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun draggingUpRaisesOnlyInputVolumeAndSettingsShowsTheSameValue() {
+    @Test fun draggingRightRaisesOnlyInputVolumeAndSettingsShowsTheSameValue() {
         val fixture = UiFixture(connected = true)
         val original = MicrophoneSettings(noiseSuppression = false, echoCancellation = false, gateThresholdDb = -30)
         fixture.state.value = fixture.state.value.copy(microphoneMode = MicrophoneMode.OFF, microphoneSettings = original)
         rule.setContent { fixture.Render() }
         openShortcut()
         rule.onNodeWithText("100%").assertIsDisplayed()
-        slider().performTouchInput { swipe(center, Offset(center.x, 18.dp.toPx())) }
+        slider().performTouchInput { swipe(center, Offset(width - 18.dp.toPx(), center.y)) }
         val gain =
             rule.runOnIdle {
                 val current = fixture.state.value
                 val adjusted = current.microphoneSettings.volumePercent
-                assertTrue("An upward swipe should increase input gain", adjusted > original.volumePercent)
+                assertTrue("A rightward swipe should increase input gain", adjusted > original.volumePercent)
                 assertEquals(original.copy(volumePercent = adjusted), current.microphoneSettings)
                 assertEquals(MicrophoneMode.OFF, current.microphoneMode)
                 assertFalse(current.isCapturing)

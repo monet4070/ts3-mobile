@@ -164,7 +164,28 @@ class ChannelDetailsAndTalkPowerTest {
         }
 
         compose.onNodeWithText(resources.getString(R.string.talk_power_status_requested)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.talk_power_status_reason, "Ready")).assertIsDisplayed()
         compose.onNodeWithText(resources.getString(R.string.talk_power_action_cancel_request)).performClick()
         assertEquals(false to "", lastSubmission)
+    }
+
+    @Test fun memberDetailsShowsTalkPowerRequestReason() {
+        val peer =
+            Ts3Participant(
+                id = 2,
+                channelId = 2,
+                nickname = "Maya",
+                isTalking = false,
+                isInputMuted = false,
+                isOutputMuted = false,
+                talkRequest = true,
+                talkRequestMessage = "May I speak?",
+            )
+        compose.setContent {
+            ApplicationTheme {
+                ParticipantTalkRequestNotice(peer)
+            }
+        }
+        compose.onNodeWithText(resources.getString(R.string.member_details_talk_request_with_msg, "May I speak?")).assertIsDisplayed()
     }
 }

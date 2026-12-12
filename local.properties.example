@@ -30,3 +30,7 @@ sdk.dir=C:\\Android\\Sdk
 # ./gradlew -PchannelFilesProbe=true :app:assembleDebug
 # Explicit loopback server interoperability probe (omitted = skip):
 # ./gradlew -Pts3LocalFileProbePort=19987 :ts3-protocol:test --tests '*LocalChannelFilesProbeTest'
+
+# Build a side-by-side Debug package for device performance comparisons:
+# ./gradlew -PperformanceQa=true :app:assembleDebug
+# The flag is a Gradle command-line property and uses the .perfqa application ID.

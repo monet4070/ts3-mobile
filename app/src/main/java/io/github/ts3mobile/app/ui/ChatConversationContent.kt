@@ -26,6 +26,7 @@ internal fun ChatConversationContent(
     onSelect: (ChatConversationKey) -> Unit,
     onClose: (ChatConversationKey) -> Unit,
     attachments: ChatAttachmentActions? = null,
+    onPickImage: (() -> Unit)? = null,
 ) {
     holder.SaveableStateProvider(state.active.id) {
         var anchor by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -47,6 +48,6 @@ internal fun ChatConversationContent(
                 }
             }
         }
-        ChatPanel(state, list, onDraft, onSend, { onVisible(state.selected, it) }, onFocus, onSelect, onClose, attachments)
+        ChatPanel(state, list, onDraft, onSend, { onVisible(state.selected, it) }, onFocus, onSelect, onClose, attachments, onPickImage)
     }
 }

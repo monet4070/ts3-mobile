@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,7 +44,7 @@ class BookmarkListTest {
         rule.onNodeWithText("Edit").performClick()
         rule.onNodeWithText("Bookmark name").performTextReplacement("Weekend team")
         rule.onNodeWithText("Save").performClick()
-        rule.onNodeWithText("Weekend team").performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Weekend team") and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
         rule.runOnIdle {
             assertEquals(studio, fixture.bookmarks.value.entries.first())
             assertEquals("Weekend team", fixture.bookmarks.value.entries.last().name)
@@ -92,7 +94,7 @@ class BookmarkListTest {
         fixture.bookmarks.value = fixture.bookmarks.value.copy(loading = true)
         rule.setContent { fixture.Render() }
         openBookmarks()
-        rule.onNodeWithText("Loading bookmarks…").assertIsDisplayed()
+        rule.onNode(hasText("Loading bookmarks…") and hasAnyAncestor(isDialog())).assertIsDisplayed()
         assertActionsDisabled()
         rule.runOnIdle { fixture.bookmarks.value = fixture.bookmarks.value.copy(loading = false, busy = true) }
         assertActionsDisabled()
@@ -110,7 +112,7 @@ class BookmarkListTest {
         rule.onNodeWithText("No saved servers yet").assertDoesNotExist()
         rule.runOnIdle { fixture.bookmarks.value = BookmarkState(listOf(studio), loading = false) }
         rule.onNodeWithText("Reload bookmarks").assertDoesNotExist()
-        rule.onNodeWithText("Studio").assertIsDisplayed()
+        rule.onNode(hasText("Studio") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
 
     @Test fun connectedSessionDisablesFillAndConnectButKeepsEditingAvailable() {
@@ -147,11 +149,16 @@ class BookmarkListTest {
         val entry = studio.copy(name = "周末一起打游戏的朋友们", host = "weekend-voice.example.invalid", nickname = "一个很长的测试昵称")
         val fixture = withEntries(entry, weekend)
         rule.setContent { fixture.Render(locale = "zh-CN", fontScale = 1.8f) }
-        rule.onNodeWithText("选择收藏服务器").performScrollTo().performClick()
-        rule.onNodeWithText(entry.name).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("我的收藏").performScrollTo().performClick()
+        rule.onNodeWithText("全部收藏").performScrollTo().performClick()
+        rule.onNode(hasText(entry.name) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
         listOf("${entry.host}:${entry.port}", entry.nickname).forEach { label ->
             val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithText(label).performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            rule.onNode(
+                hasText(label) and hasAnyAncestor(isDialog()),
+            ).performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                it(layouts)
+            }
             val layout = layouts.single()
             val lastLine = layout.lineCount - 1
             assertFalse("Bookmark text was ellipsized", layout.isLineEllipsized(lastLine))
@@ -169,8 +176,9 @@ class BookmarkListTest {
     @Test fun emptyListHasOneClearAddAction() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render(locale = "zh-CN") }
-        rule.onNodeWithText("选择收藏服务器").performClick()
-        rule.onNodeWithText("还没有收藏的服务器").assertIsDisplayed()
+        rule.onNodeWithText("我的收藏").performClick()
+        rule.onNodeWithText("全部收藏").performClick()
+        rule.onNode(hasText("还没有收藏的服务器") and hasAnyAncestor(isDialog())).assertIsDisplayed()
         rule.onNodeWithText("新增收藏").assertIsDisplayed().assertIsEnabled()
         save("bookmarks-empty-zh")
     }
@@ -178,7 +186,8 @@ class BookmarkListTest {
     private fun preview(dark: Boolean) {
         val fixture = withEntries(studio.copy(name = "晚间语音"), weekend.copy(name = "周末小队"))
         rule.setContent { fixture.Render(dark = dark, locale = "zh-CN") }
-        rule.onNodeWithText("选择收藏服务器").performClick()
+        rule.onNodeWithText("我的收藏").performClick()
+        rule.onNodeWithText("全部收藏").performClick()
         rule.onNodeWithContentDescription("连接到 晚间语音").assertIsDisplayed()
         save(if (dark) "bookmarks-dark-zh" else "bookmarks-light-zh")
         rule.onNodeWithContentDescription("晚间语音 的收藏选项").performClick()
@@ -192,7 +201,8 @@ class BookmarkListTest {
         }
 
     private fun openBookmarks() {
-        rule.onNodeWithText("Choose a saved server").performScrollTo().performClick()
+        rule.onNodeWithText("Bookmarks").performScrollTo().performClick()
+        rule.onNodeWithText("All bookmarks").performScrollTo().performClick()
     }
 
     private fun deleteWeekend() {

@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.ui
 
 import android.os.Build
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,12 +23,6 @@ import io.github.ts3mobile.app.settings.PlaybackPreferenceState
 import io.github.ts3mobile.audio.opus.PlaybackComparison
 import io.github.ts3mobile.audio.opus.ReceiveDelayProfile
 
-/**
- * Task-first Listening & Output screen (ADR-0043 revision):
- * Output routing first, followed by listening enhancements, playback delay profile,
- * optional weak-network comparison, and collapsible live device readout at the bottom.
- * Microphone input routing lives in Microphone settings alongside local trial and tuning.
- */
 @Composable
 internal fun ListeningAudioSettingsScreen(
     session: TeamSpeakServiceState,
@@ -38,12 +33,16 @@ internal fun ListeningAudioSettingsScreen(
     onOutputSelected: (Int) -> Unit,
     onBack: () -> Unit,
     listeningEnhancements: (@Composable () -> Unit)? = null,
+    searchTarget: Int? = null,
 ) {
     SettingsPage(R.string.listening_audio_settings_title, onBack) {
-        PlaybackOutputSection(session, onOutputSelected)
+        Box(Modifier.searchTarget(searchTarget == R.string.audio_device_output_title)) {
+            PlaybackOutputSection(session, onOutputSelected)
+        }
         listeningEnhancements?.invoke()
-        PlaybackProfileSection(playback, onPlaybackSelect, onPlaybackRetry)
-        QuickTilePinSection()
+        Box(Modifier.searchTarget(searchTarget == R.string.playback_profile_title)) {
+            PlaybackProfileSection(playback, onPlaybackSelect, onPlaybackRetry)
+        }
         playback.comparison?.let { comparison -> PlaybackComparisonOptions(comparison, !playback.busy, onComparisonSelected) }
         CompactAudioDevicesStrip(session)
     }
@@ -54,14 +53,21 @@ internal fun ListeningEnhancementsSection(
     participantAudio: ParticipantAudioPreferenceState,
     onPersistParticipantAudioChanged: (Boolean) -> Unit,
     onPrioritySpeakerDuckingChanged: (Boolean) -> Unit,
+    onResetParticipantAudio: () -> Unit,
     onReloadParticipantAudio: () -> Unit,
+    searchTarget: Int? = null,
 ) {
-    SettingsSection(stringResource(R.string.listening_enhancements_title), UiIcon.Volume) {
+    SettingsSection(
+        title = stringResource(R.string.listening_enhancements_title),
+        icon = UiIcon.Volume,
+        infoTitle = stringResource(R.string.listening_enhancements_title),
+        infoBody = stringResource(R.string.listening_enhancements_info),
+    ) {
         SettingsToggleRow(
             title = stringResource(R.string.priority_speaker_ducking_title),
             checked = participantAudio.prioritySpeakerDucking,
             onCheckedChange = onPrioritySpeakerDuckingChanged,
-            detail = stringResource(R.string.priority_speaker_ducking_summary),
+            modifier = Modifier.searchTarget(searchTarget == R.string.priority_speaker_ducking_title),
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SettingsToggleRow(
@@ -71,15 +77,17 @@ internal fun ListeningEnhancementsSection(
             enabled = participantAudio.loaded,
             detail =
                 if (participantAudio.loaded && participantAudio.entries.isNotEmpty()) {
-                    stringResource(R.string.participant_audio_persist_with_count, participantAudio.entries.size)
+                    stringResource(R.string.participant_audio_saved_count, participantAudio.entries.size)
                 } else {
-                    stringResource(R.string.participant_audio_persist_summary)
+                    null
                 },
+            modifier = Modifier.searchTarget(searchTarget == R.string.participant_audio_persist_title),
         )
-        if (participantAudio.failed) {
-            FeatureNotice(UiIcon.Info, stringResource(R.string.participant_audio_failed), error = true)
-            FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onReloadParticipantAudio)
-        }
+        SavedParticipantAudioControls(
+            preference = participantAudio,
+            onResetParticipantAudio = onResetParticipantAudio,
+            onReloadParticipantAudio = onReloadParticipantAudio,
+        )
     }
 }
 
@@ -87,12 +95,12 @@ internal fun ListeningEnhancementsSection(
 internal fun QuickTilePinSection() {
     val context = LocalContext.current
     var outcome by remember { mutableStateOf<QuickTilePinOutcome?>(null) }
-    SettingsSection(stringResource(R.string.quick_tile_settings_title), UiIcon.Headphones) {
-        Text(
-            stringResource(R.string.quick_tile_settings_summary),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    SettingsSection(
+        title = stringResource(R.string.quick_tile_settings_title),
+        icon = UiIcon.Headphones,
+        infoTitle = stringResource(R.string.quick_tile_settings_title),
+        infoBody = stringResource(R.string.quick_tile_settings_summary),
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             FeatureAction(
                 UiIcon.Add,
@@ -126,17 +134,9 @@ internal fun SavedParticipantAudioControls(
     onReloadParticipantAudio: () -> Unit,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
-    when {
-        preference.failed -> {
-            FeatureNotice(UiIcon.Info, stringResource(R.string.participant_audio_failed), error = true)
-            FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onReloadParticipantAudio)
-        }
-        preference.loaded ->
-            Text(
-                stringResource(R.string.participant_audio_saved_count, preference.entries.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    if (preference.failed) {
+        FeatureNotice(UiIcon.Info, stringResource(R.string.participant_audio_failed), error = true)
+        FeatureAction(UiIcon.Refresh, stringResource(R.string.action_retry_control), onReloadParticipantAudio)
     }
     if (preference.entries.isNotEmpty() || preference.failed) {
         FeatureAction(

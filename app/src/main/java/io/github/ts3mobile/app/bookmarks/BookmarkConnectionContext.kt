@@ -10,6 +10,7 @@ data class BookmarkConnection(
     val host: String,
     val port: Int,
     val nickname: String,
+    val identityProfileId: String? = null,
 ) {
     fun matches(entry: ServerBookmark): Boolean = port == entry.port && sameBookmarkHost(host, entry.host)
 

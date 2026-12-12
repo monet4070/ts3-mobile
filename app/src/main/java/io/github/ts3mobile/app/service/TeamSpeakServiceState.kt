@@ -42,6 +42,9 @@ data class TeamSpeakServiceState(
     val restoringChannelAfterReconnect: Boolean = false,
     /** Mode published with the capture status. Used only while [isTransmitting] is true. */
     internal val transmissionMode: MicrophoneMode? = null,
+    internal val voiceChannelVisit: Long = 0L,
+    internal val microphonePausedForChannel: Boolean = false,
+    internal val microphonePausedByServerMove: Boolean = false,
 )
 
 val TeamSpeakServiceState.hasPlaybackFailure: Boolean
@@ -50,7 +53,7 @@ val TeamSpeakServiceState.hasPlaybackFailure: Boolean
 fun TeamSpeakServiceState.isParticipantSpeaking(participant: Ts3Participant): Boolean =
     participant.isTalking ||
         participant.id in activeSpeakerIds ||
-        (participant.id == snapshot.ownClientId && isTransmitting)
+        (participant.id == snapshot.ownClientId && isTransmitting && !needsTalkPowerToSpeak)
 
 internal val ConnectionPhase.allowsOfflineActions: Boolean
     get() = this == ConnectionPhase.DISCONNECTED || this == ConnectionPhase.ERROR

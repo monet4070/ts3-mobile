@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -108,13 +106,9 @@ internal fun FloatingPttLivePreviewCard(
                     .fillMaxWidth()
                     .heightIn(min = 104.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFF2D3748), Color(0xFF1A202C), Color(0xFF2C241B)),
-                        ),
-                    )
                     .animateContentSize(),
             ) {
+                io.github.ts3mobile.app.ui.StageArtwork(Modifier.matchParentSize())
                 Text(
                     stringResource(R.string.ptt_live_preview_backdrop),
                     Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp),

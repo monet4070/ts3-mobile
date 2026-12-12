@@ -15,6 +15,26 @@ import org.junit.Test
 class FirstConnectPermissionDialogTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun listenFirstDismissesTheGuideWithoutRequestingAnyPermission() {
+        val events = mutableListOf<String>()
+        rule.setContent {
+            Ts3MobileTheme {
+                FirstConnectPermissionDialog(
+                    status = FirstConnectPermissionStatus(false, false, false),
+                    onRequestMicrophone = { events += "microphone" },
+                    onOpenBackgroundSettings = { events += "background" },
+                    onOpenAppSettings = { events += "settings" },
+                    onOpenOverlaySettings = { events += "overlay" },
+                    onDismiss = { events += "dismiss" },
+                )
+            }
+        }
+
+        rule.onNodeWithText("Listen first").assertIsDisplayed()
+        rule.onNodeWithTag("first_connect_listen_first").performClick()
+        rule.runOnIdle { assertEquals(listOf("dismiss"), events) }
+    }
+
     @Test fun primaryActionGuidesThroughMicrophoneBackgroundAndOverlayInOrder() {
         val status = mutableStateOf(FirstConnectPermissionStatus(false, false, false))
         val events = mutableListOf<String>()

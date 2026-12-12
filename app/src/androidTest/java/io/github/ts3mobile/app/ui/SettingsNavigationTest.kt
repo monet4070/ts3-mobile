@@ -18,6 +18,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import io.github.ts3mobile.app.settings.ChatImagePreviewMode
+import io.github.ts3mobile.app.settings.ChatImagePreviewPreferences
+import io.github.ts3mobile.app.settings.ModerationPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,10 +38,10 @@ class SettingsNavigationTest {
             fixture.Render(onShareServerInvite = { shares += "server" }, onShareChannelInvite = { shares += "channel" })
         }
         openMenu()
-        for (label in listOf("Share invite", "Away and status", "Find channels and users", "Server bookmarks", "Settings")) {
+        for (label in listOf("Share invite", "Away and status", "Find channels and users", "Server bookmarks", "Appearance", "Settings")) {
             rule.onNodeWithText(label).assertIsDisplayed()
         }
-        for (label in listOf("Microphone settings", "Appearance", "Diagnostics", "Share server invite", "Share channel invite")) {
+        for (label in listOf("Microphone settings", "Diagnostics", "Share server invite", "Share channel invite")) {
             rule.onNodeWithText(label).assertDoesNotExist()
         }
         rule.onNodeWithText("Share invite").performClick()
@@ -112,12 +115,45 @@ class SettingsNavigationTest {
         rule.onNodeWithContentDescription("More options").assertIsDisplayed()
     }
 
-    @Test fun savedMemberAudioIsReachableFromLocalChatHistory() {
+    @Test fun savedMemberAudioIsConsolidatedInListeningSettings() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render() }
         rule.openAppSettings()
-        rule.onNodeWithText("Local data").performScrollTo().performClick()
-        rule.onNodeWithText("Saved member audio").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Listening and output").performScrollTo().performClick()
+        rule.onNodeWithText("Listening and member volume").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Remember per-user volume and mute").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun channelsAndChatGroupExposesAdminToggleImagePreviewAndBookmarkBackup() {
+        val context = rule.activity
+        val previousModeration = ModerationPreferences.isEnabled(context)
+        val previousPreview = ChatImagePreviewPreferences.read(context)
+        var bookmarkBackupOpens = 0
+        try {
+            ModerationPreferences.setEnabled(context, false)
+            ChatImagePreviewPreferences.write(context, ChatImagePreviewMode.ALWAYS)
+            val fixture = UiFixture()
+            rule.setContent { fixture.Render(onOpenBookmarkBackup = { bookmarkBackupOpens++ }) }
+            rule.openAppSettings()
+
+            rule.onNodeWithText("Channels and chat").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Admin quick actions").performScrollTo().performClick()
+            rule.runOnIdle { assertTrue(ModerationPreferences.isEnabled(context)) }
+
+            rule.onNodeWithText("Chat image auto-preview").performScrollTo().performClick()
+            rule.onNodeWithText("Wi-Fi only").assertIsDisplayed().performClick()
+            rule.runOnIdle { assertEquals(ChatImagePreviewMode.WIFI_ONLY, ChatImagePreviewPreferences.read(context)) }
+
+            rule.onNodeWithText("Encrypted bookmark backup").performScrollTo().performClick()
+            rule.runOnIdle { assertEquals(1, bookmarkBackupOpens) }
+
+            rule.onNodeWithText("Local chat history").performScrollTo().performClick()
+            rule.onNodeWithText("Keep local chat history").assertIsDisplayed()
+            rule.onNodeWithText("Admin quick actions").assertDoesNotExist()
+        } finally {
+            ModerationPreferences.setEnabled(context, previousModeration)
+            ChatImagePreviewPreferences.write(context, previousPreview)
+        }
     }
 
     private fun openMenu() = rule.onNodeWithContentDescription("More options").performClick()

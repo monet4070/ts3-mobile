@@ -6,8 +6,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -102,7 +102,7 @@ class WarmSurfaceTest {
         name: String,
         popup: Boolean,
     ) {
-        val bitmap = rule.onNode(if (popup) isPopup() else isDialog()).captureToImage()
+        val bitmap = rule.onNode(if (popup) hasTestTag("session_sheet") else isDialog()).captureToImage()
         val pixels = bitmap.toPixelMap()
         // The middle of the top inset is inside the card and above its text.
         val background = pixels[pixels.width / 2, 4]

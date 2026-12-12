@@ -31,6 +31,7 @@ import io.github.ts3mobile.app.service.floatingPttTarget
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
+import io.github.ts3mobile.app.ui.ServiceLiveMicrophoneHost
 import io.github.ts3mobile.app.ui.guideRoute
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
@@ -38,15 +39,28 @@ import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 internal class FloatingPttActivity : ComponentActivity() {
     private var session by mutableStateOf<TeamSpeakService.SessionBinder?>(null)
     private var overlayAllowed by mutableStateOf(false)
+    private var micPermissionGranted by mutableStateOf(false)
     private var notificationBlock by mutableStateOf<FloatingPttNotificationBlock?>(null)
     private var autoShow by mutableStateOf(false)
     private var style by mutableStateOf(FloatingPttStyle.STANDARD)
     private var edgeSnap by mutableStateOf(true)
     private var idleOpacityPercent by mutableIntStateOf(FLOATING_PTT_DEFAULT_OPACITY)
     private var recallPending = false
+    private var showAfterPermission = false
     private var bound = false
     private val permissions =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshNotificationStatus() }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshPermissionState()
+            val shouldShow = showAfterPermission
+            showAfterPermission = false
+            if (shouldShow) {
+                if (missingPermissions().isEmpty()) {
+                    showOverlay()
+                } else {
+                    Toast.makeText(this, R.string.ptt_mic_permission_needed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     private val connection =
         object : ServiceConnection {
             override fun onServiceConnected(
@@ -75,25 +89,31 @@ internal class FloatingPttActivity : ComponentActivity() {
         applyInitialWindowTheme()
         setContent {
             ApplicationTheme {
-                val state = session?.state?.collectAsStateWithLifecycle()?.value
-                GuideDestinationTip(intent.guideRoute(GuideRoute.FLOATING_SETUP, GuideRoute.FLOATING_USE)) {
-                    FloatingPttSettingsScreen(
-                        overlayAllowed = overlayAllowed,
-                        channelReady = state?.floatingPttTarget() != null,
-                        onBack = ::finish,
-                        onPermissionSettings = ::openOverlaySettings,
-                        onShow = ::requestShow,
-                        autoShow = autoShow,
-                        onAutoShowChanged = ::changeAutoShow,
-                        style = style,
-                        onStyleChanged = ::changeStyle,
-                        notificationBlock = notificationBlock,
-                        onNotificationSettings = ::openNotificationSettings,
-                        edgeSnap = edgeSnap,
-                        onEdgeSnapChanged = ::changeEdgeSnap,
-                        idleOpacityPercent = idleOpacityPercent,
-                        onIdleOpacityChanged = ::changeIdleOpacity,
-                    )
+                ServiceLiveMicrophoneHost(existingSession = session, usePassiveBinding = false) {
+                    val state = session?.state?.collectAsStateWithLifecycle()?.value
+                    GuideDestinationTip(intent.guideRoute(GuideRoute.FLOATING_SETUP, GuideRoute.FLOATING_USE)) {
+                        FloatingPttSettingsScreen(
+                            overlayAllowed = overlayAllowed,
+                            channelReady = state?.floatingPttTarget() != null,
+                            onBack = ::finish,
+                            onPermissionSettings = ::openOverlaySettings,
+                            onShow = ::requestShow,
+                            autoShow = autoShow,
+                            onAutoShowChanged = ::changeAutoShow,
+                            style = style,
+                            onStyleChanged = ::changeStyle,
+                            notificationBlock = notificationBlock,
+                            onNotificationSettings = ::openNotificationSettings,
+                            edgeSnap = edgeSnap,
+                            onEdgeSnapChanged = ::changeEdgeSnap,
+                            idleOpacityPercent = idleOpacityPercent,
+                            onIdleOpacityChanged = ::changeIdleOpacity,
+                            micPermissionGranted = micPermissionGranted,
+                            onOpenAppSettings = ::openAppSettings,
+                            isCapturing = state?.isCapturing == true,
+                            channelPaused = state?.microphonePausedForChannel == true,
+                        )
+                    }
                 }
             }
         }
@@ -106,8 +126,7 @@ internal class FloatingPttActivity : ComponentActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
-        overlayAllowed = Settings.canDrawOverlays(this)
-        refreshNotificationStatus()
+        refreshPermissionState()
         autoShow = autoShowFloatingPtt
         style = floatingPttStyle
         edgeSnap = floatingPttEdgeSnap
@@ -185,9 +204,27 @@ internal class FloatingPttActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshPermissionState() {
+        overlayAllowed = Settings.canDrawOverlays(this)
+        micPermissionGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        refreshNotificationStatus()
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+            )
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.ptt_permission_settings_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun requestShow() {
         val missing = missingPermissions()
         if (missing.isNotEmpty()) {
+            showAfterPermission = true
             permissions.launch(missing.toTypedArray())
         } else {
             showOverlay()
@@ -197,7 +234,11 @@ internal class FloatingPttActivity : ComponentActivity() {
     private fun recallIfReady() {
         if (!recallPending || session == null || !hasWindowFocus() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         recallPending = false
-        showOverlay()
+        if (!overlayAllowed || notificationBlock != null) {
+            Toast.makeText(this, R.string.ptt_show_reason_permission, Toast.LENGTH_SHORT).show()
+            return
+        }
+        requestShow()
     }
 
     private fun showOverlay() {

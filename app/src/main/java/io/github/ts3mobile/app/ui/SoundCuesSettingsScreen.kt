@@ -1,12 +1,10 @@
 package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -62,26 +60,26 @@ internal fun SoundCuesSettingsScreen(
             infoTitle = stringResource(R.string.sound_cues_mode_title),
             infoBody = stringResource(R.string.sound_cues_mode_and_guardrail_info),
         ) {
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsOptionCard(
-                    title = stringResource(R.string.sound_cues_mode_both),
-                    summary = stringResource(R.string.sound_cues_mode_both_summary),
-                    selected = settings.mode == SoundCueMode.EARCON_AND_HAPTIC,
-                    onSelect = { onModeSelected(SoundCueMode.EARCON_AND_HAPTIC) },
-                )
-                SettingsOptionCard(
-                    title = stringResource(R.string.sound_cues_mode_haptic),
-                    summary = stringResource(R.string.sound_cues_mode_haptic_summary),
-                    selected = settings.mode == SoundCueMode.HAPTIC_ONLY,
-                    onSelect = { onModeSelected(SoundCueMode.HAPTIC_ONLY) },
-                )
-                SettingsOptionCard(
-                    title = stringResource(R.string.sound_cues_mode_off),
-                    summary = stringResource(R.string.sound_cues_mode_off_summary),
-                    selected = settings.mode == SoundCueMode.OFF,
-                    onSelect = { onModeSelected(SoundCueMode.OFF) },
-                )
-            }
+            SettingsSegmentedChoice(
+                options =
+                    listOf(
+                        SettingsSegmentedOption(
+                            label = stringResource(R.string.sound_cues_mode_both),
+                            selected = settings.mode == SoundCueMode.EARCON_AND_HAPTIC,
+                            onSelect = { onModeSelected(SoundCueMode.EARCON_AND_HAPTIC) },
+                        ),
+                        SettingsSegmentedOption(
+                            label = stringResource(R.string.sound_cues_mode_haptic),
+                            selected = settings.mode == SoundCueMode.HAPTIC_ONLY,
+                            onSelect = { onModeSelected(SoundCueMode.HAPTIC_ONLY) },
+                        ),
+                        SettingsSegmentedOption(
+                            label = stringResource(R.string.sound_cues_mode_off),
+                            selected = settings.mode == SoundCueMode.OFF,
+                            onSelect = { onModeSelected(SoundCueMode.OFF) },
+                        ),
+                    ),
+            )
         }
 
         if (audioEnabled) {
@@ -89,52 +87,27 @@ internal fun SoundCuesSettingsScreen(
                 title = stringResource(R.string.sound_cues_style_title),
                 icon = UiIcon.Audio,
             ) {
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsOptionCard(
-                        title = stringResource(R.string.sound_cues_style_classic_voice),
-                        summary = stringResource(R.string.sound_cues_style_classic_voice_summary),
-                        selected = settings.style == SoundCueStyle.CLASSIC_VOICE,
-                        trailingAction = {
-                            IconButton(
-                                onClick = {
+                SettingsSegmentedChoice(
+                    options =
+                        listOf(
+                            SettingsSegmentedOption(
+                                label = stringResource(R.string.sound_cues_style_classic_voice_short),
+                                selected = settings.style == SoundCueStyle.CLASSIC_VOICE,
+                                onSelect = {
                                     onStyleSelected(SoundCueStyle.CLASSIC_VOICE)
                                     onPreview(FeedbackEvent.CONNECTED)
                                 },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                AppIcon(
-                                    UiIcon.Volume,
-                                    stringResource(R.string.sound_cues_preview),
-                                    Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        },
-                        onSelect = { onStyleSelected(SoundCueStyle.CLASSIC_VOICE) },
-                    )
-                    SettingsOptionCard(
-                        title = stringResource(R.string.sound_cues_style_compact_tones),
-                        summary = stringResource(R.string.sound_cues_style_compact_tones_summary),
-                        selected = settings.style == SoundCueStyle.COMPACT_TONES,
-                        trailingAction = {
-                            IconButton(
-                                onClick = {
+                            ),
+                            SettingsSegmentedOption(
+                                label = stringResource(R.string.sound_cues_style_compact_tones_short),
+                                selected = settings.style == SoundCueStyle.COMPACT_TONES,
+                                onSelect = {
                                     onStyleSelected(SoundCueStyle.COMPACT_TONES)
                                     onPreview(FeedbackEvent.CONNECTED)
                                 },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                AppIcon(
-                                    UiIcon.Volume,
-                                    stringResource(R.string.sound_cues_preview),
-                                    Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        },
-                        onSelect = { onStyleSelected(SoundCueStyle.COMPACT_TONES) },
-                    )
-                }
+                            ),
+                        ),
+                )
             }
         }
 
@@ -142,7 +115,6 @@ internal fun SoundCuesSettingsScreen(
             SettingsSection(stringResource(R.string.sound_cues_events_title), UiIcon.Activity) {
                 SoundCueEventRow(
                     title = stringResource(R.string.sound_cues_ptt_title),
-                    summary = stringResource(R.string.sound_cues_ptt_summary),
                     checked = settings.pttCues,
                     audioEnabled = audioEnabled,
                     onCheckedChange = onPttCuesChanged,
@@ -151,7 +123,6 @@ internal fun SoundCuesSettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SoundCueEventRow(
                     title = stringResource(R.string.sound_cues_safety_title),
-                    summary = stringResource(R.string.sound_cues_safety_summary),
                     checked = settings.safetyMuteCue,
                     audioEnabled = false,
                     onCheckedChange = onSafetyMuteCueChanged,
@@ -160,7 +131,6 @@ internal fun SoundCuesSettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SoundCueEventRow(
                     title = stringResource(R.string.sound_cues_reconnect_title),
-                    summary = stringResource(R.string.sound_cues_reconnect_summary),
                     checked = settings.reconnectCues,
                     audioEnabled = audioEnabled,
                     onCheckedChange = onReconnectCuesChanged,
@@ -169,7 +139,6 @@ internal fun SoundCuesSettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SoundCueEventRow(
                     title = stringResource(R.string.sound_cues_channel_title),
-                    summary = stringResource(R.string.sound_cues_channel_summary),
                     checked = settings.channelMemberCues,
                     audioEnabled = audioEnabled,
                     onCheckedChange = onChannelMemberCuesChanged,
@@ -178,15 +147,12 @@ internal fun SoundCuesSettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SoundCueEventRow(
                     title = stringResource(R.string.sound_cues_poke_title),
-                    summary = stringResource(R.string.sound_cues_poke_summary),
                     checked = settings.pokeCue,
                     audioEnabled = audioEnabled,
                     onCheckedChange = onPokeCueChanged,
                     onPreview = { onPreview(FeedbackEvent.POKE_RECEIVED) },
                 )
             }
-        } else {
-            FeatureNotice(UiIcon.VolumeOff, stringResource(R.string.sound_cues_disabled_notice))
         }
     }
 }
@@ -194,25 +160,24 @@ internal fun SoundCuesSettingsScreen(
 @Composable
 private fun SoundCueEventRow(
     title: String,
-    summary: String,
     checked: Boolean,
     audioEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onPreview: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            Modifier.weight(1f).toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onPreview, modifier = Modifier.size(48.dp)) {
+        Text(
+            title,
+            Modifier
+                .weight(1f)
+                .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        IconButton(onClick = onPreview, modifier = Modifier.size(44.dp)) {
             AppIcon(
                 if (audioEnabled) UiIcon.Volume else UiIcon.Activity,
                 stringResource(if (audioEnabled) R.string.sound_cues_preview else R.string.sound_cues_preview_haptic),

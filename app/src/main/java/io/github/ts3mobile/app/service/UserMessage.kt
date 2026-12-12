@@ -17,6 +17,10 @@ sealed interface UserMessage {
 
     data object IdentityMaintenance : UserMessage
 
+    data object BoundIdentityMissing : UserMessage
+
+    data object BoundIdentityUnreadable : UserMessage
+
     /** An earlier session or audio teardown still holds the session lock after bounded wait. */
     data object PreviousSessionBusy : UserMessage
 

@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -29,7 +30,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
 
 @Composable
@@ -119,6 +122,9 @@ internal fun BookmarkCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            entry.identityProfileId?.let { profileId ->
+                BookmarkIdentityBadge(profileId)
+            }
             val connect: @Composable (Modifier) -> Unit = { modifier ->
                 FeatureAction(
                     UiIcon.Connect,
@@ -140,6 +146,32 @@ internal fun BookmarkCard(
             }
         }
     }
+}
+
+@Composable
+private fun BookmarkIdentityBadge(profileId: String) {
+    val profiles =
+        (LocalContext.current.applicationContext as? Ts3MobileApplication)
+            ?.identityProfiles
+            ?.state
+            ?.collectAsStateWithLifecycle()
+            ?.value
+    val match = profiles?.entries?.firstOrNull { it.id == profileId }
+    val missing = profiles != null && !profiles.loading && match == null
+    val text =
+        when {
+            match != null -> stringResource(R.string.bookmark_card_identity, match.name)
+            missing -> stringResource(R.string.bookmark_card_identity_missing)
+            else -> stringResource(R.string.bookmark_card_identity_extra)
+        }
+    Text(
+        text = text,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

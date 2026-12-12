@@ -1,6 +1,8 @@
 package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.protocol.EncodedVoiceSource
+import io.github.ts3mobile.protocol.SignaledEncodedVoiceSource
+import io.github.ts3mobile.protocol.VoiceAvailabilitySignal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +10,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MicrophoneVoiceSourceTest {
+    @Test fun wakeupFollowsAuthorizedCaptureAndRetiredObserversCannotRemoveTheirReplacements() {
+        val captureSignal = VoiceAvailabilitySignal()
+        val source =
+            MicrophoneVoiceSource(
+                object : SignaledEncodedVoiceSource {
+                    override fun isReady() = true
+
+                    override fun pollEncodedFrame() = byteArrayOf(1)
+
+                    override fun observeVoiceAvailability(onChange: () -> Unit) = captureSignal.observe(onChange)
+                },
+            )
+        var oldSignals = 0
+        var signals = 0
+        val old = checkNotNull(source.observeVoiceAvailability { oldSignals++ })
+        val current = checkNotNull(source.observeVoiceAvailability { signals++ })
+        old.close()
+
+        captureSignal.signal()
+        assertEquals(0, signals)
+        assertTrue(source.tryEnable(source.currentRevision()))
+        assertEquals(1, signals)
+        captureSignal.signal()
+        assertEquals(2, signals)
+        source.disable()
+        assertEquals(3, signals)
+        captureSignal.signal()
+        assertEquals(3, signals)
+
+        current.close()
+        assertTrue(source.tryEnable(source.currentRevision()))
+        captureSignal.signal()
+        assertEquals(3, signals)
+        assertEquals(0, oldSignals)
+    }
+
     @Test fun closingSendBoundaryImmediatelyHidesCaptureEvenBeforeResourcesStop() {
         var polls = 0
         val capture =

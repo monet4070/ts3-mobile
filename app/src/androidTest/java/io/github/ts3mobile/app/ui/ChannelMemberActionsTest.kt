@@ -67,6 +67,7 @@ class ChannelMemberActionsTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Design studio"))
         rule.onNodeWithText("Design studio").performScrollTo().performClick()
         // Expansion waits for the double-tap-to-join gesture's timeout.
+        rule.mainClock.advanceTimeBy(500)
         rule.waitUntil(2_000) {
             rule.onAllNodesWithContentDescription("Poke Morgan").fetchSemanticsNodes().isNotEmpty()
         }

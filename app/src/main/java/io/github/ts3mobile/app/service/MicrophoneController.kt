@@ -47,7 +47,7 @@ internal class MicrophoneController(
 ) : AutoCloseable {
     private val transmitMutex = Mutex()
     private val transmitPublicationLock = Any()
-    private val pushToTalkPressed = AtomicBoolean(false)
+    private val pushToTalkVisit = AtomicReference<VoiceVisit?>(null)
     private val appVisible = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val feedback = MicrophoneFeedback(state, diagnosticsRecorder, refreshDiagnostics, conciseMessage, recordEvent)
@@ -92,7 +92,7 @@ internal class MicrophoneController(
 
     fun resetForConnection() {
         disarmFloatingPtt()
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
     }
 
     suspend fun isInputReleasedForTrial(): Boolean =
@@ -119,10 +119,16 @@ internal class MicrophoneController(
             feedback.continuousPermissionRequired()
             return
         }
-        if (mode != MicrophoneMode.PUSH_TO_TALK) pushToTalkPressed.set(false)
+        if (mode != MicrophoneMode.PUSH_TO_TALK) pushToTalkVisit.set(null)
         if (mode != MicrophoneMode.PUSH_TO_TALK) disarmFloatingPtt()
         state.update {
-            it.copy(microphoneMode = mode, microphoneError = null)
+            val nextPaused = mode.requiresContinuousCapture && it.microphonePausedForChannel && it.waitingForVoiceChannel
+            it.copy(
+                microphoneMode = mode,
+                microphoneError = null,
+                microphonePausedForChannel = nextPaused,
+                microphonePausedByServerMove = if (nextPaused) it.microphonePausedByServerMove else false,
+            )
         }
         if (!shouldCapture()) {
             stopImmediately()
@@ -156,17 +162,18 @@ internal class MicrophoneController(
 
     fun setPushToTalkPressed(pressed: Boolean) {
         if (floating.isArmed) return
-        val mode = state.value.microphoneMode
+        val current = state.value
+        val mode = current.microphoneMode
         if (mode != MicrophoneMode.PUSH_TO_TALK) {
-            pushToTalkPressed.set(false)
+            pushToTalkVisit.set(null)
             return
         }
         val accepted =
             MicrophoneCapturePolicy.acceptedPushToTalkState(
                 mode = mode,
-                requestedPressed = pressed,
+                requestedPressed = pressed && current.canUseChannelMicrophone,
             )
-        pushToTalkPressed.set(accepted)
+        pushToTalkVisit.set(if (accepted) VoiceVisit(current) else null)
         if (!accepted) state.update { it.copy(isTransmitting = false, isCapturing = false) }
         if (!accepted) stopImmediately() else reconcile()
     }
@@ -215,7 +222,7 @@ internal class MicrophoneController(
     private fun <Result> whenInputReleased(action: () -> Result?): Result? {
         if (!transmitMutex.tryLock()) return null
         return try {
-            if (closed.get() || pushToTalkPressed.get() || stopPending.get()) return null
+            if (closed.get() || pushToTalkVisit.get() != null || stopPending.get()) return null
             if (!hasPermission() || !microphone.isReleased) return null
             action()
         } finally {
@@ -241,7 +248,7 @@ internal class MicrophoneController(
 
                 if (!hasPermission()) {
                     floating.disarm()
-                    pushToTalkPressed.set(false)
+                    pushToTalkVisit.set(null)
                     if (stopSafely()) feedback.permissionMissing()
                     return@withLock
                 }
@@ -255,7 +262,7 @@ internal class MicrophoneController(
                         updateNotification()
                         return@withLock
                     }
-                    pushToTalkPressed.set(false)
+                    pushToTalkVisit.set(null)
                     state.update {
                         it.copy(
                             isTransmitting = false,
@@ -290,12 +297,18 @@ internal class MicrophoneController(
                     }
                     if (floatingPress != null) check(microphone.isReleased) { "Previous microphone input is not released" }
                     val current = state.value
+                    val visit = VoiceVisit(current)
                     val captureMode = floatingPress?.mode ?: current.microphoneMode
                     microphone.configure(current.microphoneSettings, captureMode == MicrophoneMode.VOLUME_GATE)
                     microphone.start()
-                    val authorized = floatingPress?.let { token -> { shouldCapture(token) && trialInputReleased() } }
+                    val authorized = {
+                        val latest = state.value
+                        visit.matches(latest) && latest.canUseChannelMicrophone &&
+                            (floatingPress == null || (shouldCapture(floatingPress) && trialInputReleased()))
+                    }
                     val countFrame: (() -> Unit)? = if (floatingPress != null) ({ floatingFrames.incrementAndGet() }) else null
-                    val stillAuthorized = shouldCapture(floatingPress) && !stopPending.get() && checkTrialInputReleased()
+                    val stillAuthorized =
+                        visit.matches(state.value) && shouldCapture(floatingPress) && !stopPending.get() && checkTrialInputReleased()
                     val sendingEnabled =
                         stillAuthorized && voiceSource.tryEnable(sendRevision, authorized, countFrame, floatingMode = floatingPress?.mode)
                     if (!sendingEnabled) {
@@ -311,7 +324,7 @@ internal class MicrophoneController(
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     voiceSource.disable()
                     floating.disarm()
-                    pushToTalkPressed.set(false)
+                    pushToTalkVisit.set(null)
                     if (stopSafely()) feedback.failed(error, !microphone.isReleased, deferred = !appVisible.get())
                 }
             }
@@ -319,7 +332,7 @@ internal class MicrophoneController(
     }
 
     fun stopImmediately() {
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
         floating.disarm()
         requestStop()
     }
@@ -339,7 +352,7 @@ internal class MicrophoneController(
     }
 
     suspend fun stopSerialized() {
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
         floating.disarm()
         voiceSource.disable()
         withContext(captureDispatcher) {
@@ -351,7 +364,7 @@ internal class MicrophoneController(
     }
 
     fun reportPermissionDenied() {
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
         disarmFloatingPtt()
         feedback.permissionDenied()
     }
@@ -364,7 +377,7 @@ internal class MicrophoneController(
         if (!closed.compareAndSet(false, true)) return
         afterRelease.set(onReleased)
         appVisible.set(false)
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
         floating.disarm()
         voiceSource.disable()
         microphone.requestStop()
@@ -377,14 +390,14 @@ internal class MicrophoneController(
     }
 
     private fun shouldCapture(floatingPress: FloatingPttCapture? = floating.capture): Boolean {
-        if (closed.get()) return false
+        val current = state.value
+        if (closed.get() || !current.canUseChannelMicrophone) return false
         if (floatingPress != null) return !appVisible.get() && floating.capture == floatingPress && hasPermission()
         if (floating.isArmed) return false
-        val current = state.value
         return MicrophoneCapturePolicy.shouldCapture(
             phase = current.status.phase,
             mode = current.microphoneMode,
-            pushToTalkPressed = pushToTalkPressed.get(),
+            pushToTalkPressed = pushToTalkVisit.get()?.matches(current) == true,
         )
     }
 
@@ -414,7 +427,7 @@ internal class MicrophoneController(
         voiceSource.disable()
         floating.disarm()
         val failedGeneration = microphone.generation
-        pushToTalkPressed.set(false)
+        pushToTalkVisit.set(null)
         feedback.failed(error, !microphone.isReleased)
         scope.launch(captureDispatcher) {
             transmitMutex.withLock {

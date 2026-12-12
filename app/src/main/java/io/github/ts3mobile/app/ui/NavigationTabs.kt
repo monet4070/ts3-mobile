@@ -84,7 +84,13 @@ internal fun NavigationTabs(
                         if ((guidedTab ?: selected) == tab) bringIntoView.bringIntoView()
                     }
                     val activeTint =
-                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        androidx.compose.animation.animateColorAsState(
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            androidx.compose.animation.core.tween(
+                                if (io.github.ts3mobile.app.appearance.LocalStage.current.reduceMotion) 0 else 175,
+                            ),
+                            label = "selectedTab",
+                        ).value
                     val itemModifier =
                         (if (scrollable) Modifier.widthIn(min = 108.dp) else Modifier.weight(1f))
                             .bringIntoViewRequester(bringIntoView)

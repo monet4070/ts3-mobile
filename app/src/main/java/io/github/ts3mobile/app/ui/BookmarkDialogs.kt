@@ -82,6 +82,8 @@ internal fun BookmarkDialogs(
                     host = form.host,
                     port = form.port.toIntOrNull() ?: 9987,
                     nickname = form.nickname,
+                    defaultChannelId = form.defaultChannelId,
+                    identityProfileId = form.identityProfileId,
                 )
         },
         onEdit = {
@@ -108,8 +110,13 @@ internal fun BookmarkDialogs(
                     initialSelection = BookmarkChannelSelection(active.connection.token, id)
                     editing =
                         ServerBookmark(
-                            UUID.randomUUID().toString(), name = "", host = active.connection.host,
-                            port = active.connection.port, nickname = active.connection.nickname, defaultChannelId = id,
+                            UUID.randomUUID().toString(),
+                            name = "",
+                            host = active.connection.host,
+                            port = active.connection.port,
+                            nickname = active.connection.nickname,
+                            defaultChannelId = id,
+                            identityProfileId = active.connection.identityProfileId,
                         )
                 }
             },

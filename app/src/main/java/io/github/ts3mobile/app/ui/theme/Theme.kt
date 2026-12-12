@@ -8,11 +8,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ts3mobile.app.Ts3MobileApplication
+import io.github.ts3mobile.app.appearance.LocalStage
+import io.github.ts3mobile.app.appearance.StageAppearance
 
 @Composable
 fun Ts3MobileTheme(
@@ -31,19 +37,23 @@ fun Ts3MobileTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colors,
-        typography = TailSyncTypography,
-        shapes =
-            Shapes(
-                extraSmall = RoundedCornerShape(4.dp),
-                small = RoundedCornerShape(6.dp),
-                medium = RoundedCornerShape(10.dp),
-                large = RoundedCornerShape(12.dp),
-                extraLarge = RoundedCornerShape(16.dp),
-            ),
-        content = content,
-    )
+    val app = LocalContext.current.applicationContext as? Ts3MobileApplication
+    val stage = app?.stageAppearance?.state?.collectAsStateWithLifecycle()?.value ?: StageAppearance()
+    CompositionLocalProvider(LocalStage provides stage) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = TailSyncTypography,
+            shapes =
+                Shapes(
+                    extraSmall = RoundedCornerShape(4.dp),
+                    small = RoundedCornerShape(6.dp),
+                    medium = RoundedCornerShape(10.dp),
+                    large = RoundedCornerShape(12.dp),
+                    extraLarge = RoundedCornerShape(16.dp),
+                ),
+            content = content,
+        )
+    }
 }
 
 internal fun applyWindowTheme(

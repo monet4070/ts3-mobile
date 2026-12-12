@@ -25,6 +25,7 @@ import io.github.ts3mobile.app.discovery.resolveParticipantChannel
 import io.github.ts3mobile.app.history.ServerHistoryEntry
 import io.github.ts3mobile.app.service.ParticipantAudioSettings
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.service.allowsOfflineActions
 import io.github.ts3mobile.app.settings.MicrophonePreferenceStatus
 import io.github.ts3mobile.app.withSelectedHistoryEntry
 import io.github.ts3mobile.audio.opus.MicrophoneLevel
@@ -125,6 +126,8 @@ internal class UiFixture(connected: Boolean = false) {
         ) -> Unit = { bookmarks.value = BookmarkState(BookmarkCodec.save(bookmarks.value.entries, it), loading = false) },
         openOwnAvatar: ((String) -> io.github.ts3mobile.protocol.OwnAvatarControl?)? = null,
         onOpenBookmarkBackup: (() -> Unit)? = null,
+        revealReady: Boolean = true,
+        showInvite: Boolean = false,
         onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
     ) {
         val keyboard = LocalSoftwareKeyboardController.current
@@ -159,6 +162,10 @@ internal class UiFixture(connected: Boolean = false) {
         ) {
             TestVerifiedFileTheme(darkTheme = dark) {
                 MainScreen(
+                    connectionRevealReady = revealReady,
+                    connectionActions = {
+                        if (showInvite) PasteInviteAction(state.value.status.phase.allowsOfflineActions) {}
+                    },
                     onOpenBookmarkBackup = onOpenBookmarkBackup,
                     onSetTalkPowerRequest = onSetTalkPowerRequest,
                     openChannelFiles = openChannelFiles,

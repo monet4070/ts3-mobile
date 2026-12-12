@@ -9,5 +9,7 @@ internal fun ConnectionFormState.withSelectedBookmark(entry: ServerBookmark): Co
         port = entry.port.toString(),
         nickname = entry.nickname,
         password = entry.password,
+        identityProfileId = entry.identityProfileId,
+        defaultChannelId = entry.defaultChannelId,
         submitted = false,
     )

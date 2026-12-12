@@ -1,5 +1,8 @@
 package io.github.ts3mobile.app.ui
 
+import android.content.ActivityNotFoundException
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,27 +17,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.chat.ChatRichTextParser
 import io.github.ts3mobile.app.chat.ChatTextStyle
+import io.github.ts3mobile.protocol.isPreviewableImageName
 
 @Composable
 internal fun ChatRichBody(
     body: String,
     truncated: Boolean,
     attachments: ChatAttachmentActions? = null,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val latestActions by rememberUpdatedState(attachments)
     val rich =
@@ -42,7 +54,7 @@ internal fun ChatRichBody(
             if (truncated) null else ChatRichTextParser.parse(body, attachments?.let { it::accepts }).takeIf { it.spans.isNotEmpty() }
         }
     if (rich == null) {
-        Text(body, style = MaterialTheme.typography.bodyLarge)
+        Text(body, modifier = modifier, style = style, color = color, maxLines = maxLines, overflow = overflow)
         return
     }
     val primary = MaterialTheme.colorScheme.primary
@@ -80,7 +92,25 @@ internal fun ChatRichBody(
                 }
             }
         }
-    Text(annotated, style = MaterialTheme.typography.bodyLarge)
+    Text(annotated, modifier = modifier, style = style, color = color, maxLines = maxLines, overflow = overflow)
+    val inlineScope = attachments?.inlineImages
+    if (inlineScope != null) {
+        val imageAttachments =
+            remember(rich) {
+                rich.spans
+                    .mapNotNull { it.attachment }
+                    .filter { it.fileName.isPreviewableImageName() }
+                    .distinctBy { "${it.channelId}:${it.directory}/${it.fileName}" }
+                    .take(4)
+            }
+        if (imageAttachments.isNotEmpty()) {
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                imageAttachments.forEach { file ->
+                    ChatInlineImageCard(file, inlineScope) { latestActions?.open(it) }
+                }
+            }
+        }
+    }
     pendingUrl?.let { url ->
         InputDialog(
             onDismissRequest = { pendingUrl = null },
@@ -107,6 +137,8 @@ internal fun ChatRichBody(
                         try {
                             uriHandler.openUri(url)
                         } catch (_: IllegalArgumentException) {
+                            openFailed = true
+                        } catch (_: ActivityNotFoundException) {
                             openFailed = true
                         }
                     },

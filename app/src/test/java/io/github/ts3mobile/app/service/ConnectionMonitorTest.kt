@@ -2,6 +2,7 @@ package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.protocol.ConnectionStatus
 import io.github.ts3mobile.protocol.EncodedVoiceSource
+import io.github.ts3mobile.protocol.LivenessProbeResult
 import io.github.ts3mobile.protocol.ServerConfig
 import io.github.ts3mobile.protocol.SessionSnapshot
 import io.github.ts3mobile.protocol.Ts3SessionClient
@@ -56,10 +57,10 @@ class ConnectionMonitorTest {
             assertSame(session, observation.binding.session)
             assertEquals(7L, observation.binding.epoch)
             assertEquals(12L, observation.networkGeneration)
-            assertTrue(observation.alive)
+            assertEquals(LivenessProbeResult.SERVER_REPLIED, observation.result)
             assertEquals(listOf(5000L), session.budgets)
             session.probe = { throw IOException("Synthetic probe failure") }
-            assertFalse(monitor.probe(binding, 13).alive)
+            assertEquals(LivenessProbeResult.UNCONFIRMED, monitor.probe(binding, 13).result)
         }
 
     @Test fun suspendedProbeExpiresAtFiveSecondsWithoutAnyRecoverySideEffect() =
@@ -73,8 +74,19 @@ class ConnectionMonitorTest {
                 }
             val monitor = ConnectionMonitor { testScheduler.currentTime }
             val start = testScheduler.currentTime
-            assertFalse(monitor.probe(binding(session), 2).alive)
+            assertEquals(LivenessProbeResult.UNCONFIRMED, monitor.probe(binding(session), 2).result)
             assertEquals(5000L, testScheduler.currentTime - start)
+        }
+
+    @Test fun unsubmittedProbeGetsOneMoreChanceInsideTheOriginalBudget() =
+        runTest {
+            val results = ArrayDeque(listOf(LivenessProbeResult.NOT_SUBMITTED, LivenessProbeResult.SERVER_REPLIED))
+            val session = Session().apply { detailedProbe = { results.removeFirst() } }
+            val monitor = ConnectionMonitor { testScheduler.currentTime }
+            val observation = monitor.probe(binding(session), 2)
+            assertEquals(LivenessProbeResult.SERVER_REPLIED, observation.result)
+            assertTrue(observation.retried)
+            assertEquals(listOf(5_000L, 4_900L), session.budgets)
         }
 
     @Test fun callerCancellationRemainsCancellationAndIsNotAFalseNetworkResult() =
@@ -212,6 +224,7 @@ class ConnectionMonitorTest {
 
     private class Session : Ts3SessionClient {
         var probe: suspend () -> Boolean = { true }
+        var detailedProbe: (() -> LivenessProbeResult)? = null
         val budgets = mutableListOf<Long>()
         var onRead: () -> Unit = {}
         private var signal: Boolean? = null
@@ -227,6 +240,12 @@ class ConnectionMonitorTest {
         override suspend fun verifyLiveness(timeoutMs: Long): Boolean {
             budgets += timeoutMs
             return probe()
+        }
+
+        override suspend fun verifyLivenessResult(timeoutMs: Long): LivenessProbeResult {
+            val detailed = detailedProbe ?: return super.verifyLivenessResult(timeoutMs)
+            budgets += timeoutMs
+            return detailed()
         }
 
         override fun connect(

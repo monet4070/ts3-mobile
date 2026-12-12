@@ -1,9 +1,8 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,45 +12,76 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+
+internal data class ParticipantMenuExtraAction(
+    val labelRes: Int,
+    val icon: UiIcon,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 @Composable
 internal fun ParticipantChatAction(
     nickname: String,
     onOpen: () -> Unit,
     onPoke: () -> Unit,
+    onDetails: (() -> Unit)? = null,
+    extraActions: List<ParticipantMenuExtraAction> = emptyList(),
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
             AppIcon(UiIcon.ChevronDown, stringResource(R.string.chat_user_actions, nickname))
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = UnifiedMenuShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            DropdownMenuItem(text = {
-                Text(
-                    stringResource(R.string.chat_open_private),
-                )
-            }, leadingIcon = { AppIcon(UiIcon.Chat, null) }, onClick = {
-                expanded = false
-                onOpen()
-            })
-            DropdownMenuItem(text = {
-                Text(
-                    stringResource(R.string.poke_action),
-                )
-            }, leadingIcon = { AppIcon(UiIcon.Poke, null) }, onClick = {
-                expanded = false
-                onPoke()
-            })
+        if (expanded) {
+            SessionSheet(nickname, { expanded = false }) {
+                if (onDetails != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.member_details_action)) },
+                        leadingIcon = { AppIcon(UiIcon.User, null) },
+                        onClick = {
+                            expanded = false
+                            onDetails()
+                        },
+                    )
+                }
+                DropdownMenuItem(text = {
+                    Text(
+                        stringResource(R.string.chat_open_private),
+                    )
+                }, leadingIcon = { AppIcon(UiIcon.Chat, null) }, onClick = {
+                    expanded = false
+                    onOpen()
+                })
+                DropdownMenuItem(text = {
+                    Text(
+                        stringResource(R.string.poke_action),
+                    )
+                }, leadingIcon = { AppIcon(UiIcon.Poke, null) }, onClick = {
+                    expanded = false
+                    onPoke()
+                })
+                if (extraActions.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    extraActions.forEach { action ->
+                        val contentColor =
+                            if (action.destructive) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(action.labelRes), color = contentColor) },
+                            leadingIcon = { AppIcon(action.icon, null, tint = contentColor) },
+                            onClick = {
+                                expanded = false
+                                action.onClick()
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -145,7 +145,7 @@ internal class ReconnectEngine(
                         delay(RECOMMENDED_RETRY_WAIT_SECONDS * 1_000L)
                         handoffRetryUsed = true
                     } else if (!result.retryable || handoffRetryUsed) {
-                        delegate.finishTerminalFailure(result.status, epoch)
+                        delegate.finishTerminalFailure(result.status, epoch, result.message)
                         return
                     } else if (!delegate.suspendAudioForReconnect(epoch)) {
                         return
@@ -214,6 +214,7 @@ internal class ReconnectEngine(
         suspend fun finishTerminalFailure(
             status: ConnectionStatus,
             epoch: Long,
+            message: UserMessage? = null,
         )
 
         suspend fun suspendAudioForReconnect(epoch: Long): Boolean

@@ -48,10 +48,11 @@ internal fun SettingsPage(
     title: Int,
     onBack: () -> Unit,
     snackbar: SnackbarHostState? = null,
+    actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    SettingsScaffold(title, onBack, snackbar) { padding ->
+    SettingsScaffold(title, onBack, snackbar, actions) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
             contentAlignment = Alignment.TopCenter,
@@ -72,33 +73,38 @@ internal fun SettingsScaffold(
     title: Int,
     onBack: () -> Unit,
     snackbar: SnackbarHostState? = null,
+    actions: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val largeTitle = LocalDensity.current.fontScale > 1.35f
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        stringResource(title),
-                        Modifier.semantics { heading() },
-                        style = if (largeTitle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                        maxLines = if (largeTitle) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(
-                            UiIcon.ArrowRight,
-                            stringResource(R.string.settings_back),
-                            Modifier.size(22.dp).rotate(if (LocalLayoutDirection.current == LayoutDirection.Ltr) 180f else 0f),
+            Column {
+                TopAppBar(
+                    actions = { actions() },
+                    title = {
+                        Text(
+                            stringResource(title),
+                            Modifier.semantics { heading() },
+                            style = if (largeTitle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            maxLines = if (largeTitle) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                },
-                expandedHeight = if (largeTitle) 92.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            AppIcon(
+                                UiIcon.ArrowRight,
+                                stringResource(R.string.settings_back),
+                                Modifier.size(22.dp).rotate(if (LocalLayoutDirection.current == LayoutDirection.Ltr) 180f else 0f),
+                            )
+                        }
+                    },
+                    expandedHeight = if (largeTitle) 92.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+                LiveMicrophoneBar()
+            }
         },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         content = content,
@@ -111,6 +117,7 @@ internal data class SettingsAction(
     val unavailableHint: Int? = null,
     val detail: Int? = null,
     val detailText: String? = null,
+    val valueText: String? = null,
     val badgeText: String? = null,
     val badgeTone: SettingsBadgeTone? = null,
     val external: Boolean = false,
@@ -135,9 +142,10 @@ internal fun SettingsActionGroup(
 }
 
 @Composable
-private fun SettingsActionRow(action: SettingsAction) {
+internal fun SettingsActionRow(action: SettingsAction) {
     val focus = LocalGuideFocus.current
     val enabled = action.onClick != null && (focus == null || action.guideTarget == focus)
+    val largeFont = LocalDensity.current.fontScale > 1.35f
     val titleColor = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.5f) }
     val detail =
         if (enabled) {
@@ -147,9 +155,11 @@ private fun SettingsActionRow(action: SettingsAction) {
         } else {
             action.unavailableHint?.let { stringResource(it) }
         }
+    val inlineValue = action.valueText?.takeIf { enabled && detail == null && !largeFont }
+    val stackedDetail = detail ?: action.valueText?.takeIf { enabled && largeFont }
     val target = action.guideTarget?.let { Modifier.guideAnchor(it) } ?: Modifier
     Row(
-        target.fillMaxWidth().heightIn(min = 60.dp)
+        target.fillMaxWidth().heightIn(min = if (stackedDetail == null) 54.dp else 60.dp)
             .clickable(enabled = enabled, role = Role.Button) { action.onClick?.invoke() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,9 +168,9 @@ private fun SettingsActionRow(action: SettingsAction) {
         IconTile(action.icon, accented = enabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(action.title), style = MaterialTheme.typography.titleSmall, color = titleColor)
-            if (detail != null) {
+            if (stackedDetail != null) {
                 Text(
-                    detail,
+                    stackedDetail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -171,6 +181,15 @@ private fun SettingsActionRow(action: SettingsAction) {
         if (enabled) {
             if (action.badgeText != null && action.badgeTone != null) {
                 SettingsStatusBadge(action.badgeText, action.badgeTone)
+            } else if (inlineValue != null) {
+                Text(
+                    inlineValue,
+                    modifier = Modifier.widthIn(max = 152.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (action.external) {
                 AppIcon(

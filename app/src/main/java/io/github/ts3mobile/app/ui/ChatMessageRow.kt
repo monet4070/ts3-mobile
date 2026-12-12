@@ -149,7 +149,7 @@ internal fun ChatMessageRow(
     }
 }
 
-private fun TextSendOutcome?.statusResource(): Int =
+internal fun TextSendOutcome?.statusResource(): Int =
     when (this) {
         null -> R.string.chat_sending
         TextSendOutcome.Accepted -> R.string.chat_accepted

@@ -1,6 +1,5 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,29 +84,22 @@ internal fun ChatConversationPicker(
                     )
                     AppIcon(UiIcon.ChevronDown, null, Modifier.size(15.dp), tint = tint)
                 }
-                DropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                    modifier = Modifier.heightIn(max = 360.dp),
-                    shape = UnifiedMenuShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    state.conversations.forEach { conversation ->
-                        DropdownMenuItem(
-                            text = {
-                                val count = if (conversation.unread > 99) "99+" else conversation.unread.toString()
-                                val unreadLabel = if (conversation.unread > 0) " ($count)" else ""
-                                Text(conversationTitle(conversation, state) + unreadLabel)
-                            },
-                            onClick = {
-                                onSelect(conversation.key)
-                                expanded = false
-                            },
-                            modifier = Modifier.testTag("chat_conversation_${conversation.id}"),
-                        )
+                if (expanded) {
+                    SessionSheet(stringResource(R.string.chat_switch_conversation), { expanded = false }) {
+                        state.conversations.forEach { conversation ->
+                            DropdownMenuItem(
+                                text = {
+                                    val count = if (conversation.unread > 99) "99+" else conversation.unread.toString()
+                                    val unreadLabel = if (conversation.unread > 0) " ($count)" else ""
+                                    Text(conversationTitle(conversation, state) + unreadLabel)
+                                },
+                                onClick = {
+                                    onSelect(conversation.key)
+                                    expanded = false
+                                },
+                                modifier = Modifier.testTag("chat_conversation_${conversation.id}"),
+                            )
+                        }
                     }
                 }
             }

@@ -1,13 +1,11 @@
 package io.github.ts3mobile.app.service
 
-import io.github.ts3mobile.protocol.ConnectionPhase
-
 internal data class FloatingPttTarget(val connection: String, val channel: Int)
 
 internal data class FloatingPttCapture(val token: Long, val mode: MicrophoneMode)
 
 internal fun TeamSpeakServiceState.floatingPttTarget(): FloatingPttTarget? {
-    if (status.phase != ConnectionPhase.CONNECTED || switchingChannelId != null) return null
+    if (!canUseChannelMicrophone) return null
     return FloatingPttTarget(bookmarkConnection?.token ?: return null, snapshot.currentChannelId ?: return null)
 }
 

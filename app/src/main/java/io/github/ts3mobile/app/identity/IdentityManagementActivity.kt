@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.AndroidViewModel
@@ -20,14 +21,18 @@ import io.github.ts3mobile.app.identity.documents.AndroidBackupDocument
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.GuideDestinationTip
 import io.github.ts3mobile.app.ui.GuideRoute
+import io.github.ts3mobile.app.ui.ServiceLiveMicrophoneHost
 import io.github.ts3mobile.app.ui.guideRoute
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
+import kotlinx.coroutines.launch
 
 /** Private in-memory operation survives rotation, never process death or SavedStateHandle. */
 internal class IdentityManagementViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as Ts3MobileApplication).identities
+    private val profileRepository = (application as Ts3MobileApplication).identityProfiles
     val useState = repository.gate.state
+    val profiles = profileRepository.state
     val exports = IdentityExportController(viewModelScope, repository::readForBackup, repository::snapshot)
 
     val restores = IdentityRestoreController(viewModelScope, repository, exports::refresh)
@@ -66,8 +71,34 @@ internal class IdentityManagementViewModel(application: Application) : AndroidVi
         }
     }
 
+    fun createProfile(name: String) {
+        updateProfiles { profileRepository.createProfile(name) }
+    }
+
+    fun renameProfile(
+        id: String,
+        name: String,
+    ) {
+        updateProfiles { profileRepository.renameProfile(id, name) }
+    }
+
+    fun deleteProfile(id: String) {
+        updateProfiles { profileRepository.deleteProfile(id) }
+    }
+
+    private fun updateProfiles(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (_: IdentityOperationException) {
+                // The repository publishes the operation failure to the profiles section.
+            }
+        }
+    }
+
     init {
         exports.refresh()
+        viewModelScope.launch { profileRepository.refresh() }
     }
 
     override fun onCleared() {
@@ -105,6 +136,15 @@ class IdentityManagementActivity : ComponentActivity() {
                 val useState by model.useState.collectAsStateWithLifecycle()
                 val restore by model.restores.state.collectAsStateWithLifecycle()
                 val security by model.security.state.collectAsStateWithLifecycle()
+                val profiles by model.profiles.collectAsStateWithLifecycle()
+                DisposableEffect(security.active) {
+                    if (security.active) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                }
                 val closeIdentity =
                     identitySecurityCloseAction(security, model.security::stopAndSave, model.security::cancel, ::finish)
                 LaunchedEffect(restore.pickerRequest) {
@@ -129,37 +169,51 @@ class IdentityManagementActivity : ComponentActivity() {
                         }
                     }
                 }
-                GuideDestinationTip(intent.guideRoute(GuideRoute.IDENTITY)) {
-                    IdentityManagementScreen(
-                        state,
-                        useState,
-                        model::export,
-                        model.exports::refresh,
-                        model.exports::cancel,
-                        closeIdentity,
-                        restoreActive = restore.active || security.active,
-                        securityContent = {
-                            IdentitySecuritySection(
-                                summary = state.snapshot?.active,
-                                state = security,
-                                useState = useState,
-                                otherBusy = state.working || state.pickerOutstanding || restore.active,
-                                onStart = model::improveSecurity,
-                                onStopAndSave = model.security::stopAndSave,
-                                onCancel = model.security::cancel,
-                            )
-                        },
-                        restoreContent = {
-                            IdentityRestoreSection(
-                                restore, useState, state.snapshot?.rollback != null,
-                                state.working || state.pickerOutstanding || security.active,
-                                model::import, model.restores::beginRollback, model.restores::confirm,
-                                model.restores::refreshConfirmation, model.restores::cancel,
-                                { io.github.ts3mobile.app.service.TeamSpeakService.disconnect(this) },
-                                onImportDesktop = if (desktopImportEnabled) model::importDesktop else null,
-                            )
-                        },
-                    )
+                ServiceLiveMicrophoneHost {
+                    GuideDestinationTip(intent.guideRoute(GuideRoute.IDENTITY)) {
+                        IdentityManagementScreen(
+                            state,
+                            useState,
+                            model::export,
+                            model.exports::refresh,
+                            model.exports::cancel,
+                            closeIdentity,
+                            restoreActive = restore.active || security.active,
+                            securityContent = {
+                                IdentitySecuritySection(
+                                    summary = state.snapshot?.active,
+                                    state = security,
+                                    useState = useState,
+                                    otherBusy = state.working || state.pickerOutstanding || restore.active,
+                                    onStart = model::improveSecurity,
+                                    onStopAndSave = model.security::stopAndSave,
+                                    onCancel = model.security::cancel,
+                                )
+                            },
+                            restoreContent = {
+                                IdentityRestoreSection(
+                                    restore, useState, state.snapshot?.rollback != null,
+                                    state.working || state.pickerOutstanding || security.active,
+                                    model::import, model.restores::beginRollback, model.restores::confirm,
+                                    model.restores::refreshConfirmation, model.restores::cancel,
+                                    { io.github.ts3mobile.app.service.TeamSpeakService.disconnect(this) },
+                                    onImportDesktop = if (desktopImportEnabled) model::importDesktop else null,
+                                )
+                            },
+                            profilesContent = { onCopyUid ->
+                                IdentityProfilesSection(
+                                    state = profiles,
+                                    useState = useState,
+                                    otherBusy = state.working || state.pickerOutstanding || restore.active || security.active,
+                                    onCreate = model::createProfile,
+                                    onRename = model::renameProfile,
+                                    onDelete = model::deleteProfile,
+                                    onCopyUid = onCopyUid,
+                                )
+                            },
+                            onDisconnect = { io.github.ts3mobile.app.service.TeamSpeakService.disconnect(this) },
+                        )
+                    }
                 }
             }
         }

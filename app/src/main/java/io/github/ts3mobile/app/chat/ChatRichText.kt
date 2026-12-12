@@ -90,15 +90,18 @@ internal object ChatRichTextParser {
 
     private fun safeHttpUrl(target: String): String? {
         if (target.any { it.isWhitespace() || it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }) return null
+        val normalized = if (target.startsWith("www.", ignoreCase = true)) "https://$target" else target
         val uri =
             try {
-                URI(target)
+                URI(normalized)
             } catch (_: URISyntaxException) {
                 return null
             }
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return null
-        if (uri.host == null || uri.rawUserInfo != null || (uri.port != -1 && uri.port !in 1..65535)) return null
+        val host = uri.host ?: return null
+        if (host.startsWith('.') || host.endsWith('.') || ".." in host) return null
+        if (uri.rawUserInfo != null || (uri.port != -1 && uri.port !in 1..65535)) return null
         return scheme + ":" + uri.toASCIIString().substringAfter(':')
     }
 }

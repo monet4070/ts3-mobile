@@ -8,8 +8,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -48,17 +48,18 @@ class IntegratedScreenTest {
         fixture.history.value = listOf(entry)
         fixture.form.value = fixture.form.value.copy(password = "fixture-only")
         rule.setContent { fixture.Render() }
-        rule.onNodeWithText(entry.label).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.connection_port, entry.port.toString())).performScrollTo().performClick()
         rule.runOnIdle {
             assertEquals(entry.host, fixture.form.value.host)
             assertEquals(entry.port.toString(), fixture.form.value.port)
             assertEquals("", fixture.form.value.password)
             assertEquals("Alex", fixture.form.value.nickname)
         }
+        rule.onNodeWithText("Manage").performScrollTo().performClick()
         rule.onNodeWithContentDescription(text(R.string.action_remove_history_entry, entry.label))
             .performScrollTo().performClick()
         rule.runOnIdle { assertEquals(listOf(entry), fixture.removedHistory) }
-        rule.onNodeWithText(entry.label).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.connection_port, entry.port.toString())).assertDoesNotExist()
     }
 
     @Test fun busyConnectionDisablesHistorySelectionAndRemoval() {
@@ -67,9 +68,9 @@ class IntegratedScreenTest {
         fixture.history.value = listOf(entry)
         fixture.state.value = fixture.state.value.copy(status = ConnectionStatus(ConnectionPhase.CONNECTING))
         rule.setContent { fixture.Render() }
-        rule.onNodeWithText(entry.label).performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithContentDescription(text(R.string.action_remove_history_entry, entry.label))
-            .assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.connection_port, entry.port.toString())).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Manage").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithContentDescription(text(R.string.action_remove_history_entry, entry.label)).assertDoesNotExist()
     }
 
     @Test fun failedHistoryStillShowsTheErrorAndConnectAction() {
@@ -88,7 +89,7 @@ class IntegratedScreenTest {
         rule.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         val output = File(rule.activity.getExternalFilesDir(null), "ui-previews").apply { mkdirs() }
         File(output, "background-menu-open.png").outputStream().use {
-            check(rule.onNode(isPopup()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+            check(rule.onNode(hasTestTag("session_sheet")).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         rule.onNodeWithText(text(R.string.settings_title)).performClick()
         rule.onNodeWithText(text(R.string.background_and_notifications_title)).performScrollTo().performClick()
@@ -128,7 +129,7 @@ class IntegratedScreenTest {
         val fixture = UiFixture()
         fixture.history.value = listOf(ServerHistoryEntry("saved.example.com", 9987))
         rule.setContent { fixture.Render(locale = "zh-CN") }
-        rule.onNodeWithText("saved.example.com:9987").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("端口 9987").performScrollTo().assertIsDisplayed()
         val output = File(rule.activity.getExternalFilesDir(null), "ui-previews").apply { mkdirs() }
         File(output, "integrated-history-zh.png").outputStream().use {
             check(rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))

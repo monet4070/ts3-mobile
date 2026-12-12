@@ -24,6 +24,7 @@ import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.openProjectRepository
 import io.github.ts3mobile.app.settings.wrapAppLocaleContext
+import io.github.ts3mobile.app.ui.ServiceLiveMicrophoneHost
 import io.github.ts3mobile.app.ui.theme.ApplicationTheme
 import io.github.ts3mobile.app.ui.theme.applyInitialWindowTheme
 import kotlinx.coroutines.launch
@@ -57,28 +58,30 @@ class UpdatesActivity : ComponentActivity() {
         }
         setContent {
             ApplicationTheme {
-                val state by model.updates.state.collectAsStateWithLifecycle()
-                val installState by model.install.state.collectAsStateWithLifecycle()
-                val currentRelease = (state.check as? UpdateCheck.Complete)?.release
-                LaunchedEffect(currentRelease, installState.isInProgress) {
-                    currentRelease?.let(model.install::resetIfReleaseChanged)
+                ServiceLiveMicrophoneHost {
+                    val state by model.updates.state.collectAsStateWithLifecycle()
+                    val installState by model.install.state.collectAsStateWithLifecycle()
+                    val currentRelease = (state.check as? UpdateCheck.Complete)?.release
+                    LaunchedEffect(currentRelease, installState.isInProgress) {
+                        currentRelease?.let(model.install::resetIfReleaseChanged)
+                    }
+                    UpdatesScreen(
+                        state = state,
+                        installed = installed,
+                        onSelect = { if (!model.install.state.value.isInProgress) model.updates.select(it) },
+                        onCheck = { if (!model.install.state.value.isInProgress) model.updates.check() },
+                        onRetryPreference = { if (!model.install.state.value.isInProgress) model.updates.retryPreference() },
+                        onReleasePage = ::openReleasePage,
+                        onDownload = ::startDownloadOrInstall,
+                        onClose = ::finish,
+                        onOpenRepository = { openProjectRepository(this) },
+                        installState = installState,
+                        onCancelInstall = model.install::cancel,
+                        onOpenInstallPermission = model.install::requestPermissionAgain,
+                        onOpenInstallConfirmation = { openInstallConfirmation(automatic = false) },
+                        onBrowserDownload = ::openBrowserApk,
+                    )
                 }
-                UpdatesScreen(
-                    state = state,
-                    installed = installed,
-                    onSelect = { if (!model.install.state.value.isInProgress) model.updates.select(it) },
-                    onCheck = { if (!model.install.state.value.isInProgress) model.updates.check() },
-                    onRetryPreference = { if (!model.install.state.value.isInProgress) model.updates.retryPreference() },
-                    onReleasePage = ::openReleasePage,
-                    onDownload = ::startDownloadOrInstall,
-                    onClose = ::finish,
-                    onOpenRepository = { openProjectRepository(this) },
-                    installState = installState,
-                    onCancelInstall = model.install::cancel,
-                    onOpenInstallPermission = model.install::requestPermissionAgain,
-                    onOpenInstallConfirmation = { openInstallConfirmation(automatic = false) },
-                    onBrowserDownload = ::openBrowserApk,
-                )
             }
         }
     }

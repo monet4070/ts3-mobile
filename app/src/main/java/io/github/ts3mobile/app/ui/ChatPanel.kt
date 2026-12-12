@@ -3,7 +3,9 @@ package io.github.ts3mobile.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,18 +16,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.chat.ChatMessageKind
 import io.github.ts3mobile.app.chat.ChatState
 import kotlinx.coroutines.launch
 
@@ -40,6 +46,7 @@ internal fun ChatPanel(
     onSelect: (io.github.ts3mobile.app.chat.ChatConversationKey) -> Unit,
     onClose: (io.github.ts3mobile.app.chat.ChatConversationKey) -> Unit,
     attachments: ChatAttachmentActions? = null,
+    onPickImage: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var followTail by rememberSaveable {
@@ -73,9 +80,19 @@ internal fun ChatPanel(
         }
     }
     val followOnAppend = followTail
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var previousImeBottom by remember { mutableIntStateOf(imeBottom) }
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > previousImeBottom && followOnAppend && currentState.messages.isNotEmpty()) {
+            list.scrollToChatEnd(currentState.messages.lastIndex)
+        }
+        previousImeBottom = imeBottom
+    }
     LaunchedEffect(state.messages.lastOrNull()?.sequence) {
-        val latest = state.messages.lastOrNull()?.sequence
-        if (latest != lastHandledSequence && followOnAppend && state.messages.isNotEmpty()) {
+        val lastMessage = state.messages.lastOrNull()
+        val latest = lastMessage?.sequence
+        val sentByUser = lastMessage?.kind == ChatMessageKind.OUTGOING
+        if (latest != lastHandledSequence && (followOnAppend || sentByUser) && state.messages.isNotEmpty()) {
             list.scrollToChatEnd(state.messages.lastIndex)
         }
         lastHandledSequence = latest
@@ -105,7 +122,7 @@ internal fun ChatPanel(
                 Text(pluralStringResource(R.plurals.chat_new_messages, state.unread, state.unread))
             }
         }
-        ChatComposer(state, onDraft, onSend, onFocus)
+        ChatComposer(state, onDraft, onSend, onFocus, onPickImage)
     }
 }
 

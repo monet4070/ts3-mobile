@@ -44,8 +44,14 @@ import io.github.ts3mobile.app.chat.ChatNotificationDestination
 import io.github.ts3mobile.app.chat.ChatState
 import io.github.ts3mobile.app.chat.PokeRecipient
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.service.ParticipantAudioSettings
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.service.audioControlKey
+import io.github.ts3mobile.app.service.matchesSessionMember
+import io.github.ts3mobile.app.service.needsTalkPowerToSpeak
+import io.github.ts3mobile.app.service.waitingForVoiceChannel
 import io.github.ts3mobile.protocol.ConnectionPhase
+import io.github.ts3mobile.protocol.ControlOutcome
 import io.github.ts3mobile.protocol.ServerImages
 import io.github.ts3mobile.protocol.TextTarget
 import io.github.ts3mobile.protocol.Ts3Participant
@@ -63,6 +69,7 @@ internal fun ConnectedContent(
     onMicrophoneModeChanged: (MicrophoneMode) -> Unit,
     onPushToTalkChanged: (Boolean) -> Unit,
     onJoinChannel: (Int, String) -> Unit,
+    modifier: Modifier = Modifier,
     chat: ChatState = ChatState(),
     onChatDraft: (String) -> Unit = {},
     onChatSend: () -> Unit = {},
@@ -81,13 +88,36 @@ internal fun ConnectedContent(
     openServerImages: ((String) -> ServerImages?)? = null,
     serverImages: ServerImagePreviewScope? = null,
     openChatAttachment: OpenChatAttachment? = null,
+    onSendChannelMessage: SendChannelImageMessage? = null,
+    openChatImageFiles: ((io.github.ts3mobile.app.chat.ChatBinding) -> io.github.ts3mobile.protocol.ChannelFiles?)? = null,
     guideNavigation: GuideNavigation? = null,
     onOpenChannelDetails: ((io.github.ts3mobile.protocol.Ts3Channel) -> Unit)? = null,
+    onLoadClientDetails: (suspend (Int) -> io.github.ts3mobile.protocol.ClientInfoResult)? = null,
     onOpenTalkPower: (() -> Unit)? = null,
+    moderationActionsFor: ((Ts3Participant) -> List<ParticipantMenuExtraAction>)? = null,
+    onMoveParticipantToChannel: ((Ts3Participant, Int) -> Unit)? = null,
+    onOpenMoveChannelPicker: ((Ts3Participant) -> Unit)? = null,
+    onToggleParticipantTalker: (suspend (Ts3Participant, Boolean) -> ControlOutcome)? = null,
+    welcomeDismissed: Boolean? = null,
+    onDismissWelcome: (() -> Unit)? = null,
+    viewChannel: Boolean = false,
+    onChannelViewed: () -> Unit = {},
+    onOpenMicrophoneSettings: (() -> Unit)? = null,
     moreMenu: @Composable () -> Unit = {},
 ) {
     ChatSessionState(chat) { conversations ->
         var selectedTab by rememberSaveable { mutableStateOf(SessionTab.CHANNELS) }
+        LaunchedEffect(viewChannel) {
+            if (viewChannel) {
+                selectedTab = SessionTab.CHANNELS
+                onChannelViewed()
+            }
+        }
+        var localWelcomeDismissed by rememberSaveable(state.bookmarkConnection?.token) { mutableStateOf(false) }
+        val isWelcomeDismissed = welcomeDismissed ?: localWelcomeDismissed
+        val dismissWelcome: () -> Unit = {
+            if (onDismissWelcome != null) onDismissWelcome() else localWelcomeDismissed = true
+        }
         var notificationPicker by rememberSaveable { mutableStateOf(false) }
         var notificationSelection by rememberSaveable { mutableStateOf<Long?>(null) }
         ChatNotificationNavigationEffect(chatNotification, chat, onChatConversationSelected, { picker ->
@@ -101,6 +131,9 @@ internal fun ConnectedContent(
                 notificationSelection = null
             }
         }
+        val reduced = io.github.ts3mobile.app.appearance.LocalStage.current.reduceMotion
+
+        fun motion(ms: Int) = if (reduced) 0 else ms
         val imeVisible = WindowInsets.isImeVisible
         val fontScale = LocalDensity.current.fontScale
         val screenHeightDp = LocalConfiguration.current.screenHeightDp
@@ -109,8 +142,25 @@ internal fun ConnectedContent(
         val showBottomTabs = selectedTab != SessionTab.CHAT || !imeVisible
         val recovering = state.status.phase != ConnectionPhase.CONNECTED
         val chatAttachments =
-            if (!recovering && selectedTab == SessionTab.CHAT && !notificationPicker) {
-                rememberChatAttachmentActions(state, chat.binding, openChatAttachment)
+            if (!recovering) {
+                rememberChatAttachmentActions(
+                    state = state,
+                    binding = chat.binding,
+                    showDialog = selectedTab == SessionTab.CHAT && !notificationPicker,
+                    open = openChatAttachment,
+                )
+            } else {
+                null
+            }
+        val onPickChatImage =
+            if (!recovering) {
+                rememberChatImageSender(
+                    state = state,
+                    binding = chat.binding,
+                    openFiles = openChatImageFiles,
+                    onSendChannelMessage = onSendChannelMessage,
+                    onBeforePick = { onPushToTalkChanged(false) },
+                )
             } else {
                 null
             }
@@ -131,6 +181,9 @@ internal fun ConnectedContent(
                 null
             }
         var pokeRecipient by remember { mutableStateOf<PokeRecipient?>(null) }
+        var detailsTarget by remember(state.bookmarkConnection?.token, chat.binding?.attempt, recovering) {
+            mutableStateOf<Ts3Participant?>(null)
+        }
         val openPoke: (Ts3Participant) -> Unit = { participant ->
             onPushToTalkChanged(false)
             pokeRecipient =
@@ -139,6 +192,45 @@ internal fun ConnectedContent(
                     TextTarget.Private(participant.id, participant.uniqueIdentifier),
                     participant.nickname.boundedText(256),
                 )
+        }
+        val openParticipantDetails: (Ts3Participant) -> Unit = { participant ->
+            onPushToTalkChanged(false)
+            detailsTarget = participant
+        }
+        detailsTarget?.let { expected ->
+            val target = state.snapshot.participants.firstOrNull { it.matchesSessionMember(expected) }
+            if (target != null && !recovering) {
+                val isOwn = target.id == state.snapshot.ownClientId
+                val audioKey = target.audioControlKey()
+                val audioSettings = state.participantAudioSettings[audioKey] ?: ParticipantAudioSettings()
+                ParticipantDetailsDialog(
+                    participant = target,
+                    isOwnClient = isOwn,
+                    snapshot = state.snapshot,
+                    previews = images,
+                    onLoadDetails = onLoadClientDetails,
+                    audioSettings = audioSettings,
+                    onMutedChange = if (!isOwn) ({ muted -> onParticipantMutedChange(audioKey, muted) }) else null,
+                    onVolumeChange = if (!isOwn) ({ volume -> onParticipantVolumeChange(audioKey, volume) }) else null,
+                    onToggleTalker = onToggleParticipantTalker?.let { toggle -> { grant -> toggle(target, grant) } },
+                    onMoveToChannel = onOpenMoveChannelPicker?.let { open -> { open(target) } },
+                    onPrivateMessage =
+                        if (!isOwn) {
+                            {
+                                onPushToTalkChanged(false)
+                                onOpenPrivateChat(target.id)
+                                onUserNavigation()
+                                selectedTab = SessionTab.CHAT
+                            }
+                        } else {
+                            null
+                        },
+                    onPoke = if (!isOwn) ({ openPoke(target) }) else null,
+                    onDismiss = { detailsTarget = null },
+                )
+            } else {
+                LaunchedEffect(expected, target) { if (detailsTarget == expected) detailsTarget = null }
+            }
         }
         pokeRecipient?.let { recipient ->
             PokeSendDialog(recipient, chat, state.snapshot.participants, onPoke, { pokeRecipient = null })
@@ -152,8 +244,8 @@ internal fun ConnectedContent(
         ) {
             AnimatedVisibility(
                 visible = !hideHeaderForIme,
-                enter = expandVertically(animationSpec = tween(200), expandFrom = Alignment.Top) + fadeIn(tween(150)),
-                exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(120)),
+                enter = expandVertically(animationSpec = tween(motion(200)), expandFrom = Alignment.Top) + fadeIn(tween(motion(150))),
+                exit = shrinkVertically(animationSpec = tween(motion(180)), shrinkTowards = Alignment.Top) + fadeOut(tween(motion(120))),
             ) {
                 SessionHeader(
                     state = state,
@@ -187,7 +279,7 @@ internal fun ConnectedContent(
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
-                Column(Modifier.fillMaxSize().windowInsetsPadding(bottomInsets)) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(bottomInsets).then(modifier)) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (selectedTab) {
                             SessionTab.CHANNELS ->
@@ -198,7 +290,18 @@ internal fun ConnectedContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 } else {
-                                    ChannelList(state, onJoinChannel, openPoke, images, onOpenChannelDetails)
+                                    ChannelList(
+                                        state = state,
+                                        onJoinChannel = onJoinChannel,
+                                        onPoke = openPoke,
+                                        previews = images,
+                                        onOpenChannelDetails = onOpenChannelDetails,
+                                        onOpenParticipantDetails = openParticipantDetails,
+                                        onMoveParticipantToChannel = onMoveParticipantToChannel,
+                                        welcomeDismissed = isWelcomeDismissed,
+                                        onDismissWelcome = dismissWelcome,
+                                        connectionAttempt = chat.binding?.attempt,
+                                    )
                                 }
                             SessionTab.PARTICIPANTS ->
                                 if (recovering) {
@@ -213,7 +316,7 @@ internal fun ConnectedContent(
                                         onOpenPrivateChat(it)
                                         onUserNavigation()
                                         selectedTab = SessionTab.CHAT
-                                    }, openPoke, images)
+                                    }, openPoke, images, openParticipantDetails, moderationActionsFor)
                                 }
                             SessionTab.CHAT ->
                                 if (notificationPicker) {
@@ -236,47 +339,57 @@ internal fun ConnectedContent(
                                         },
                                         onChatConversationClosed,
                                         chatAttachments,
+                                        onPickChatImage,
                                     )
                                 }
                         }
                     }
-                    if (selectedTab == SessionTab.CHAT) {
-                        CompactChatVoiceBar(state, onMicrophoneModeChanged, onPushToTalkChanged, microphoneVolumeShortcut)
-                    } else {
-                        if (!recovering && onOpenTalkPower != null) {
-                            val currentChannel = state.snapshot.channels.firstOrNull { it.id == state.snapshot.currentChannelId }
-                            val ownParticipant = state.snapshot.participants.firstOrNull { it.id == state.snapshot.ownClientId }
-                            if (currentChannel != null &&
-                                currentChannel.neededTalkPower > 0 &&
-                                ownParticipant != null &&
-                                !ownParticipant.isTalker &&
-                                ownParticipant.talkPower < currentChannel.neededTalkPower
-                            ) {
-                                TalkPowerBanner(
-                                    neededTalkPower = currentChannel.neededTalkPower,
-                                    alreadyRequested = ownParticipant.talkRequest,
-                                    onOpenDialog = {
-                                        onPushToTalkChanged(false)
-                                        onOpenTalkPower()
-                                    },
-                                )
-                            }
+                    val paused = state.microphonePausedForChannel && state.microphoneMode.requiresContinuousCapture
+                    val talkPowerBlocked = state.needsTalkPowerToSpeak
+                    if (!recovering && onOpenTalkPower != null && talkPowerBlocked) {
+                        val currentChannel = state.snapshot.channels.firstOrNull { it.id == state.snapshot.currentChannelId }
+                        val ownParticipant = state.snapshot.participants.firstOrNull { it.id == state.snapshot.ownClientId }
+                        if (currentChannel != null && ownParticipant != null) {
+                            TalkPowerBanner(
+                                neededTalkPower = currentChannel.neededTalkPower,
+                                alreadyRequested = ownParticipant.talkRequest,
+                                onOpenDialog = {
+                                    onPushToTalkChanged(false)
+                                    onOpenTalkPower()
+                                },
+                            )
                         }
+                    }
+                    if (!recovering && (state.waitingForVoiceChannel || paused)) {
+                        ChannelVoiceNotice(state, onMicrophoneModeChanged)
+                    } else if (selectedTab == SessionTab.CHAT) {
+                        CompactChatVoiceBar(
+                            state = state,
+                            onMode = onMicrophoneModeChanged,
+                            onPtt = onPushToTalkChanged,
+                            microphoneVolumeShortcut = microphoneVolumeShortcut,
+                            talkPowerBlocked = talkPowerBlocked,
+                            onOpenMicrophoneSettings = onOpenMicrophoneSettings,
+                        )
+                    } else {
                         MicrophoneControl(
                             mode = state.microphoneMode,
                             isTransmitting = state.isTransmitting,
                             isCapturing = state.isCapturing,
                             captureDeferred =
                                 state.microphoneError == io.github.ts3mobile.app.service.UserMessage.MicrophoneResumeInApp,
+                            talkPowerBlocked = talkPowerBlocked,
+                            connected = state.status.phase == ConnectionPhase.CONNECTED,
                             onMicrophoneModeChanged = onMicrophoneModeChanged,
                             onPushToTalkChanged = onPushToTalkChanged,
                             microphoneVolumeShortcut = microphoneVolumeShortcut,
+                            onOpenMicrophoneSettings = onOpenMicrophoneSettings,
                         )
                     }
                     AnimatedVisibility(
                         visible = showBottomTabs,
-                        enter = expandVertically(animationSpec = tween(200), expandFrom = Alignment.Bottom) + fadeIn(tween(150)),
-                        exit = shrinkVertically(animationSpec = tween(180), shrinkTowards = Alignment.Bottom) + fadeOut(tween(120)),
+                        enter = expandVertically(tween(motion(200)), expandFrom = Alignment.Bottom) + fadeIn(tween(motion(150))),
+                        exit = shrinkVertically(tween(motion(180)), shrinkTowards = Alignment.Bottom) + fadeOut(tween(motion(120))),
                     ) {
                         NavigationTabs(selectedTab, {
                             onUserNavigation()

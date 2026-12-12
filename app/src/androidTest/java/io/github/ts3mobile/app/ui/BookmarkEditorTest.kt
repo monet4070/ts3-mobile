@@ -65,7 +65,8 @@ class BookmarkEditorTest {
         val original = ServerBookmark("fixture", 1, "Studio", "voice.example.com", defaultChannelId = 42)
         fixture.bookmarks.value = BookmarkState(listOf(original), loading = false)
         rule.setContent { fixture.Render() }
-        rule.onNodeWithText("Choose a saved server").performClick()
+        rule.onNodeWithText("Bookmarks").performClick()
+        rule.onNodeWithText("All bookmarks").performClick()
         rule.onNodeWithContentDescription("Options for Studio").performClick()
         rule.onNodeWithText("Edit").performClick()
         rule.onNodeWithText("Default channel ID (optional)").performScrollTo().assertIsDisplayed()
@@ -87,7 +88,9 @@ class BookmarkEditorTest {
         openNewBookmark()
         rule.onNodeWithText("Bookmark name").performTextInput("Unsaved draft")
         saveWithSemantics()
-        rule.onNodeWithText("Bookmark operation failed. Saved bookmarks were kept. Please try again.").performScrollTo().assertIsDisplayed()
+        rule.onNode(
+            hasText("Bookmark operation failed. Saved bookmarks were kept. Please try again.") and hasAnyAncestor(isDialog()),
+        ).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Unsaved draft").performScrollTo().assertIsDisplayed()
         saveWithSemantics()
         rule.runOnIdle {
@@ -105,14 +108,15 @@ class BookmarkEditorTest {
         rule.onNode(hasText("Port") and hasAnyAncestor(isDialog())).performTextReplacement("70000")
         rule.onNodeWithText("Save").assertIsNotEnabled()
         rule.onNodeWithText("Cancel").performClick()
-        rule.onNodeWithText("No saved servers yet").assertIsDisplayed()
+        rule.onNode(hasText("No saved servers yet") and hasAnyAncestor(isDialog())).assertIsDisplayed()
         rule.runOnIdle { assertTrue(fixture.bookmarks.value.entries.isEmpty()) }
     }
 
     @Test fun chineseBasicEditorPreview() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render(locale = "zh-CN") }
-        rule.onNodeWithText("选择收藏服务器").performClick()
+        rule.onNodeWithText("我的收藏").performClick()
+        rule.onNodeWithText("全部收藏").performClick()
         rule.onNodeWithText("新增收藏").performClick()
         rule.onNodeWithText("收藏名称").performTextInput("晚间语音")
         rule.onNodeWithText("收藏名称").performImeAction()
@@ -122,7 +126,8 @@ class BookmarkEditorTest {
     @Test fun largeChineseOptionalFieldsKeepSaveAndCancelAboveTheKeyboard() {
         val fixture = UiFixture()
         rule.setContent { fixture.Render(locale = "zh-CN", fontScale = 1.8f, dark = true) }
-        rule.onNodeWithText("选择收藏服务器").performScrollTo().performClick()
+        rule.onNodeWithText("我的收藏").performScrollTo().performClick()
+        rule.onNodeWithText("全部收藏").performScrollTo().performClick()
         rule.onNodeWithText("新增收藏").performClick()
         rule.onNodeWithText("收藏名称").performTextInput("大字体收藏")
         rule.onNodeWithText("更多设置").performScrollTo().performClick()
@@ -139,7 +144,8 @@ class BookmarkEditorTest {
     }
 
     private fun openNewBookmark() {
-        rule.onNodeWithText("Choose a saved server").performClick()
+        rule.onNodeWithText("Bookmarks").performClick()
+        rule.onNodeWithText("All bookmarks").performClick()
         rule.onNodeWithText("Add bookmark").performClick()
     }
 

@@ -78,6 +78,21 @@ class ServerImagePreviewCacheTest {
             assertEquals(3, files.requests)
         }
 
+    @Test fun customIconsDoNotEvictCachedAvatarsAcrossSeparateBuckets() =
+        runBlocking {
+            val cache = ServerImagePreviewCache()
+            val avatar = checkNotNull(ServerImage.avatar("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "1".repeat(32)))
+            val files = FakeImages { ChannelFileResult.Success(previewPng(32)) }
+            assertNotNull((cache.load(avatar) { files } as? ImagePreviewResult.Ready)?.bitmap)
+            for (index in 1..24) {
+                val icon = checkNotNull(ServerImage.icon((1000 + index).toString()))
+                assertNotNull((cache.load(icon) { files } as? ImagePreviewResult.Ready)?.bitmap)
+            }
+            assertNotNull(cache.cached(avatar) { files })
+            assertNotNull(cache.cached(checkNotNull(ServerImage.icon("1001"))) { files })
+            assertNotNull(cache.cached(checkNotNull(ServerImage.icon("1024"))) { files })
+        }
+
     private class FakeImages(private val response: suspend () -> ChannelFileResult<ByteArray>) : ServerImages {
         var requests = 0
 

@@ -5,6 +5,7 @@ import io.github.ts3mobile.protocol.Ts3IdentitySummary
 internal enum class IdentityFailure {
     BUSY,
     INVALID_MATERIAL,
+    PROFILE_LIMIT_REACHED,
     EMPTY,
     UNREADABLE,
     NO_ROLLBACK,

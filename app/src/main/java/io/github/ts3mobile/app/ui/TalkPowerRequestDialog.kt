@@ -28,6 +28,7 @@ import io.github.ts3mobile.app.R
 import io.github.ts3mobile.protocol.ControlOutcome
 import io.github.ts3mobile.protocol.ControlStatus
 import io.github.ts3mobile.protocol.TalkPowerRequest
+import io.github.ts3mobile.protocol.Ts3Participant
 import kotlinx.coroutines.launch
 
 @Composable
@@ -110,6 +111,14 @@ internal fun TalkPowerRequestDialog(
                 )
                 if (currentlyRequested) {
                     FeatureNotice(UiIcon.Check, stringResource(R.string.talk_power_status_requested))
+                    val note = currentMessage.trim()
+                    if (note.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.talk_power_status_reason, note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 } else {
                     OutlinedTextField(
                         value = message,
@@ -197,4 +206,17 @@ internal fun TalkPowerRequestDialog(
             )
         },
     )
+}
+
+@Composable
+internal fun ParticipantTalkRequestNotice(participant: Ts3Participant) {
+    if (!participant.talkRequest) return
+    val reason = participant.talkRequestMessage.trim()
+    val text =
+        if (reason.isNotEmpty()) {
+            stringResource(R.string.member_details_talk_request_with_msg, reason)
+        } else {
+            stringResource(R.string.member_details_talk_request)
+        }
+    FeatureNotice(UiIcon.Mic, text)
 }

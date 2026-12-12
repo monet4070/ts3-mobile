@@ -1,5 +1,6 @@
 package io.github.ts3mobile.app.service
 
+import io.github.ts3mobile.protocol.LivenessProbeResult
 import io.github.ts3mobile.protocol.Ts3SessionClient
 import io.github.ts3mobile.protocol.Ts3SessionListener
 import kotlinx.coroutines.CancellationException
@@ -10,7 +11,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class MonitoredSession(val epoch: Long, val session: Ts3SessionClient, val listener: Ts3SessionListener)
 
-internal data class NetworkProbeObservation(val binding: MonitoredSession, val networkGeneration: Long, val alive: Boolean)
+internal data class NetworkProbeObservation(
+    val binding: MonitoredSession,
+    val networkGeneration: Long,
+    val result: LivenessProbeResult,
+    val retried: Boolean,
+)
 
 internal sealed interface ConnectionWatchObservation {
     val binding: MonitoredSession
@@ -56,18 +62,28 @@ internal class ConnectionMonitor(private val clockMs: () -> Long) {
         binding: MonitoredSession,
         generation: Long,
     ): NetworkProbeObservation {
-        val alive =
+        val budget = ConnectionLivenessPolicy.PROBE_TIMEOUT_MS
+        val startedAt = clockMs()
+        var retried = false
+        val result =
             try {
-                // Suspend implementations are bounded here; a blocking adapter retains its own protocol timeout.
-                withTimeoutOrNull(ConnectionLivenessPolicy.PROBE_TIMEOUT_MS) {
-                    binding.session.verifyLiveness(ConnectionLivenessPolicy.PROBE_TIMEOUT_MS)
-                } ?: false
+                withTimeoutOrNull(budget) {
+                    val first = binding.session.verifyLivenessResult(budget)
+                    if (first != LivenessProbeResult.NOT_SUBMITTED) return@withTimeoutOrNull first
+                    val remainingAfterDelay = budget - (clockMs() - startedAt) - ConnectionLivenessPolicy.PROBE_RETRY_DELAY_MS
+                    if (remainingAfterDelay <= 0L) return@withTimeoutOrNull first
+                    delay(ConnectionLivenessPolicy.PROBE_RETRY_DELAY_MS)
+                    val remaining = budget - (clockMs() - startedAt)
+                    if (remaining <= 0L) return@withTimeoutOrNull first
+                    retried = true
+                    binding.session.verifyLivenessResult(remaining)
+                } ?: LivenessProbeResult.UNCONFIRMED
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Throwable) {
-                false
+            } catch (_: Exception) {
+                LivenessProbeResult.UNCONFIRMED
             }
-        return NetworkProbeObservation(binding, generation, alive)
+        return NetworkProbeObservation(binding, generation, result, retried)
     }
 
     suspend fun watch(

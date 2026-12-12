@@ -182,6 +182,16 @@ internal class SessionNotifications(
         val onlineCount = state.snapshot.participants.size
         val text =
             when {
+                state.waitingForVoiceChannel -> strings.getString(R.string.voice_channel_waiting)
+                state.microphonePausedForChannel && state.status.phase == ConnectionPhase.CONNECTED -> {
+                    val currentId = state.snapshot.currentChannelId
+                    if (state.microphonePausedByServerMove && currentId != null && currentId > 0) {
+                        val channel = state.snapshot.channels.firstOrNull { it.id == currentId }?.name ?: "#$currentId"
+                        strings.getString(R.string.voice_channel_moved_paused, channel)
+                    } else {
+                        strings.getString(R.string.voice_channel_paused)
+                    }
+                }
                 prepared && state.isCapturing -> strings.getString(R.string.notification_floating_ptt_capture)
                 prepared -> strings.getString(R.string.notification_floating_ptt_ready)
                 state.hasPlaybackFailure ->
@@ -190,6 +200,8 @@ internal class SessionNotifications(
                     strings.getString(R.string.notification_resume_microphone)
                 state.isCapturing && !state.isTransmitting && state.microphoneMode == MicrophoneMode.VOLUME_GATE ->
                     strings.getString(R.string.notification_microphone_listening)
+                state.isTransmitting && state.needsTalkPowerToSpeak ->
+                    strings.getString(R.string.microphone_talk_power_required)
                 state.isTransmitting -> strings.getString(R.string.notification_microphone_active, host, onlineCount)
                 else ->
                     when (state.status.phase) {

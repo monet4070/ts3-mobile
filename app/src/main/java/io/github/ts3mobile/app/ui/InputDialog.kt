@@ -64,6 +64,7 @@ internal fun InputDialog(
                         FlowRow(
                             Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             dismissButton()
                             confirmButton()

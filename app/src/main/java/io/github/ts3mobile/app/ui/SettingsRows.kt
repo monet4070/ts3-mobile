@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,10 +39,10 @@ internal fun SettingsStatusBadge(
             SettingsBadgeTone.ERROR -> colors.errorContainer to colors.onErrorContainer
             SettingsBadgeTone.NEUTRAL -> colors.surfaceContainerHighest to colors.onSurfaceVariant
         }
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.small, color = container) {
+    Surface(modifier = modifier, shape = CircleShape, color = container) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = content,
         )

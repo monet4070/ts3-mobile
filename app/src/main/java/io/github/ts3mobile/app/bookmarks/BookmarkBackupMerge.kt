@@ -36,19 +36,31 @@ internal fun planBookmarkImport(
     val withPasswords = incoming.count { it.rememberPasswords && (it.password.isNotEmpty() || it.channelPassword.isNotEmpty()) }
 
     incoming.forEach { raw ->
-        val normalized = raw.normalizedForSave()
+        val normalized = raw.normalizedForSave().copy(identityProfileId = null)
         normalized.validate()
         val matchIndex = findMatchingBookmarkIndex(result, normalized)
         if (matchIndex >= 0) {
             val current = result[matchIndex]
-            if (hasSameBookmarkFields(current, normalized)) {
+            val sameEndpoint = sameBookmarkHost(current.host, normalized.host) && current.port == normalized.port
+            val localPasswordFields = sameEndpoint && !normalized.rememberPasswords && current.rememberPasswords
+            val matched =
+                normalized.copy(
+                    id = current.id,
+                    identityProfileId = current.identityProfileId.takeIf { sameEndpoint },
+                    rememberPasswords = normalized.rememberPasswords || localPasswordFields,
+                    password = if (localPasswordFields) current.password else normalized.password,
+                    channelPassword =
+                        if (localPasswordFields && current.defaultChannelId == normalized.defaultChannelId) {
+                            current.channelPassword
+                        } else {
+                            normalized.channelPassword
+                        },
+                )
+            if (hasSameBookmarkFields(current, matched)) {
                 skipped++
             } else {
                 result[matchIndex] =
-                    normalized.copy(
-                        id = current.id,
-                        revision = Math.addExact(current.revision, 1),
-                    )
+                    matched.copy(revision = Math.addExact(current.revision, 1))
                 updated++
             }
         } else if (result.size >= BookmarkCodec.MAX_ENTRIES) {
@@ -101,6 +113,7 @@ private fun hasSameBookmarkFields(
         first.port == second.port &&
         first.nickname == second.nickname &&
         first.defaultChannelId == second.defaultChannelId &&
+        first.identityProfileId == second.identityProfileId &&
         first.rememberPasswords == second.rememberPasswords &&
         first.password == second.password &&
         first.channelPassword == second.channelPassword
