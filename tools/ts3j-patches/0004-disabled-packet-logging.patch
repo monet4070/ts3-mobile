@@ -1,0 +1,151 @@
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
+index b9353da..74c15bf 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
+@@ -414,9 +414,11 @@ public abstract class AbstractTeamspeakClientSocket
+         ByteBuffer outputBuffer;
+ 
+         if (!packet.getHeader().getPacketFlag(HeaderFlag.UNENCRYPTED)) { // encrypt out
+-            Ts3Debugging.debug("[PROTOCOL] ENCRYPT " +
+-                    packet.getHeader().getType().name() + " generation=" +
+-                    packet.getHeader().getGeneration());
++            if (Ts3Debugging.isEnabled()) {
++                Ts3Debugging.debug("[PROTOCOL] ENCRYPT " +
++                        packet.getHeader().getType().name() + " generation=" +
++                        packet.getHeader().getGeneration());
++            }
+ 
+             outputBuffer = getTransformation().encrypt(packet);
+         } else { // "fake encrypt"
+@@ -474,7 +476,9 @@ public abstract class AbstractTeamspeakClientSocket
+         } else
+             response = null;
+ 
+-        Ts3Debugging.debug("[PROTOCOL] WRITE " + networkPacket.getHeader().getType().name());
++        if (Ts3Debugging.isEnabled()) {
++            Ts3Debugging.debug("[PROTOCOL] WRITE " + networkPacket.getHeader().getType().name());
++        }
+ 
+         // Real network send
+         writeNetworkPacket(networkPacket);
+@@ -540,8 +544,10 @@ public abstract class AbstractTeamspeakClientSocket
+ 
+         // Decrypt
+         if (encrypted) {
+-            Ts3Debugging.debug("[PROTOCOL] DECRYPT " + networkPacket.getHeader().getType().name()
+-                    + " generation=" + networkPacket.getHeader().getGeneration());
++            if (Ts3Debugging.isEnabled()) {
++                Ts3Debugging.debug("[PROTOCOL] DECRYPT " + networkPacket.getHeader().getType().name()
++                        + " generation=" + networkPacket.getHeader().getGeneration());
++            }
+ 
+             PacketTransformation transformation = getTransformation();
+ 
+@@ -568,7 +574,9 @@ public abstract class AbstractTeamspeakClientSocket
+         }
+ 
+         // Fragment handling
+-        Ts3Debugging.debug("[PROTOCOL] READ " + networkPacket.getHeader().getType().name());
++        if (Ts3Debugging.isEnabled()) {
++            Ts3Debugging.debug("[PROTOCOL] READ " + networkPacket.getHeader().getType().name());
++        }
+         if (networkPacket.getHeader().getType().isSplittable()) {
+             packet.setBody(new PacketBodyFragment(networkPacket.getHeader().getType(), getRole().getIn()));
+         } else {
+@@ -582,7 +590,9 @@ public abstract class AbstractTeamspeakClientSocket
+ 
+         // Finally, handle compressed bodies
+         if (packet.getBody() instanceof PacketBodyCompressed) {
+-            Ts3Debugging.debug("[PROTOCOL] DECOMPRESS " + networkPacket.getHeader().getType().name());
++            if (Ts3Debugging.isEnabled()) {
++                Ts3Debugging.debug("[PROTOCOL] DECOMPRESS " + networkPacket.getHeader().getType().name());
++            }
+ 
+             byte[] decompressed = QuickLZ.decompress(((PacketBodyCompressed) packet.getBody()).getCompressed(), 65535);
+ 
+@@ -702,7 +712,9 @@ public abstract class AbstractTeamspeakClientSocket
+                 case ACK:
+                     response = sendQueue.get(((PacketBody6Ack)packet.getBody()).getPacketId());
+                     if (response == null) {
+-                        Ts3Debugging.debug("Unrecognized ACK: " + ((PacketBody6Ack) packet.getBody()).getPacketId());
++                        if (Ts3Debugging.isEnabled()) {
++                            Ts3Debugging.debug("Unrecognized ACK: " + ((PacketBody6Ack) packet.getBody()).getPacketId());
++                        }
+                     } else {
+                         lastResponse = System.currentTimeMillis();
+                     }
+@@ -712,7 +724,9 @@ public abstract class AbstractTeamspeakClientSocket
+                 case ACK_LOW:
+                     response = sendQueueLow.get(((PacketBody7AckLow)packet.getBody()).getPacketId());
+                     if (response == null) {
+-                        Ts3Debugging.debug("Unrecognized ACK_LOW: " + ((PacketBody6Ack) packet.getBody()).getPacketId());
++                        if (Ts3Debugging.isEnabled()) {
++                            Ts3Debugging.debug("Unrecognized ACK_LOW: " + ((PacketBody6Ack) packet.getBody()).getPacketId());
++                        }
+                     } else {
+                         lastResponse = System.currentTimeMillis();
+                     }
+@@ -722,7 +736,9 @@ public abstract class AbstractTeamspeakClientSocket
+                 case PONG:
+                     response = pingQueue.get(((PacketBody5Pong)packet.getBody()).getPacketId());
+                     if (response == null) {
+-                        Ts3Debugging.debug("Unrecognized PONG: " + ((PacketBody5Pong) packet.getBody()).getPacketId());
++                        if (Ts3Debugging.isEnabled()) {
++                            Ts3Debugging.debug("Unrecognized PONG: " + ((PacketBody5Pong) packet.getBody()).getPacketId());
++                        }
+                     } else {
+                         lastResponse = System.currentTimeMillis();
+                     }
+@@ -778,9 +794,11 @@ public abstract class AbstractTeamspeakClientSocket
+ 
+                     Packet reassembled;
+                     while ((reassembled = reassembly.next()) != null) {
+-                        Ts3Debugging.debug("[PROTOCOL] REASSEMBLE " + reassembled.getHeader().getType().name() +
+-                                " id=" + reassembled.getHeader().getPacketId() + " len=" + reassembled.getSize() +
+-                                        " bodyType=" + reassembled.getBody().getClass().getSimpleName());
++                        if (Ts3Debugging.isEnabled()) {
++                            Ts3Debugging.debug("[PROTOCOL] REASSEMBLE " + reassembled.getHeader().getType().name() +
++                                    " id=" + reassembled.getHeader().getPacketId() + " len=" + reassembled.getSize() +
++                                            " bodyType=" + reassembled.getBody().getClass().getSimpleName());
++                        }
+                         handlerBacklog.add(reassembled);
+                     }
+                 } else {
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
+index 8618669..57fd1ba 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
+@@ -232,10 +232,12 @@ public class LocalTeamspeakClientSocket
+ 
+             header.read(buffer);
+ 
+-            Ts3Debugging.debug("[NETWORK] READ " + header.getType() +
+-                    " id=" + header.getPacketId() +
+-                    " len=" + packet.getLength() +
+-                    " from " + packet.getSocketAddress());
++            if (Ts3Debugging.isEnabled()) {
++                Ts3Debugging.debug("[NETWORK] READ " + header.getType() +
++                        " id=" + header.getPacketId() +
++                        " len=" + packet.getLength() +
++                        " from " + packet.getSocketAddress());
++            }
+ 
+             return new NetworkPacket(
+                     packet,
+@@ -257,10 +259,12 @@ public class LocalTeamspeakClientSocket
+         else if (remote == null)
+             throw new IOException(new NullPointerException("remote"));
+ 
+-        Ts3Debugging.debug("[NETWORK] WRITE " + packet.getHeader().getType() +
+-                " id=" + packet.getHeader().getPacketId() +
+-                " len=" + packet.getDatagram().getLength() +
+-                " to " + remote.toString());
++        if (Ts3Debugging.isEnabled()) {
++            Ts3Debugging.debug("[NETWORK] WRITE " + packet.getHeader().getType() +
++                    " id=" + packet.getHeader().getPacketId() +
++                    " len=" + packet.getDatagram().getLength() +
++                    " to " + remote.toString());
++        }
+ 
+         packet.getDatagram().setSocketAddress(remote);
+ 

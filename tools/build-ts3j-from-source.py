@@ -26,6 +26,37 @@ DEPS = {
 }
 
 
+PERFORMANCE_CANDIDATES = {
+    "statistics-minute": ("0003-statistics-minute-window.patch",),
+    "packet-logging": ("0004-disabled-packet-logging.patch",),
+    "statistics-queue": ("0003-statistics-minute-window.patch", "0005-statistics-queue.patch"),
+    "monotonic-deadlines": ("0004-disabled-packet-logging.patch", "0006-monotonic-session-deadlines.patch"),
+    "voice-on-demand": ("0007-on-demand-voice-sender.patch",),
+    "ts3mobile-2-candidate": (
+        "0002-handshake-unsigned-width.patch",
+        "0003-statistics-minute-window.patch",
+        "0004-disabled-packet-logging.patch",
+        "0005-statistics-queue.patch",
+        "0006-monotonic-session-deadlines.patch",
+        "0007-on-demand-voice-sender.patch",
+    ),
+}
+
+
+PERFORMANCE_PROBES = {
+    "statistics-minute": (("PacketStatisticsProbe.java", "PacketStatisticsProbe"),),
+    "statistics-queue": (("PacketStatisticsProbe.java", "PacketStatisticsProbe"),),
+    "monotonic-deadlines": (("MonotonicDeadlinesProbe.java", "MonotonicDeadlinesProbe"),),
+    "voice-on-demand": (("VoiceOnDemandProbe.java", "VoiceOnDemandProbe"),),
+    "ts3mobile-2-candidate": (
+        ("UnsignedWidthProbe.java", "com.github.manevolent.ts3j.protocol.packet.handler.client.UnsignedWidthProbe"),
+        ("PacketStatisticsProbe.java", "PacketStatisticsProbe"),
+        ("MonotonicDeadlinesProbe.java", "MonotonicDeadlinesProbe"),
+        ("VoiceOnDemandProbe.java", "VoiceOnDemandProbe"),
+    ),
+}
+
+
 def sha(payload):
     return hashlib.sha256(payload).hexdigest()
 
@@ -87,15 +118,19 @@ def main():
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--voice-timing", action="store_true", help="Apply the pinned UDP timing patch and run its loopback probe (QA only)")
     variant.add_argument("--handshake-width-fix", action="store_true", help="Build the isolated unsigned-width fix candidate and check its encoder")
+    variant.add_argument("--performance-candidate", choices=PERFORMANCE_CANDIDATES,
+                         help="Apply one reproducible series of mobile performance patches for local QA")
     args = parser.parse_args()
-    if args.handshake_width_fix and args.out.exists() and (not args.out.is_dir() or any(args.out.iterdir())):
-        parser.error("The handshake fix candidate requires a new or empty dedicated Maven output directory")
+    if (args.handshake_width_fix or args.performance_candidate) and args.out.exists():
+        if not args.out.is_dir() or any(args.out.iterdir()):
+            parser.error("The candidate requires a new or empty dedicated Maven output directory")
     cache = Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))) / "caches/modules-2/files-2.1"
     javac = Path(os.environ["JAVA_HOME"]) / "bin/javac" if "JAVA_HOME" in os.environ else "javac"
     java = Path(os.environ["JAVA_HOME"]) / "bin/java" if "JAVA_HOME" in os.environ else "java"
     patch_dir = Path(__file__).resolve().with_name("ts3j-patches")
     patch = patch_dir / "0001-voice-udp-timing.patch"
     width_patch = patch_dir / "0002-handshake-unsigned-width.patch"
+    performance_patches = [patch_dir / name for name in PERFORMANCE_CANDIDATES.get(args.performance_candidate, ())]
     with tempfile.TemporaryDirectory(prefix="ts3j-source-") as temporary:
         root = Path(temporary)
         extract_sources(args.fork.resolve(), root)
@@ -103,6 +138,8 @@ def main():
             subprocess.run(["git", "apply", "--whitespace=error", patch], cwd=root, check=True)
         if args.handshake_width_fix:
             subprocess.run(["git", "apply", "--whitespace=error", width_patch], cwd=root, check=True)
+        for performance_patch in performance_patches:
+            subprocess.run(["git", "apply", "--whitespace=error", performance_patch], cwd=root, check=True)
         dependencies = [dependency(coords, expected, cache, root, args.offline) for coords, expected in DEPS.items()]
         classes = root / "classes"
         classes.mkdir()
@@ -122,12 +159,24 @@ def main():
             subprocess.run([javac, "--release", "8", "-cp", classpath, "-d", root, probe], check=True)
             probe_class = "com.github.manevolent.ts3j.protocol.packet.handler.client.UnsignedWidthProbe"
             subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True)
+        performance_probes = PERFORMANCE_PROBES.get(args.performance_candidate, ())
+        for probe_file, probe_class in performance_probes:
+            probe = patch_dir / probe_file
+            subprocess.run([javac, "--release", "8", "-cp", classpath, "-d", root, probe], check=True)
+            subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True)
         artifact = write_artifact(root, classes, args.out.resolve())
     evidence = {"sourceCommit": BASE, "javaSources": len(sources), "jarSha256": sha(artifact.read_bytes())}
     if args.voice_timing:
         evidence["voiceTimingPatchSha256"] = sha(patch.read_bytes())
     if args.handshake_width_fix:
         evidence["handshakeWidthPatchSha256"] = sha(width_patch.read_bytes())
+    if performance_patches:
+        evidence["performanceCandidate"] = args.performance_candidate
+        evidence["performancePatchSha256"] = {item.name: sha(item.read_bytes()) for item in performance_patches}
+        if len(performance_probes) == 1:
+            evidence["performanceProbe"] = performance_probes[0][1]
+        elif performance_probes:
+            evidence["performanceProbes"] = [probe_class for _, probe_class in performance_probes]
     (args.out / "ts3j-source-build.json").write_text(json.dumps(evidence, indent=2) + "\n")
     print(f"Verified inputs and built local TS3j: {artifact}")
 

@@ -39,3 +39,40 @@ class Ts3jSourceInputTest(unittest.TestCase):
                 jar.write_bytes(b"replaced content")
                 with self.assertRaisesRegex(RuntimeError, "No verified cached dependency"):
                     resolve(("fixture.group", "fixture", "1"), digest, cache, cache, True)
+
+    def test_combined_candidate_includes_all_verified_patches_and_probes(self):
+        candidates = BUILD["PERFORMANCE_CANDIDATES"]
+        probes = BUILD["PERFORMANCE_PROBES"]
+        self.assertEqual(
+            (
+                "0002-handshake-unsigned-width.patch",
+                "0003-statistics-minute-window.patch",
+                "0004-disabled-packet-logging.patch",
+                "0005-statistics-queue.patch",
+                "0006-monotonic-session-deadlines.patch",
+                "0007-on-demand-voice-sender.patch",
+            ),
+            candidates["ts3mobile-2-candidate"],
+        )
+        self.assertEqual(4, len(probes["ts3mobile-2-candidate"]))
+        with tempfile.TemporaryDirectory() as temporary:
+            baseline = Path(temporary) / "ts3j-source-build.json"
+            baseline.write_text("existing repository\n")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--fork",
+                    temporary,
+                    "--out",
+                    temporary,
+                    "--offline",
+                    "--performance-candidate",
+                    "ts3mobile-2-candidate",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(2, result.returncode)
+            self.assertIn("new or empty dedicated Maven output directory", result.stderr)

@@ -76,3 +76,33 @@ JAR SHA-256 and verifies the same locked inputs. It does not change the default
 artifact, rewrite the fork checkout, or publish anything. Do not combine it with
 the voice timing variant or replace the immutable tag. Omit the Gradle property
 to return to the default dependency.
+
+## Independent mobile performance candidates
+
+Run the same source builder with `--performance-candidate NAME` and a fresh
+output directory. The builder verifies the pinned source and dependencies,
+applies the listed changes and runs the associated Java probe when available.
+
+| Candidate | Patch inputs | Evidence |
+| --- | --- | --- |
+| `statistics-minute` | 0003 | Outgoing and incoming packet and byte windows after the one-second boundary |
+| `packet-logging` | 0004 | Disabled hot-path packet logging avoids formatting |
+| `statistics-queue` | 0003 + 0005 | Same packet and byte window probe. Compare with `statistics-minute` for write-path performance. |
+| `monotonic-deadlines` | 0004 + 0006 | Connection wait across the signed monotonic clock boundary. Compare with `packet-logging` for the deadline change. |
+| `voice-on-demand` | 0007 | Idle parking, first encoded frame, empty reads, one end marker and pacing after a stall |
+| `ts3mobile-2-candidate` | 0002 + 0003 + 0004 + 0005 + 0006 + 0007 | Combined local QA candidate running all four standalone Java probes (unsigned width, statistics window, monotonic deadlines/keepalive, and on-demand voice sender). |
+
+```sh
+python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j \
+  --out build/ts3j-on-demand-maven --offline --performance-candidate voice-on-demand
+./gradlew --offline -Pts3jSourceRepository="$PWD/build/ts3j-on-demand-maven" \
+  -Pts3LocalFileProbePort=19987 :ts3-protocol:test --tests '*LocalOnDemandVoiceProbeTest'
+./gradlew --offline -PperformanceQa=true -Pts3jSourceRepository="$PWD/build/ts3j-on-demand-maven" :app:assembleDebug
+```
+
+The optional local voice probe expects a fresh TeamSpeak fixture listening on
+IPv4 loopback. For a device comparison, build the same Debug QA package without
+the source-repository override first. Save each APK before building the other
+one. The QA package is `io.github.ts3mobile.app.perfqa` and uses a separate
+invite scheme and data directory. An on-demand build becomes a release
+candidate only after short-press, release, route and screen-off device tests.

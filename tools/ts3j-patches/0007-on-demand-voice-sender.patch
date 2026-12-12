@@ -1,0 +1,214 @@
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
+index 57fd1ba..89a4320 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/LocalTeamspeakClientSocket.java
+@@ -49,8 +49,10 @@ public class LocalTeamspeakClientSocket
+ 
+     private volatile InetSocketAddress remote;
+ 
+-    private Microphone microphone;
+-    private HighPrecisionTimer microphoneThread;
++    private volatile Microphone microphone;
++    private final Object microphoneLock = new Object();
++    private volatile HighPrecisionTimer microphoneThread;
++    private boolean eventDrivenMicrophone;
+ 
+     private List<TS3Listener> listeners = new LinkedList<>();
+ 
+@@ -285,8 +287,9 @@ public class LocalTeamspeakClientSocket
+     protected void onConnect() {
+         super.onConnect();
+ 
+-        if (microphoneThread != null && !microphoneThread.isAlive())
+-            microphoneThread.start();
++        synchronized (microphoneLock) {
++            startMicrophoneSender();
++        }
+ 
+         final ConnectedEvent connectedEvent = new ConnectedEvent(Collections.emptyMap());
+         commandExecutionService.submit(() -> listeners.forEach(e -> e.onConnected(connectedEvent)));
+@@ -425,6 +428,9 @@ public class LocalTeamspeakClientSocket
+ 
+     @Override
+     public void close() throws IOException {
++        synchronized (microphoneLock) {
++            stopMicrophoneSender();
++        }
+         socket.close();
+         commandExecutionService.shutdown();
+     }
+@@ -519,37 +525,55 @@ public class LocalTeamspeakClientSocket
+     }
+ 
+     public void setMicrophone(Microphone microphone) {
+-        if (this.microphone != microphone) {
++        setMicrophone(microphone, false);
++    }
++
++    /**
++     * Opts into a producer-driven wake when the caller can signal frame or gate changes.
++     * Existing callers keep the original timer.
++     */
++    public void setMicrophone(Microphone microphone, boolean eventDriven) {
++        synchronized (microphoneLock) {
++            if (this.microphone == microphone && eventDrivenMicrophone == eventDriven) return;
++            if (microphone == null || eventDrivenMicrophone != eventDriven) stopMicrophoneSender();
+             this.microphone = microphone;
++            eventDrivenMicrophone = eventDriven;
++            if (getState() != ClientConnectionState.DISCONNECTED) startMicrophoneSender();
++        }
++    }
+ 
+-            if (microphone != null && microphoneThread == null) {
+-                microphoneThread = new HighPrecisionTimer(
+-                        20,
+-                        5F, // up to 100ms of drift/catchup
+-                        new MicrophoneTask()
+-                );
+-                microphoneThread.setDaemon(true);
+-
+-                if (getState() != ClientConnectionState.DISCONNECTED)
+-                    microphoneThread.start();
+-            } else if (microphone == null && microphoneThread != null) {
+-                microphoneThread.gracefulStop();
+-                microphoneThread = null;
+-            }
++    public void signalMicrophone() {
++        HighPrecisionTimer sender = microphoneThread;
++        if (sender != null) sender.wake();
++    }
++
++    private void startMicrophoneSender() {
++        if (microphone == null || microphoneThread != null) return;
++        MicrophoneTask task = new MicrophoneTask();
++        microphoneThread = eventDrivenMicrophone
++                ? new HighPrecisionTimer(20, 0F, task, task::hasWork)
++                : new HighPrecisionTimer(20, 5F, task);
++        microphoneThread.setDaemon(true);
++        microphoneThread.start();
++    }
++
++    private void stopMicrophoneSender() {
++        if (microphoneThread != null) {
++            microphoneThread.gracefulStop();
++            microphoneThread = null;
+         }
+     }
+ 
+     @Override
+     protected boolean setReading(boolean reading) {
+-        if (super.setReading(reading)) {
+-            if (!reading) {
+-                if (microphoneThread != null) microphoneThread.gracefulStop();
++        boolean changed = super.setReading(reading);
++        // The base constructor calls setReading(false) before these fields initialize.
++        if (changed && !reading) {
++            synchronized (microphoneLock) {
++                stopMicrophoneSender();
+             }
+-
+-            return true;
+         }
+-
+-        return false;
++        return changed;
+     }
+ 
+     /**
+@@ -597,6 +621,11 @@ public class LocalTeamspeakClientSocket
+         private byte sessionId = 1;
+         private int flaggedPackets = 5;
+ 
++        boolean hasWork() {
++            Microphone current = microphone;
++            return current != null && !current.isMuted() && (wasSendingAudio || current.isReady());
++        }
++
+         @Override
+         public void run() {
+             if (!isConnected()) return;
+diff --git a/src/main/java/com/github/manevolent/ts3j/util/HighPrecisionTimer.java b/src/main/java/com/github/manevolent/ts3j/util/HighPrecisionTimer.java
+index 8c04423..f329504 100644
+--- a/src/main/java/com/github/manevolent/ts3j/util/HighPrecisionTimer.java
++++ b/src/main/java/com/github/manevolent/ts3j/util/HighPrecisionTimer.java
+@@ -17,6 +17,7 @@
+ package com.github.manevolent.ts3j.util;
+ 
+ import java.util.concurrent.locks.LockSupport;
++import java.util.function.BooleanSupplier;
+ 
+ /**
+  * Custom Thread that executes the passed task every specified period.
+@@ -27,6 +28,7 @@ public class HighPrecisionTimer extends Thread {
+ 	private final int periodInNanos;
+ 	private final int maximumDriftInNanos;
+ 	private final Runnable target;
++	private final BooleanSupplier hasWork;
+ 	private volatile boolean stop;
+ 
+ 	/**
+@@ -37,23 +39,33 @@ public class HighPrecisionTimer extends Thread {
+ 	public HighPrecisionTimer(int periodInMilis,
+ 							  float catchupTicks,
+ 							  Runnable target) {
++        this(periodInMilis, catchupTicks, target, null);
++    }
++
++    /** The on-demand mode parks between talkspurts and is signalled by its producer. */
++    public HighPrecisionTimer(int periodInMilis, float catchupTicks, Runnable target, BooleanSupplier hasWork) {
+ 		super("TS3J AudioThread");
+ 
+ 		this.periodInNanos = periodInMilis * 1_000_000;
+ 		this.maximumDriftInNanos = (int) Math.floor((double)periodInNanos * (double)catchupTicks);
+ 		this.target = target;
++		this.hasWork = hasWork;
+ 	}
+ 
+ 	public void gracefulStop() {
+ 		if (!this.stop) {
+ 			this.stop = true;
+-			//if (isAlive()) interrupt();
++            if (hasWork != null) wake();
+ 		}
+ 	}
+ 
+ 	@Override
+ 	@SuppressWarnings(value = "empty-statement")
+ 	public void run() {
++        if (hasWork != null) {
++            runOnDemand();
++            return;
++        }
+ 		long now = System.nanoTime();
+ 		long nextTarget = now;
+ 
+@@ -76,6 +88,29 @@ public class HighPrecisionTimer extends Thread {
+ 		}
+ 	}
+ 
++    public void wake() {
++        LockSupport.unpark(this);
++    }
++
++    private void runOnDemand() {
++        long next = System.nanoTime();
++        while (!stop && !isInterrupted()) {
++            if (!hasWork.getAsBoolean()) {
++                LockSupport.park(this);
++                next = System.nanoTime();
++                continue;
++            }
++            long now = System.nanoTime();
++            if (next - now > 0) {
++                LockSupport.parkNanos(this, next - now);
++                continue;
++            }
++            // A delayed tick starts a new interval; missed ticks are never replayed.
++            next = now + periodInNanos;
++            if (!stop) target.run();
++        }
++    }
++
+ 	private boolean sleepFor(long nanos) {
+ 		if (nanos > 0) {
+ 			long elapsed = 0;

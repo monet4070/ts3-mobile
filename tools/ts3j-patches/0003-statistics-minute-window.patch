@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/packet/statistics/PacketStatistics.java b/src/main/java/com/github/manevolent/ts3j/protocol/packet/statistics/PacketStatistics.java
+index 7ef5291..113af5d 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/packet/statistics/PacketStatistics.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/packet/statistics/PacketStatistics.java
+@@ -61,7 +61,7 @@ public class PacketStatistics {
+     }
+ 
+     public int getSentPacketsLastMinute() {
+-        long now = System.nanoTime() - 1_000_000_000L;
++        long now = System.nanoTime() - 60_000_000_000L;
+ 
+         synchronized (sentPacketList) {
+             return (int) sentPacketList.stream()
