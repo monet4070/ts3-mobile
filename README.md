@@ -39,7 +39,7 @@
 
 | Stage connection home | Connected channels, welcome banner & voice capsule |
 | :---: | :---: |
-| ![1.5.0 Stage connection home screen with Orbital Echo artwork, warm-paper sheet, Paste invite, and Recent servers](docs/images/1.5.0/en/connection.png) | ![1.5.0 connected channel tree with panoramic header, Warm initials avatars, server welcome banner, and floating voice capsule](docs/images/1.5.0/en/channels.png) |
+| ![1.5.0 Stage connection home screen with Orbital Echo artwork, cached own avatar, warm-paper sheet, Paste invite, and Recent servers](docs/images/1.5.0/en/connection.png) | ![1.5.0 connected channel tree with panoramic header, custom member avatars, server welcome banner, and floating voice capsule](docs/images/1.5.0/en/channels.png) |
 
 | Channel chat & inline image preview | Member info card | Channel files & image preview |
 | :---: | :---: | :---: |
