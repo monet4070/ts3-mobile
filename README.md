@@ -325,6 +325,8 @@ See [Troubleshooting](docs/TROUBLESHOOTING.md) and the [User Guide](docs/USER_GU
 
 ## Build and contribute
 
+The [proposed roadmap after 1.5.0 (Chinese)](docs/plans/ROADMAP_AFTER_1_5_ZH.md) covers mobile voice recovery, identity migration and faster access to favorite channels.
+
 Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.12077973**, and **CMake 3.22.1**. Set your SDK path using [local.properties.example](local.properties.example), then run:
 
 ```sh

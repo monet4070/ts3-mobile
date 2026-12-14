@@ -324,6 +324,8 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 
 ## 开发与参与
 
+[1.5.0 后续版本路线图（草案）](docs/plans/ROADMAP_AFTER_1_5_ZH.md)列出了移动通话恢复、身份换机和常用频道的开发顺序与验收条件。
+
 构建环境要求：**JDK 17**、**Android SDK Platform 35**、**Build Tools 35.0.0**、**NDK 27.0.12077973**、**CMake 3.22.1**。参考 [local.properties.example](local.properties.example) 配置本机 SDK 后运行：
 
 ```sh
