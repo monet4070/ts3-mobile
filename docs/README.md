@@ -1,7 +1,7 @@
 # 文档中心 / Documentation
 
-当前文档覆盖 **TS3 Mobile 1.4.0（versionCode 19）**，对比 **1.3.1（versionCode 18）** 的更新内容与验收状态见下方入口。
-These docs cover **TS3 Mobile 1.4.0 (versionCode 19)**; see the links below for 1.4.0 changes vs **1.3.1 (versionCode 18)** and verification status.
+当前文档覆盖 **TS3 Mobile 1.5.0（versionCode 20）**，对比 **1.4.0（versionCode 19）** 的更新内容与验收状态见下方入口。
+These docs cover **TS3 Mobile 1.5.0 (versionCode 20)**; see the links below for 1.5.0 changes vs **1.4.0 (versionCode 19)** and verification status.
 
 ---
 
@@ -9,8 +9,8 @@ These docs cover **TS3 Mobile 1.4.0 (versionCode 19)**; see the links below for 
 
 | 主题 / Topic | 简体中文 | English |
 | --- | --- | --- |
-| 项目总览与 1.4.0 亮点 / Overview & 1.4.0 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
-| 1.4.0 更新说明 / 1.4.0 release notes | [1.4.0 中文更新说明](release/1.4.0/RELEASE_NOTES_ZH.md) | [1.4.0 English release notes](release/1.4.0/RELEASE_NOTES.md) |
+| 项目总览与 1.5.0 亮点 / Overview & 1.5.0 highlights | [README（中文）](../README_ZH.md) | [README (English)](../README.md) |
+| 1.5.0 更新说明 / 1.5.0 release notes | [1.5.0 中文更新说明](release/1.5.0/RELEASE_NOTES_ZH.md) | [1.5.0 English release notes](release/1.5.0/RELEASE_NOTES.md) |
 | 日常使用指南 / User guide | [使用指南](USER_GUIDE_ZH.md) | [User guide](USER_GUIDE.md) |
 | 安装、校验与保留数据升级 / Install & upgrade | [安装与升级](INSTALLATION.md) | [Installation & upgrades](INSTALLATION.md#english) |
 | 故障排查 / Troubleshooting | [常见问题](TROUBLESHOOTING_ZH.md) | [Troubleshooting](TROUBLESHOOTING.md) |
@@ -27,8 +27,8 @@ These docs cover **TS3 Mobile 1.4.0 (versionCode 19)**; see the links below for 
 | 资料 / Document | 说明 / Description |
 | --- | --- |
 | [1.5.0 后续版本路线图 / Roadmap after 1.5.0 (中文)](plans/ROADMAP_AFTER_1_5_ZH.md) | 规划草案，涵盖按需修复、移动通话、身份换机、常用频道与验收条件 |
-| [发布资料总索引 / Releases index](release/README.md) | 1.4.0、1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
-| [1.5.0 用户体验修复计划 / 1.5.0 UX remediation plan](plans/UX_REMEDIATION_1.5.0_2026-12-12_ZH.md) | 开发中，涵盖移频语音验收、身份与收藏、聊天历史、小屏布局、图片预览和升级复验 |
+| [发布资料总索引 / Releases index](release/README.md) | 1.5.0、1.4.0、1.3.1、1.3.0、1.2.0、1.1.0、1.0.0 版本表、发布资产规范与历史归档 |
+| [1.5.0 用户体验修复计划 / 1.5.0 UX remediation plan](plans/UX_REMEDIATION_1.5.0_2026-12-12_ZH.md) | 已完成并归档，涵盖移频语音验收、身份与收藏、聊天历史、小屏布局、图片预览和升级复验 |
 | [1.4.0 验证记录与发版门禁 / 1.4.0 verification status](release/CANDIDATE_STATUS_2026-12-10.md) | 1.4.0 自动化、本地 TeamSpeak 上传夹具与 Android 15 模拟器验收记录及剩余真机门禁 |
 | [1.4.0 实施计划 / 1.4.0 execution plan](plans/RELEASE_1_4_0_PLAN_ZH.md) | 设置架构重构、单人音量记忆、优先闪避、提示音与浮窗增强范围拆解 |
 | [1.3.1 验证记录与发版门禁 / 1.3.1 verification status](release/CANDIDATE_STATUS_2026-12-06.md) | 1.3.1 自动化与小米 14 实机 QA 结论、以及最终签名包验收记录 |

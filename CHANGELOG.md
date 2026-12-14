@@ -5,9 +5,11 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
-## Unreleased
+## 1.5.0 (versionCode 20)
 
-The 1.5.0 candidate uses Android versionCode 20.
+[English Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md) ·
+[Two-Endpoint Verification / 真机双端验收](docs/testing/PHYSICAL_TWO_ENDPOINT_ACCEPTANCE_1.5.0_2026-12-12_ZH.md) ·
+[Roadmap after 1.5.0 (ZH)](docs/plans/ROADMAP_AFTER_1_5_ZH.md)
 
 ### Added
 

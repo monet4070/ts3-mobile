@@ -4,34 +4,34 @@
 [![Latest release](https://img.shields.io/github/v/release/monet4070/ts3-mobile?label=release)](https://github.com/monet4070/ts3-mobile/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
+[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
 
-**Use TeamSpeak 3 on Android: join voice channels, exchange messages, talk over other apps with floating PTT, upload & browse channel files, and save your usual servers.**
+**Use TeamSpeak 3 on Android: join voice channels, exchange messages & images, talk over other apps with floating PTT, manage channel files, and save your usual servers.**
 
-> **Current version: 1.4.0 (versionCode 19, Android 8.0+)**
-> Compared with 1.3.1 (code 18), 1.4.0 adds **channel file uploads (up to 20 MiB) & personal avatar management**, **in-app verified GitHub Release updates via Android's system `PackageInstaller`**, **a redesigned Settings architecture with inline miniature theme cards and an inline live microphone workbench**, **offline classic English voice cues & haptics**, **persistent per-user volume/mute (up to 200 UIDs)**, **priority speaker ducking (~10 dB)**, **floating PTT edge snapping / idle opacity / one-tap mute**, and **localized in-app release notes**.
-> See the [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), [Installation & Upgrades](docs/INSTALLATION.md#english), and [Verification Status](docs/release/CANDIDATE_STATUS_2026-12-10.md) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
+> **Current version: 1.5.0 (versionCode 20, Android 8.0+)**
+> Compared with 1.4.0 (code 19), 1.5.0 adds **channel chat image sending & bounded same-server inline image previews**, **member info cards, desktop-style group icons, channel descriptions, talk power requests & optional admin quick actions**, **up to 9 extra local identities with bookmark binding, offline security level upgrades & encrypted `.ts3mbkm` bookmark backups**, **the refreshed Stage UI with customizable channel headers, in-app language switching, Quick Settings Tile & settings search**, and **faster voice entry & channel voice confirmation**.
+> **Note:** After 1.5.0, regular updates will slow down to focus on stability—GitHub [Issues](https://github.com/monet4070/ts3-mobile/issues) and [Pull Requests](https://github.com/monet4070/ts3-mobile/pulls) are warmly welcome.
+> See the [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), and [Installation & Upgrades](docs/INSTALLATION.md#english) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
 
 ## Contents
 
-[What's new in 1.4.0](#whats-new-in-140-vs-131) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
+[What's new in 1.5.0](#whats-new-in-150-vs-140) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
 
 ---
 
-## What's new in 1.4.0 (vs 1.3.1)
+## What's new in 1.5.0 (vs 1.4.0)
 
-### Channel file uploads, avatars & in-app verified updates
+### Channel chat images, member info, group icons & optional moderation
 
-- **Channel file uploads & My avatar:** Upload channel files up to 20 MiB with live progress, safe staged overwrite confirmation, and rotation recovery; open **More options → My avatar** to crop, preview, upload (JPEG ≤180 KiB, EXIF stripped), or clear your avatar.
-- **In-app verified updates & localized release notes:** Compatible official upgrades can now download directly from GitHub Releases inside **Check for updates**, verify SHA-256 and signing certificates automatically, and invoke Android's `PackageInstaller` (with process-restart resume, cache reuse, and browser fallback). Bilingual release notes default to your device language with an in-reader `English` / `简体中文` switcher.
+- **Channel chat image sending & inline previews:** Send EXIF-stripped images (<4 MiB) directly in channel chat via desktop-compatible `ts3file://` links (strictly disabled in private chat), and preview same-server image attachments in memory (default **Wi-Fi only**, external links never auto-fetched), plus channel image previews, folder creation, and confirmed file deletion.
+- **Member info, group icons, talk power & optional admin actions:** Long-press any member for a full Member info card, view aligned desktop-style built-in and custom group icons, read channel descriptions, request talk power, and optionally enable drag-to-move, Move to channel, Grant/Revoke talk power, Kick, and Create temporary channel in **Settings → Channels and chat**.
 
-### Redesigned Settings, voice cues, persistent volumes & floating PTT ergonomics
+### Extra identities, Stage UI, customization & responsiveness
 
-- **Task-first Settings & inline microphone workbench:** Streamlined Settings Overview with an attention banner, status badges, inline miniature theme preview cards, consolidated **Local data**, and inline **About and updates**; **Microphone settings** now offers an inline live local mic test alongside mode and device selection; **Background and notifications** unifies battery and notification health.
-- **Classic English voice cues & haptics:** Built-in offline desktop-style English voice announcements and crisp PTT clicks (or compact short tones), routed over media without taking audio focus and strictly muted to haptics-only during playback mute, Bluetooth safety mute, or unconfirmed Bluetooth routes.
-- **Per-user volume persistence, priority speaker ducking & floating PTT polish:** Encrypted local per-UID volume/mute memory (up to 200 entries), smooth ~10 dB ducking when a priority speaker talks, plus floating PTT edge snapping, portrait/landscape position memory, 35%–100% idle opacity slider, and expanded one-tap listening mute.
+- **Extra identity profiles, security upgrades & encrypted `.ts3mbkm` backups:** Create up to 9 extra local identities in a separate Keystore-encrypted vault and bind bookmarks to specific identities; upgrade identity security levels offline; export and import passphrase-encrypted `.ts3mbkm` bookmark backups.
+- **Stage UI, language switcher, Quick Settings Tile & voice hardening:** Warm-paper and terracotta palette with 4 panoramic header illustrations and local custom photo cropping, in-app English/Chinese switching, Quick Settings Tile, searchable Settings, faster voice entry via async group loading, channel voice confirmation, lower background wakeups, and a one-time 1.5.0 community notice with feedback links in **Settings → About and updates**.
 
-> Full list in [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.3.1 stability notes remain in [1.3.1 Release Notes](docs/release/1.3.1/RELEASE_NOTES.md).
+> Full list in [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.4.0 notes remain in [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md).
 
 ---
 
