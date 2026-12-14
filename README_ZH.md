@@ -334,3 +334,5 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 Windows 使用 `gradlew.bat`。更多工程资料见[开发约定](CONTRIBUTING.md)、[系统架构](ARCHITECTURE.md)、[发布资料](docs/release/README.md)与[支持说明](SUPPORT.md)。Release 构建与正式签名发布是独立步骤。
 
 本项目基于 [ts3j](https://github.com/Manevolent/ts3j)，采用 [Apache-2.0](LICENSE) 许可证，第三方组件遵循[各自许可证](THIRD_PARTY_NOTICES.md)。本项目与 TeamSpeak Systems GmbH 无隶属、认可或赞助关系。感谢 [@polleyr](https://github.com/polleyr) 贡献的[服务器密码认证修复](https://github.com/monet4070/ts3-mobile/pull/1)与英文本地化支持。参与协作请遵守[行为准则](CODE_OF_CONDUCT.md)。
+
+感谢 [LINUX DO](https://linux.do/) 社区的开源分享精神，以及为开发者提供的技术交流与开源项目展示平台。
