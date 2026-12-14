@@ -797,6 +797,8 @@
     <string name="about_updates_title">About and updates</string>
     <string name="about_version_label">Version %1$s (%2$d)</string>
     <string name="about_open_source_summary">Open-source unofficial TeamSpeak 3 Android client. No ads, analytics SDK, or project relay.</string>
+    <string name="about_contribute_summary">Updates will be less frequent after 1.5.0. Issues and pull requests on GitHub are always welcome.</string>
+    <string name="about_feedback_action">Report an issue or idea</string>
     <string name="about_github_action">Open GitHub repository</string>
     <string name="audio_device_compact_summary">Output: %1$s · Input: %2$s</string>
     <string name="audio_device_show_details">Details</string>
@@ -980,6 +982,11 @@
     <string name="star_prompt_action_star">Star on GitHub</string>
     <string name="star_prompt_action_later">Maybe later</string>
     <string name="star_prompt_action_never">Don’t ask again</string>
+    <string name="community_notice_title">Thanks for using TS3 Mobile 1.5.0</string>
+    <string name="community_notice_body">After 1.5.0, we are slowing down our regular update cadence to focus on stability. If you run into bugs, have suggestions, or would like to contribute code, please open an Issue or Pull Request on GitHub to help us keep improving TS3 Mobile.</string>
+    <string name="community_notice_action_issues">Report an issue on GitHub</string>
+    <string name="community_notice_action_contribute">View source &amp; submit a PR</string>
+    <string name="community_notice_action_dismiss">Got it</string>
     <string name="updates_star_title">Support open-source development</string>
     <string name="updates_star_body">Find these updates helpful? Give the open-source project a Star on GitHub.</string>
     <string name="updates_star_action">Star on GitHub</string>

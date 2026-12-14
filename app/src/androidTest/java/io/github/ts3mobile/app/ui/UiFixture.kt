@@ -105,6 +105,7 @@ internal class UiFixture(connected: Boolean = false) {
     var diagnosticSaves = 0
     var audioMarks = 0
     var repositoryOpens = 0
+    var issueOpens = 0
     var updateChecks = 0
     val microphonePreferenceStatus = mutableStateOf(MicrophonePreferenceStatus.SAVED)
     var microphonePreferenceRetries = 0
@@ -306,6 +307,7 @@ internal class UiFixture(connected: Boolean = false) {
                     onPresenceRetry = {},
                     onResolveUserChannel = { id, uid -> resolveParticipantChannel(state.value.snapshot, id, uid) },
                     onOpenRepository = { repositoryOpens++ },
+                    onOpenIssues = { issueOpens++ },
                     onMicrophoneSettingsChanged = { state.value = state.value.copy(microphoneSettings = it) },
                     microphonePreferenceStatus = microphonePreferenceStatus.value,
                     onMicrophonePreferenceCommit = { microphonePreferenceCommits++ },

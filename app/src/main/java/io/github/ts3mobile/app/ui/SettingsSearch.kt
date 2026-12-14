@@ -65,7 +65,7 @@ private val searchableSettings =
         SettingsDestination.CHAT_HISTORY to listOf(R.string.chat_history_title),
         SettingsDestination.DIAGNOSTICS to listOf(R.string.tab_diagnostics, R.string.stage_stats_search),
         SettingsDestination.FEATURE_HELP to listOf(R.string.guide_help),
-        SettingsDestination.ABOUT to listOf(R.string.about_updates_title),
+        SettingsDestination.ABOUT to listOf(R.string.about_updates_title, R.string.about_feedback_action),
     )
 
 @Composable

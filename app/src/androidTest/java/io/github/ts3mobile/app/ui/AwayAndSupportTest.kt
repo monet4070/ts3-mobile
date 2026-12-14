@@ -81,6 +81,12 @@ class AwayAndSupportTest {
             assertEquals(0, fixture.connects)
             assertTrue(fixture.awayRequests.isEmpty())
         }
+        rule.onNodeWithText("提交问题或建议 (Issues)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("提交问题或建议 (Issues)").performClick()
+        rule.runOnIdle {
+            assertEquals(1, fixture.issueOpens)
+            assertEquals(0, fixture.connects)
+        }
         rule.onNodeWithText("关于与更新").performScrollTo().assertIsDisplayed()
     }
 

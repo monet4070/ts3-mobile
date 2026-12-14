@@ -53,6 +53,7 @@ internal fun SettingsOverviewScreen(
     onOpenHealth: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenRepository: () -> Unit,
+    onOpenIssues: () -> Unit = {},
     onBack: () -> Unit,
     onOpenBookmarkBackup: (() -> Unit)? = null,
     searchTarget: Int? = null,
@@ -275,6 +276,12 @@ internal fun SettingsOverviewScreen(
                         UiIcon.Refresh,
                         valueText = stringResource(R.string.settings_value_version, BuildConfig.VERSION_NAME),
                         onClick = if (activeGuide == null) onCheckUpdates else null,
+                    ),
+                    SettingsAction(
+                        R.string.about_feedback_action,
+                        UiIcon.Chat,
+                        external = true,
+                        onClick = if (activeGuide == null) onOpenIssues else null,
                     ),
                     SettingsAction(
                         R.string.about_github_action,

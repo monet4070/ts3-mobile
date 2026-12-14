@@ -17,6 +17,7 @@ class AndroidBackupRulesTest(unittest.TestCase):
             ("sharedpref", "first_connect_permissions.xml"),
             ("sharedpref", "ts3_chat_image_preview.xml"),
             ("sharedpref", "ts3_moderation_preferences.xml"),
+            ("sharedpref", "community_notice_state.xml"),
             ("file", "datastore/ts3_identity_profiles.preferences_pb"),
         }
         for section in (legacy, modern.find("cloud-backup"), modern.find("device-transfer")):

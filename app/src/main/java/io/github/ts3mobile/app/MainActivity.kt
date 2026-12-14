@@ -49,6 +49,8 @@ import io.github.ts3mobile.app.service.TeamSpeakService
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.service.VoiceVisit
 import io.github.ts3mobile.app.service.allowsOfflineActions
+import io.github.ts3mobile.app.settings.CommunityNoticePolicy
+import io.github.ts3mobile.app.settings.CommunityNoticePrefs
 import io.github.ts3mobile.app.settings.FeedbackEvent
 import io.github.ts3mobile.app.settings.FeedbackPolicy
 import io.github.ts3mobile.app.settings.MicrophonePreferenceState
@@ -59,6 +61,7 @@ import io.github.ts3mobile.app.settings.wrapAppLocaleContext
 import io.github.ts3mobile.app.ui.ApplicationDocumentTheme
 import io.github.ts3mobile.app.ui.BookmarkBackupDialog
 import io.github.ts3mobile.app.ui.ColdLaunchIntroGate
+import io.github.ts3mobile.app.ui.CommunityNoticeDialog
 import io.github.ts3mobile.app.ui.FirstConnectPermissionDialog
 import io.github.ts3mobile.app.ui.FirstConnectPermissionPrefs
 import io.github.ts3mobile.app.ui.InviteDialog
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private var permissionRefreshTick by mutableIntStateOf(0)
     private var showFirstConnectPermissions by mutableStateOf(false)
     private var firstConnectPermissionsDismissed by mutableStateOf(false)
+    private var isLauncherEntry by mutableStateOf(false)
     private var microphonePromptAttempted by mutableStateOf(false)
     private var cancelPendingSplashExit: (() -> Unit)? = null
     private val floatingPttAutoShow = FloatingPttAutoShow(this) { serviceBinder }
@@ -157,13 +161,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         diagnosticReports.restorePicker()
         if (savedInstanceState == null) acceptEntryIntent(intent)
+        isLauncherEntry = ColdLaunchIntroGate.isLauncherEntry(intent)
         val hasDirectEntryTarget =
             viewModel.inviteEntry.preview.value != null || viewModel.chatNotificationEntry.destination.value != null
         val reduceMotion = (application as? Ts3MobileApplication)?.stageAppearance?.state?.value?.reduceMotion == true
         val initialPlayLaunchIntro =
             ColdLaunchIntroGate.tryAcquire(
                 isFreshCreation = savedInstanceState == null,
-                isLauncherIntent = ColdLaunchIntroGate.isLauncherEntry(intent),
+                isLauncherIntent = isLauncherEntry,
                 hasDirectEntryTarget = hasDirectEntryTarget,
                 reduceMotion = reduceMotion,
                 animatorsEnabled = ValueAnimator.areAnimatorsEnabled(),
@@ -261,6 +266,7 @@ class MainActivity : ComponentActivity() {
                 val historyError by viewModel.historyError.collectAsStateWithLifecycle()
                 val invitePreview by viewModel.inviteEntry.preview.collectAsStateWithLifecycle()
                 var activeStarPrompt by remember { mutableStateOf<StarPromptRecord?>(null) }
+                var showCommunityNotice by rememberSaveable { mutableStateOf(false) }
                 val connectedEndpoint = serviceState.bookmarkConnection.takeIf { serviceState.status.phase == ConnectionPhase.CONNECTED }
                 val serverInvite = connectedEndpoint?.let { ServerInvite.shareText(it.host, it.port) }
                 val channelInvite =
@@ -354,10 +360,12 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(this@MainActivity, io.github.ts3mobile.app.appearance.AppearanceActivity::class.java))
                         },
                         onOpenRepository = { openProjectRepository(this@MainActivity) },
+                        onOpenIssues = { openProjectIssues(this@MainActivity) },
                         onCheckUpdates = {
                             startActivity(Intent(this@MainActivity, io.github.ts3mobile.app.updates.UpdatesActivity::class.java))
                         },
-                        featureHelpAvailable = serviceBinder != null && invitePreview == null && chatNotification == null,
+                        featureHelpAvailable =
+                            serviceBinder != null && invitePreview == null && chatNotification == null && !showCommunityNotice,
                         chatNotification = chatNotification,
                         onChatNotificationConsumed = viewModel.chatNotificationEntry::consumed,
                         onUserNavigation = viewModel.chatNotificationEntry::cancel,
@@ -478,6 +486,7 @@ class MainActivity : ComponentActivity() {
                             if (
                                 StarPromptPolicy.shouldPrompt(updated, nowMs, clean) &&
                                 !showFirstConnectPermissions &&
+                                !showCommunityNotice &&
                                 invitePreview == null &&
                                 chatNotification == null
                             ) {
@@ -490,6 +499,63 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> Unit
                     }
+                }
+                val canEvaluateCommunityNotice =
+                    !showCommunityNotice &&
+                        isLauncherEntry &&
+                        serviceBinder != null &&
+                        connectionRevealReady &&
+                        !showLaunchIntro &&
+                        serviceState.status.phase == ConnectionPhase.DISCONNECTED &&
+                        viewModel.pendingConnection == null &&
+                        invitePreview == null &&
+                        chatNotification == null &&
+                        !showBookmarkBackup &&
+                        !showFirstConnectPermissions &&
+                        activeStarPrompt == null
+                LaunchedEffect(canEvaluateCommunityNotice) {
+                    if (!canEvaluateCommunityNotice) return@LaunchedEffect
+                    val dismissedNoticeId = CommunityNoticePrefs.readDismissedNoticeId(this@MainActivity)
+                    if (
+                        CommunityNoticePolicy.shouldShow(
+                            dismissedNoticeId = dismissedNoticeId,
+                            isLauncherEntry = isLauncherEntry,
+                            isServiceBound = serviceBinder != null,
+                            isDisconnected = serviceState.status.phase == ConnectionPhase.DISCONNECTED,
+                            hasPendingConnection = viewModel.pendingConnection != null,
+                            isIntroFinished = connectionRevealReady && !showLaunchIntro,
+                            hasBlockingModal =
+                                invitePreview != null ||
+                                    chatNotification != null ||
+                                    showBookmarkBackup ||
+                                    showFirstConnectPermissions ||
+                                    activeStarPrompt != null,
+                        )
+                    ) {
+                        showCommunityNotice = true
+                    }
+                }
+                if (
+                    showCommunityNotice &&
+                    serviceState.status.phase == ConnectionPhase.DISCONNECTED &&
+                    invitePreview == null &&
+                    chatNotification == null
+                ) {
+                    val dismissCommunityNotice = {
+                        CommunityNoticePrefs.markDismissed(this@MainActivity)
+                        showCommunityNotice = false
+                    }
+                    CommunityNoticeDialog(
+                        onOpenIssues = {
+                            dismissCommunityNotice()
+                            openProjectIssues(this@MainActivity)
+                        },
+                        onOpenRepository = {
+                            dismissCommunityNotice()
+                            openProjectRepository(this@MainActivity)
+                        },
+                        onDismiss = dismissCommunityNotice,
+                    )
                 }
                 activeStarPrompt?.let { shownRecord ->
                     StarPromptDialog(
@@ -564,6 +630,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        isLauncherEntry = ColdLaunchIntroGate.isLauncherEntry(intent)
         acceptEntryIntent(intent)
         resolveChatNotification()
     }

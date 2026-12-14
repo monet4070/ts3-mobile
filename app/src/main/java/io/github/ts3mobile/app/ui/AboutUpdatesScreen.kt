@@ -12,6 +12,7 @@ internal fun AboutUpdatesScreen(
     onCheckUpdates: () -> Unit,
     onOpenRepository: () -> Unit,
     onBack: () -> Unit,
+    onOpenIssues: () -> Unit = {},
 ) {
     SettingsPage(R.string.about_updates_title, onBack) {
         SettingsSection(stringResource(R.string.app_name), UiIcon.Info) {
@@ -25,10 +26,16 @@ internal fun AboutUpdatesScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                stringResource(R.string.about_contribute_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         SettingsActionGroup(
             listOf(
                 SettingsAction(R.string.updates_title, UiIcon.Refresh, onClick = onCheckUpdates),
+                SettingsAction(R.string.about_feedback_action, UiIcon.Chat, external = true, onClick = onOpenIssues),
                 SettingsAction(R.string.about_github_action, UiIcon.Star, external = true, onClick = onOpenRepository),
             ),
         )

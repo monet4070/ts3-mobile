@@ -22,6 +22,7 @@
         <exclude domain="sharedpref" path="ts3_appearance_boot.xml" />
         <exclude domain="sharedpref" path="diagnostic_exit.xml" />
         <exclude domain="sharedpref" path="star_prompt_state.xml" />
+        <exclude domain="sharedpref" path="community_notice_state.xml" />
         <exclude domain="sharedpref" path="ts3_chat_image_preview.xml" />
         <exclude domain="sharedpref" path="ts3_moderation_preferences.xml" />
     </cloud-backup>
@@ -47,6 +48,7 @@
         <exclude domain="sharedpref" path="ts3_appearance_boot.xml" />
         <exclude domain="sharedpref" path="diagnostic_exit.xml" />
         <exclude domain="sharedpref" path="star_prompt_state.xml" />
+        <exclude domain="sharedpref" path="community_notice_state.xml" />
         <exclude domain="sharedpref" path="ts3_chat_image_preview.xml" />
         <exclude domain="sharedpref" path="ts3_moderation_preferences.xml" />
     </device-transfer>

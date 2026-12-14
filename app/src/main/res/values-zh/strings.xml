@@ -785,6 +785,8 @@
     <string name="about_updates_title">关于与更新</string>
     <string name="about_version_label">版本 %1$s (%2$d)</string>
     <string name="about_open_source_summary">开源非官方 TeamSpeak 3 安卓客户端。无广告、无统计 SDK、无项目方中转。</string>
+    <string name="about_contribute_summary">1.5.0 后更新频率将放缓，欢迎在 GitHub 提 Issue 与 PR 一起完善产品。</string>
+    <string name="about_feedback_action">提交问题或建议 (Issues)</string>
     <string name="about_github_action">访问 GitHub 项目</string>
     <string name="audio_device_compact_summary">输出：%1$s · 输入：%2$s</string>
     <string name="audio_device_show_details">详情</string>
@@ -965,6 +967,11 @@
     <string name="star_prompt_action_star">去 GitHub 点 Star</string>
     <string name="star_prompt_action_later">稍后再说</string>
     <string name="star_prompt_action_never">不再提示</string>
+    <string name="community_notice_title">感谢使用 TS3 Mobile 1.5.0</string>
+    <string name="community_notice_body">1.5.0 发布后，我们将放缓常规更新节奏，把更多精力放在稳定性维护上。如果你在使用中遇到问题、有改进想法，或愿意直接贡献代码，非常欢迎到 GitHub 提 Issue 和 PR，和我们一起把 TS3 Mobile 做得更好。</string>
+    <string name="community_notice_action_issues">去 GitHub 提问题 / 建议</string>
+    <string name="community_notice_action_contribute">查看代码 / 提交 PR</string>
+    <string name="community_notice_action_dismiss">我知道了</string>
     <string name="updates_star_title">支持开源项目</string>
     <string name="updates_star_body">如果这些更新对你有帮助，欢迎去 GitHub 点个 Star 支持持续维护。</string>
     <string name="updates_star_action">去 GitHub 点 Star</string>

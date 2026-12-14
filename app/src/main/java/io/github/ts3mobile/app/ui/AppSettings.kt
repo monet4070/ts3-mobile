@@ -66,6 +66,7 @@ internal fun AppSettings(
     onMarkAudioIssue: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenRepository: () -> Unit,
+    onOpenIssues: () -> Unit = {},
     onHelpTopicRequested: (Int) -> Unit,
     guideRoute: GuideRoute? = null,
     onPreviewSoundCue: (FeedbackEvent) -> Unit,
@@ -249,6 +250,7 @@ internal fun AppSettings(
                             onOpenHealth = openHealth,
                             onCheckUpdates = onCheckUpdates,
                             onOpenRepository = onOpenRepository,
+                            onOpenIssues = onOpenIssues,
                             onBack = onBack,
                             onOpenBookmarkBackup = onOpenBookmarkBackup,
                             searchTarget = searchTarget,
@@ -284,6 +286,7 @@ internal fun AppSettings(
                 SettingsDestination.ABOUT ->
                     AboutUpdatesScreen(
                         onCheckUpdates = onCheckUpdates,
+                        onOpenIssues = onOpenIssues,
                         onOpenRepository = onOpenRepository,
                         onBack = backToOverview,
                     )
