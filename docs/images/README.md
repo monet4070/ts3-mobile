@@ -1,9 +1,25 @@
 # Documentation Images / 文档截图
 
-当前文档默认使用 **1.4.0（versionCode 19）** 正式版界面截取的最新中英文界面图；1.3.0、1.2.0 与 1.1.0 截图集作为历史界面记录保留。
-Current documentation uses the **1.4.0 (versionCode 19)** localized screenshot sets captured from the 1.4.0 release UI; 1.3.0, 1.2.0, and 1.1.0 sets remain archived for historical reference.
+当前文档首页默认展示 **1.5.0（versionCode 20）** 正式版界面截取的最新中英文界面图；1.4.0（含音频、浮窗、通知与诊断细项图库）、1.3.0、1.2.0 与 1.1.0 截图集作为历史界面记录保留。
+Current top-level documentation uses the **1.5.0 (versionCode 20)** localized screenshot sets captured from the published 1.5.0 release APK; 1.4.0 (including full audio/PTT/diagnostics subpages), 1.3.0, 1.2.0, and 1.1.0 sets remain archived for reference.
 
-## 1.4.0 Release UI / 1.4.0 正式版界面
+## 1.5.0 Release UI / 1.5.0 正式版界面
+
+英文文档使用 [`1.5.0/en/`](1.5.0/en/)，简体中文文档使用 [`1.5.0/zh-CN/`](1.5.0/zh-CN/)。两套截图各包含 7 张（合计 14 张）裁剪去除状态栏与系统导航栏的最新界面图（`IdentityManagementActivity` 启用 `FLAG_SECURE` 防截屏保护，不纳入截屏）：
+
+- `connection.png` — 全新暖纸舞台连接首页（星环回声全景背景、粘贴邀请入口与最近连接）
+- `channels.png` — 已连接频道树主界面（全景频道顶图、暖色首字头像条、可折叠服务器欢迎信息卡、多级频道树与悬浮语音胶囊，麦克风关闭）
+- `channel-chat.png` — 频道聊天发图与同服内联图片预览（渲染同服 `ts3file://` 图片 `map-callouts.png` 预览卡片、左侧发图入口与底部语音胶囊）
+- `member-details.png` — 长按成员信息卡片（客户端版本、在线时长、服务器组／频道组、本地收听音量滑块、私信与戳一下）
+- `channel-files.png` — 频道文件管理（新建文件夹、图片预览眼睛图标、删除按钮与上传文件入口）
+- `settings.png` — 设置总览（顶部设置搜索、新增频道与聊天开关组、加密书签备份入口）
+- `stage-appearance.png` — 外观定制页（顶部实时频道预览、浅／深／跟随系统卡片与 4 款内置全景背景插画）
+
+截图于 2026-12-14 直接采自公开发布的正式签名 `ts3-mobile-1.5.0-release.apk`（`versionCode 20`）在干净 Android 15（API 35）模拟器上的运行画面，均未开启麦克风采集、不含真实身份或服务器数据；已连接页面连接仅监听本地回环的隔离 TeamSpeak 3 演示服务器（仅在模拟器内将示例域名 `voice.example.com` 映射至本地回环）。
+
+Use [`1.5.0/en/`](1.5.0/en/) in English docs and [`1.5.0/zh-CN/`](1.5.0/zh-CN/) in Simplified Chinese docs. Each language set contains 7 cropped screenshots (14 total) captured on 2026-12-14 from the published `ts3-mobile-1.5.0-release.apk` (`versionCode 20`) on a clean Android 15 (API 35) emulator with no microphone capture and synthetic data only (connected views use an isolated local loopback demo server mapped to `voice.example.com`).
+
+## 1.4.0 Release UI / 1.4.0 历史界面
 
 英文文档使用 [`1.4.0/en/`](1.4.0/en/)，简体中文文档使用 [`1.4.0/zh-CN/`](1.4.0/zh-CN/)。两套截图各包含 13 张（合计 26 张）裁剪去除状态栏与系统导航栏的最新界面图：
 

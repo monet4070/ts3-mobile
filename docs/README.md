@@ -18,7 +18,7 @@ These docs cover **TS3 Mobile 1.5.0 (versionCode 20)**; see the links below for 
 | 隐私与本地数据 / Privacy & local data | [隐私说明](../PRIVACY_ZH.md) | [Privacy](../PRIVACY.md) |
 | 问题反馈与支持 / Support & bug reports | [获取支持](../SUPPORT.md) | [Support](../SUPPORT.md#english) |
 | 安全漏洞私密报告 / Security policy | [安全政策（中文）](../SECURITY.md#中文说明) | [Security policy](../SECURITY.md) |
-| 界面截图说明 / UI screenshots | [1.4.0 界面截图索引](images/README.md) | [1.4.0 screenshot index](images/README.md) |
+| 界面截图说明 / UI screenshots | [1.5.0 界面截图索引](images/README.md) | [1.5.0 screenshot index](images/README.md) |
 
 ---
 

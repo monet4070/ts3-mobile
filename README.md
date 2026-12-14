@@ -37,41 +37,40 @@
 
 ## Interface tour
 
-| Channels and members | Channel files & upload |
+| Stage connection home | Connected channels, welcome banner & voice capsule |
 | :---: | :---: |
-| ![1.4.0 connected channel tree and member list with microphone off on local demo server](docs/images/1.4.0/en/channels.png) | ![1.4.0 channel files dialog showing synthetic channel files and the Upload file button](docs/images/1.4.0/en/channel-files.png) |
+| ![1.5.0 Stage connection home screen with Orbital Echo artwork, warm-paper sheet, Paste invite, and Recent servers](docs/images/1.5.0/en/connection.png) | ![1.5.0 connected channel tree with panoramic header, Warm initials avatars, server welcome banner, and floating voice capsule](docs/images/1.5.0/en/channels.png) |
 
-| Settings overview | Microphone workbench | Listening and output |
+| Channel chat & inline image preview | Member info card | Channel files & image preview |
 | :---: | :---: | :---: |
-| ![1.4.0 Settings overview with status badges, inline theme preview cards, and consolidated groups](docs/images/1.4.0/en/settings.png) | ![1.4.0 Microphone settings workbench with inline local mic test, mode selector, and tuning controls](docs/images/1.4.0/en/microphone-test.png) | ![1.4.0 Listening and output screen with output devices, playback profile, priority ducking, and saved volumes](docs/images/1.4.0/en/audio-devices.png) |
+| ![1.5.0 channel chat showing a bounded same-server inline image preview and the image-send composer button](docs/images/1.5.0/en/channel-chat.png) | ![1.5.0 Member info dialog showing client version, online time, server/channel groups, and local listening volume](docs/images/1.5.0/en/member-details.png) | ![1.5.0 channel files dialog with New folder, image preview eye icon, delete action, and Upload file](docs/images/1.5.0/en/channel-files.png) |
 
-| Sound cues and haptics | Floating PTT | Background and notifications |
-| :---: | :---: | :---: |
-| ![1.4.0 Sound cues and haptics settings with Classic English voice, Compact short tones, and event previews](docs/images/1.4.0/en/sound-cues.png) | ![1.4.0 Floating PTT settings with pinned live preview, edge snapping, and idle opacity slider](docs/images/1.4.0/en/floating-ptt.png) | ![1.4.0 Unified Background and notifications screen with health summary and notification channels](docs/images/1.4.0/en/background-notifications.png) |
+| Stage appearance customization | Settings overview & search |
+| :---: | :---: |
+| ![1.5.0 Appearance screen with live channel preview, Light/Dark/System cards, and 4 built-in panoramic backgrounds](docs/images/1.5.0/en/stage-appearance.png) | ![1.5.0 Settings overview with search icon, Channels and chat toggles, and encrypted bookmark backup](docs/images/1.5.0/en/settings.png) |
 
-> Captured from the **TS3 Mobile 1.4.0 (versionCode 19)** release UI on a clean Android 15 emulator with synthetic data only and no microphone capture: the two channel screens were captured from the published `1.4.0` APK against an isolated local demo TeamSpeak server (microphone set to Off), while the settings gallery was captured offline with no server connected. See the [screenshot index](docs/images/README.md) for the full 13-screen-per-language (26 total) bilingual set.
+> Captured from the published **TS3 Mobile 1.5.0 (versionCode 20)** release APK on a clean Android 15 emulator with synthetic data only and no microphone capture: connected screens were captured against an isolated local loopback demo TeamSpeak server (`voice.example.com`, microphone set to Off), while connection home, Settings, and Appearance were captured offline. See the [screenshot index](docs/images/README.md) for all 1.5.0 bilingual screens plus archived 1.4.0 audio/PTT/diagnostics galleries.
 
-TS3 Mobile is an open-source, unofficial client with a warm cream/terracotta interface, outline icons,
-English and Simplified Chinese. Connect directly to your TeamSpeak server; there is no project account
-to register.
+TS3 Mobile is an open-source, unofficial client featuring a refreshed warm-paper & terracotta Stage UI,
+customizable panoramic channel headers, English and Simplified Chinese (switchable in-app). Connect
+directly to your TeamSpeak server; there is no project account to register.
 
 ## Features
 
 | What you want to do | What the app provides |
 | --- | --- |
-| Talk with teammates | Push-to-talk, continuous, volume gate, and Off; quick input gain, RNNoise, device AEC, and local mic test |
-| Talk over another app | Connected floating PTT (Standard/Minimal styles, live speaker strip, notification recall, optional auto-show) |
-| Browse and join channels | Channel hierarchy, expandable members, public/password-protected joins, and local search |
-| Invite teammates | Open, paste, or share server and channel invites; preview the destination before connecting |
-| Send text and read offline | Channel/private chat, separate drafts, unread counts, BBCode, link confirmation, and opt-in encrypted local chat history |
-| Channel files and avatars | Upload and download channel files up to 20 MiB, save same-server chat attachments, and change your avatar |
-| Get someone's attention | Member-list poke icon, optional reason, in-app notices, and generic background notifications |
-| Keep servers handy | Up to 50 named bookmarks, credential isolation, offline channel lists, Connect, Edit, Delete, and opt-in encrypted passwords |
-| Control listening & devices | Separate mic/playback selection (LE Audio & explicit Bluetooth call headset mic), Stability-first/Balanced profiles, actual-device panel, Bluetooth safeguards, per-user volume |
+| Talk with teammates | Push-to-talk, continuous, volume gate, and Off; adaptive floating voice capsule, input gain, RNNoise, device AEC, inline local mic test, and channel voice confirmation |
+| Talk over another app | Connected floating PTT (Standard/Minimal styles, edge snapping, idle opacity, live speaker strip, notification recall, optional auto-show) and Quick Settings Tile |
+| Customize look & language | Warm-paper Stage UI, Light/Dark/System themes, 4 panoramic channel headers + local custom photo crop, 3 default avatar styles, Reduce motion, and in-app English/Chinese switcher |
+| Browse channels & inspect members | Hierarchical channel tree, desktop-style & custom group icons, spacer dividers, channel descriptions, talk power requests, server welcome banner, long-press Member info, and optional admin quick actions |
+| Send text & channel images | Channel/private chat, direct channel image sending (EXIF-stripped `ts3file://`), bounded same-server inline image previews (default Wi-Fi only), BBCode, and opt-in encrypted local chat history |
+| Manage channel files & avatars | Upload/download up to 20 MiB, preview channel images (EXIF-aware), create folders, confirmed delete, save chat attachments, and upload/clear your avatar |
+| Invite & poke teammates | Open, paste, or share server/channel invites with pre-connect preview; member-list poke with optional reason and privacy-first background notifications |
+| Manage identities & bookmarks | Primary identity + up to 9 extra local identities, offline security level upgrade, up to 50 bookmarks with per-bookmark identity binding, offline channel lists, and encrypted `.ts3mbak` / `.ts3mbkm` backups |
+| Control listening & audio devices | Separate mic/playback selection, Stability-first/Balanced profiles, classic English voice cues & haptics, priority speaker ducking, persistent per-user volumes, and Bluetooth safeguards |
 | Listen while watching or playing | Voice shares media volume without taking audio focus or switching Android into call mode |
-| Step away or switch networks | Away status, brief network-handoff session preservation, reconnect recovery, background checks, notification controls |
-| Back up identity & diagnose audio | Verified encrypted `.ts3mbak` identity export/import & rollback, offline audio diagnostics JSON export, on-demand feature help |
-| Keep data local | Separately encrypted identity/form/bookmarks/chat history; no ads, analytics SDK, or project relay |
+| Step away, switch networks & diagnose | Away status, network-handoff preservation, reconnect recovery, searchable Settings & on-demand Feature help, and redacted offline diagnostics JSON export |
+| Keep data local | Separately Keystore-encrypted vaults excluded from Android backup; no ads, analytics SDK, or project relay |
 
 ## Installation
 
