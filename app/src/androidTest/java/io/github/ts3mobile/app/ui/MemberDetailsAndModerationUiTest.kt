@@ -12,12 +12,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
@@ -188,6 +192,8 @@ class MemberDetailsAndModerationUiTest {
             }
             rule.waitForIdle()
 
+            // Keep the roster destination composed for the later roster + picker assertion.
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("AFK Room"))
             // Even with admin drag-to-move enabled, long-press and release in place opens Member Info.
             rule.onNodeWithText("monet").performTouchInput { longClick() }
             rule.waitForIdle()
@@ -208,14 +214,14 @@ class MemberDetailsAndModerationUiTest {
 
             // Grant Talk Power button inside Member Info fires moderation callback.
             val grantButton = rule.onNodeWithText(rule.activity.getString(R.string.moderation_grant_talk_power))
-            grantButton.performClick()
+            grantButton.performScrollTo().performClick()
             val grantedMessage = rule.activity.getString(R.string.moderation_talker_granted)
             rule.onNodeWithText(grantedMessage).assertExists()
             grantButton.assertIsEnabled()
             assertEquals(TalkerGrantRequest(clientId = 2, grant = true), grantedTalker)
 
             // Move to channel button opens the channel picker dialog.
-            rule.onNodeWithText(rule.activity.getString(R.string.moderation_move_to_channel)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.moderation_move_to_channel)).performScrollTo().performClick()
             rule.waitForIdle()
             rule.onNodeWithText(rule.activity.getString(R.string.moderation_move_channel_title, "monet")).assertExists()
             rule.runOnIdle { assertEquals(grantedMessage, snackbar.currentSnackbarData?.visuals?.message) }

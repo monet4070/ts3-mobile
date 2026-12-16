@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
@@ -140,7 +141,7 @@ class ChannelDetailsAndTalkPowerTest {
         }
 
         compose.onNodeWithText(resources.getString(R.string.talk_power_banner_required, 50)).assertIsDisplayed()
-        compose.onNodeWithText(resources.getString(R.string.participant_badge_talk_request)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.participant_badge_talk_request)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(resources.getString(R.string.talk_power_action_request_short)).performClick()
         assertEquals(true to "", submitted)
     }

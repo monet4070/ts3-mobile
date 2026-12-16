@@ -278,6 +278,8 @@ class ChatInlineImageUiTest {
 
             rule.runOnIdle { previews.request(second) }
             rule.waitUntil(5_000) { previews.stateFor(second) == ChatInlineImageState.Loading }
+            // Let the reader compose Loading before the download can publish Ready.
+            rule.waitForIdle()
             releaseSecond.complete(Unit)
             rule.waitUntil(5_000) { previews.stateFor(second) is ChatInlineImageState.Ready }
             rule.waitForIdle()
