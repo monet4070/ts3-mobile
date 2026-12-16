@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
 import io.github.ts3mobile.app.R
@@ -375,7 +376,7 @@ class UploadPickerRestorationTest {
             if (copyUnknownLink) {
                 finishFirstSend.complete(TextSendOutcome.Unknown)
                 rule.onNodeWithText(rule.activity.getString(R.string.chat_copy)).performClick()
-                rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_link_copied)).assertIsDisplayed()
+                rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_link_copied)).performScrollTo().assertIsDisplayed()
                 rule.onNodeWithText(rule.activity.getString(R.string.chat_send_image_retry_link)).assertDoesNotExist()
                 rule.onNodeWithText(rule.activity.getString(R.string.action_close)).performClick()
             } else {

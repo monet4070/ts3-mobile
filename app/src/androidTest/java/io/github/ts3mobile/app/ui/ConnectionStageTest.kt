@@ -4,8 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +48,7 @@ class ConnectionStageTest {
         rule.setContent {
             val density = LocalDensity.current
             statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-            Box(Modifier.width(378.dp).requiredHeight(height)) { fixture.Render(locale = "zh-CN", showInvite = true) }
+            Box(Modifier.requiredWidth(378.dp).requiredHeight(height)) { fixture.Render(locale = "zh-CN", showInvite = true) }
         }
         val header = rule.onNodeWithTag(CONNECTION_STAGE_HEADER_TAG)
 

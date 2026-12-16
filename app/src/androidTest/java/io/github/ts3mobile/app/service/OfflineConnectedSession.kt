@@ -45,6 +45,9 @@ internal fun Instrumentation.withOfflineConnectedSession(
         val service = owner.get(binder) as TeamSpeakService
         fixtureService = service
         runOnMainSync {
+            // Route and locale callbacks can also queue updates once the fixture is connected.
+            // Start the no-notification case stopped, before exposing the synthetic session.
+            if (!publishNotification) service.removeForegroundNotification()
             service.sessionGeneration.beginSession()
             service.mutableState.value =
                 TeamSpeakServiceState(
