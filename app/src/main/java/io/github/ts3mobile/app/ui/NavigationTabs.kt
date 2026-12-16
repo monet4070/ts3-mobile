@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 
-internal enum class SessionTab { CHANNELS, PARTICIPANTS, CHAT }
+internal enum class SessionTab { CHANNELS, PARTICIPANTS, CHAT, CAR }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -56,13 +56,14 @@ internal fun NavigationTabs(
             R.string.tab_channels to UiIcon.Channel,
             R.string.tab_participants to UiIcon.Users,
             R.string.tab_chat to UiIcon.Chat,
+            R.string.tab_car to UiIcon.Car,
         )
     Column(
         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
     ) {
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            val scrollable = LocalDensity.current.fontScale > 1.3f || maxWidth < 312.dp
+            val scrollable = LocalDensity.current.fontScale > 1.3f || maxWidth < 328.dp
             Row(
                 Modifier.fillMaxWidth()
                     .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
