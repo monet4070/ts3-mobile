@@ -125,7 +125,7 @@ jobs:
             exit "$result"
           }
           trap cleanup EXIT
-          "$ANDROID_HOME/emulator/emulator" -avd release-identity-api35 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -partition-size 2048 -memory 2048 -cores 2 > "$RUNNER_TEMP/release-identity-emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd release-identity-api35 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -partition-size 2048 -memory 3072 -cores 2 > "$RUNNER_TEMP/release-identity-emulator.log" 2>&1 &
           emulator_pid=$!
           attached=false
           for attempt in $(seq 1 90); do
@@ -155,6 +155,9 @@ jobs:
             cat "$RUNNER_TEMP/release-identity-emulator.log"
             exit 1
           fi
+          adb -s emulator-5554 shell settings put global window_animation_scale 0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0
           pwsh -NoProfile -File ./tools/check-release-identity.ps1 -DeviceSerial emulator-5554 -SdkRoot "$ANDROID_HOME"
           python3 tools/check-release-codec.py --check-voice --device emulator-5554 --sdk "$ANDROID_HOME"
           fallback="$RUNNER_TEMP/ts3j-source-release.apk"
