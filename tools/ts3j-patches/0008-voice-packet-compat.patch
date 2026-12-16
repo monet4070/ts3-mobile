@@ -1,0 +1,261 @@
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody0Voice.java b/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody0Voice.java
+index 5524795..7ecbb7e 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody0Voice.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody0Voice.java
+@@ -79,7 +79,7 @@ public class PacketBody0Voice extends PacketBody {
+         int padding = 0;
+         boolean compressed = header.getPacketFlag(HeaderFlag.COMPRESSED);
+ 
+-        if (compressed)
++        if (compressed && buffer.remaining() > 0)
+             padding ++;
+ 
+         codecData = new byte[buffer.remaining() - padding];
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody1VoiceWhisper.java b/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody1VoiceWhisper.java
+index 5e70989..a82dae0 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody1VoiceWhisper.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/packet/PacketBody1VoiceWhisper.java
+@@ -49,9 +49,6 @@ public class PacketBody1VoiceWhisper extends PacketBody {
+         int padding = 0;
+         boolean compressed = header.getPacketFlag(HeaderFlag.COMPRESSED);
+ 
+-        if (compressed)
+-            padding ++;
+-
+         packetId = buffer.getShort() & 0xFFFF;
+ 
+         if (getRole() == ProtocolRole.SERVER)
+@@ -71,6 +68,9 @@ public class PacketBody1VoiceWhisper extends PacketBody {
+ 
+         target.read(buffer);
+ 
++        if (compressed && buffer.remaining() > 0)
++            padding ++;
++
+         codecData = new byte[buffer.remaining() - padding];
+         buffer.get(codecData);
+ 
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
+index b9353da..826ea29 100644
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/AbstractTeamspeakClientSocket.java
+@@ -5,6 +5,7 @@ import com.github.manevolent.ts3j.identity.Identity;
+ import com.github.manevolent.ts3j.protocol.NetworkPacket;
+ import com.github.manevolent.ts3j.protocol.Packet;
+ import com.github.manevolent.ts3j.protocol.PacketKind;
++import com.github.manevolent.ts3j.protocol.ProtocolRole;
+ import com.github.manevolent.ts3j.protocol.SocketRole;
+ import com.github.manevolent.ts3j.protocol.client.ClientConnectionState;
+ import com.github.manevolent.ts3j.protocol.header.ClientPacketHeader;
+@@ -122,7 +123,8 @@ public abstract class AbstractTeamspeakClientSocket
+                 remoteSendCounter.put(bodyType, new RemoteCounterZero());
+             } else {
+                 localSendCounter.put(bodyType, new LocalCounterFull(65536, true));
+-                remoteSendCounter.put(bodyType, new RemoteCounterFull(65536, 100));
++                boolean voice = bodyType == PacketBodyType.VOICE || bodyType == PacketBodyType.VOICE_WHISPER;
++                remoteSendCounter.put(bodyType, voice ? new VoicePacketCounter() : new RemoteCounterFull(65536, 100));
+             }
+ 
+             sendLocks.put(bodyType, new Object());
+@@ -514,15 +516,16 @@ public abstract class AbstractTeamspeakClientSocket
+         }
+     }
+ 
+-    private Packet readPacketIntl(NetworkPacket networkPacket) throws IOException {
++    private Packet readPacketIntl(NetworkPacket networkPacket, RemoteCounter counter) throws IOException {
+         if (networkPacket.getHeader() == null) throw new NullPointerException("header");
+ 
+         Packet packet = new Packet(networkPacket.getHeader().getRole());
+         packet.setHeader(networkPacket.getHeader());
+ 
++        boolean isVoice = counter instanceof VoicePacketCounter;
+         boolean fragment = networkPacket.getHeader().getPacketFlag(HeaderFlag.FRAGMENTED);
+ 
+-        if (fragment && !networkPacket.getHeader().getType().isSplittable())
++        if (fragment && !isVoice && !networkPacket.getHeader().getType().isSplittable())
+             throw new IllegalArgumentException(
+                     networkPacket.getHeader().getType() +
+                     "packet is fragment, but not splittable"
+@@ -536,6 +539,11 @@ public abstract class AbstractTeamspeakClientSocket
+                     " is unencrypted, but must be encrypted"
+             );
+ 
++        // Plain voice carries a session marker, not an authentication tag. Check
++        // it before exposing the payload or using its sequence as a recovery hint.
++        if (isVoice && !encrypted && !Arrays.equals(packet.getHeader().getMac(), getTransformation().getFakeMac()))
++            throw new IllegalArgumentException("voice session marker mismatch");
++
+         ByteBuffer packetBuffer = networkPacket.getBuffer();
+ 
+         // Decrypt
+@@ -545,15 +553,13 @@ public abstract class AbstractTeamspeakClientSocket
+ 
+             PacketTransformation transformation = getTransformation();
+ 
++            PacketHeader header = networkPacket.getHeader();
++            int dataLen = networkPacket.getDatagram().getLength() - header.getSize();
+             try {
+-                packetBuffer = ByteBuffer.wrap(
+-                        transformation.decrypt(
+-                                networkPacket.getHeader(),
+-                                packetBuffer,
+-                                networkPacket.getDatagram().getLength() -
+-                                        networkPacket.getHeader().getSize()
+-                        )
+-                ).order(ByteOrder.BIG_ENDIAN);
++                byte[] plaintext = isVoice
++                        ? ((VoicePacketCounter) counter).decrypt(transformation, header, packetBuffer, dataLen)
++                        : transformation.decrypt(header, packetBuffer, dataLen);
++                packetBuffer = ByteBuffer.wrap(plaintext).order(ByteOrder.BIG_ENDIAN);
+             } catch (InvalidCipherTextException e) {
+                 throw new IOException(
+                         "failed to decrypt " + networkPacket.getHeader().getType().name()
+@@ -577,8 +583,16 @@ public abstract class AbstractTeamspeakClientSocket
+                 packet.setBody(new PacketBodyCompressed(networkPacket.getHeader().getType(), getRole().getIn()));
+         }
+ 
+-        // Read raw packet body
++        if (isVoice) {
++            // The client-to-server header already carries the sender ID.
++            int minimum = packet.getRole() == ProtocolRole.SERVER ? 5 : 3;
++            if (packetBuffer.remaining() < minimum)
++                throw new IllegalArgumentException("voice body too short");
++        }
++
+         packet.readBody(packetBuffer);
++        if (isVoice)
++            ((VoicePacketCounter) counter).accept(packet.getHeader(), encrypted);
+ 
+         // Finally, handle compressed bodies
+         if (packet.getBody() instanceof PacketBodyCompressed) {
+@@ -651,7 +665,7 @@ public abstract class AbstractTeamspeakClientSocket
+             // Read packet (decrypt, decompress, etc)
+             Packet packet;
+             try {
+-                packet = readPacketIntl(networkPacket);
++                packet = readPacketIntl(networkPacket, counter);
+             } catch (Exception ex) {
+                 exceptionHandler.accept(
+                         new Exception("Problem reading " + networkPacket.getHeader().getType().name(), ex)
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/VoicePacketCounter.java b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/VoicePacketCounter.java
+new file mode 100644
+index 0000000..3d25b5b
+--- /dev/null
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/socket/client/VoicePacketCounter.java
+@@ -0,0 +1,116 @@
++package com.github.manevolent.ts3j.protocol.socket.client;
++
++import com.github.manevolent.ts3j.protocol.header.PacketHeader;
++import com.github.manevolent.ts3j.protocol.packet.transformation.PacketTransformation;
++import org.bouncycastle.crypto.InvalidCipherTextException;
++
++import java.nio.ByteBuffer;
++
++/**
++ * One counter per incoming voice type. Unreliable audio has no ACK or resend
++ * window. The inherited put(id) deliberately cannot advance encrypted state
++ * on the strength of a plaintext packet ID alone.
++ */
++final class VoicePacketCounter extends AbstractTeamspeakClientSocket.RemoteCounterZero {
++    private static final int REORDER_WINDOW = 100;
++    // Every 32 consecutive misses, spread seven look-ahead attempts over 19
++    // packets. No timers or background work are needed when a talker stops.
++    private static final int PROBE_PERIOD = 32;
++    private static final int MAX_FORWARD_GAP = 8;
++    private int probeSlot;
++    private int generation;
++    private int highestId;
++    private long sequenceHint = -1;
++
++    @Override public synchronized int getGeneration(int packetId) { return generation; }
++    @Override public synchronized int getCurrentGeneration() { return generation; }
++    @Override public synchronized int getCurrentPacketId() { return highestId; }
++
++    @Override public synchronized void reset() {
++        probeSlot = 0;
++        generation = 0;
++        highestId = 0;
++        sequenceHint = -1;
++    }
++
++    synchronized byte[] decrypt(PacketTransformation cipher, PacketHeader header, ByteBuffer wire, int length)
++            throws InvalidCipherTextException {
++        header.setGeneration(generation);
++        try {
++            return cipher.decrypt(header, wire, length);
++        } catch (InvalidCipherTextException first) {
++            // Retry only specific candidates, never scan a range of keys.
++            if (generation > 0 && highestId + 65536 - header.getPacketId() < REORDER_WINDOW) {
++                byte[] late = retry(cipher, header, wire, length, generation - 1);
++                if (late != null) return late;
++            }
++            if (generation < Integer.MAX_VALUE) {
++                byte[] next = retry(cipher, header, wire, length, generation + 1);
++                if (next != null) return next;
++            }
++            byte[] resumed = recover(cipher, header, wire, length);
++            if (resumed != null) return resumed;
++            probeSlot = (probeSlot + 1) % PROBE_PERIOD;
++            throw first;
++        }
++    }
++
++    private byte[] recover(PacketTransformation cipher, PacketHeader header, ByteBuffer wire, int length) {
++        long hint = extendSequence(header.getPacketId()) >>> 16;
++        // A 16-bit gap of half a cycle or more is ambiguous. The closest
++        // sequence estimate may be one wrap short or long. Only EAX can decide.
++        boolean checkHint = hint > generation + 1L && (probeSlot < 2 || probeSlot % 8 == 0);
++        if (checkHint) {
++            byte[] resumed = retry(cipher, header, wire, length, hint);
++            if (resumed != null) return resumed;
++            resumed = retry(cipher, header, wire, length, hint + 1);
++            if (resumed != null) return resumed;
++            if (hint - 1 > generation + 1L) {
++                resumed = retry(cipher, header, wire, length, hint - 1);
++                if (resumed != null) return resumed;
++            }
++        }
++        // With no useful plaintext history, recover a bounded encrypted-only gap.
++        int gap = 2 + probeSlot / 3;
++        if (probeSlot % 3 != 0 || gap > MAX_FORWARD_GAP) return null;
++        long candidate = (long) generation + gap;
++        if (checkHint && Math.abs(candidate - hint) <= 1) return null;
++        return retry(cipher, header, wire, length, candidate);
++    }
++
++    private byte[] retry(PacketTransformation cipher, PacketHeader header, ByteBuffer wire, int length, long candidate) {
++        if (candidate > Integer.MAX_VALUE) return null;
++        header.setGeneration((int) candidate);
++        try {
++            return cipher.decrypt(header, wire, length);
++        } catch (InvalidCipherTextException rejected) {
++            header.setGeneration(generation);
++            return null; // The caller reports the original failure if no candidate authenticates.
++        }
++    }
++
++    // Prefer the nearer 16-bit sequence. Recovery also checks the neighboring wraps.
++    private long extendSequence(int id) {
++        if (sequenceHint < 0) return id;
++        int delta = (short) (id - (int) sequenceHint);
++        return sequenceHint + Math.max(0, delta);
++    }
++
++    // Called after parsing. Long plaintext stretches may span multiple wraps. Their
++    // hint never changes the authenticated counter or resets the probe budget.
++    synchronized void accept(PacketHeader header, boolean encrypted) {
++        if (!encrypted) {
++            sequenceHint = extendSequence(header.getPacketId());
++            return;
++        }
++        if (header.getGeneration() < generation) return;
++        probeSlot = 0;
++        if (header.getGeneration() > generation) {
++            generation = header.getGeneration();
++            highestId = header.getPacketId();
++        } else {
++            highestId = Math.max(highestId, header.getPacketId());
++        }
++        sequenceHint = ((long) generation << 16) | highestId;
++    }
++}

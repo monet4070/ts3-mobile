@@ -278,6 +278,11 @@
     <string name="diagnostics_failed_connections">Failed connections</string>
     <string name="diagnostics_retryable_failures">Retryable failures</string>
     <string name="diagnostics_voice_frames_received">Voice frames received</string>
+    <string name="diagnostics_voice_read_errors">Voice packet read errors</string>
+    <string name="diagnostics_voice_unsupported_count">Unsupported voice frames</string>
+    <string name="diagnostics_voice_unsupported">This voice codec is unsupported. Use an Opus Voice or Opus Music channel.</string>
+    <string name="diagnostics_voice_decryption_stalled">Several voice packets in a row could not be decrypted. If audio stays silent, reconnect to the server.</string>
+    <string name="diagnostics_voice_stalled">Several voice packets in a row could not be read. Check the connection if audio stays silent.</string>
     <string name="diagnostics_voice_frames_dropped">Frames rejected before playback</string>
     <string name="diagnostics_microphone_errors">Microphone errors</string>
     <string name="diagnostics_channel_join_attempts">Channel switch attempts</string>

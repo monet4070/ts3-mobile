@@ -24,6 +24,14 @@ class VoiceReceiveQueueTest {
         assertTrue(queue.poll(0)!!.frame.encodedData.any { it.toInt() != 0 })
     }
 
+    @Test fun emptyTransportMarkersAreNotMalformedOpusAndNeverReachInspection() {
+        val queue = VoiceReceiveQueue({ error("empty payload reached Opus") })
+        val original = queued(1, 10, 0)
+        assertFalse(queue.offer(original.copy(frame = original.frame.copy(encodedData = byteArrayOf()))))
+        assertEquals(0, queue.size)
+        assertEquals(0L, queue.budget.stats.invalidPackets.get())
+    }
+
     @Test fun stalledWorkerDropsAllExpiredInputBeforeAnyDecoderCanObserveIt() {
         for (clients in listOf(1, 8)) for (samples in listOf(120, 5760)) for (pauseMs in listOf(150L, 500L, 5000L)) {
             val queue = VoiceReceiveQueue({ OpusPacketInfo(samples) })

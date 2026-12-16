@@ -8,7 +8,7 @@ public final class OpusRoundTripProbe {
 
     public static void main(String[] arguments) {
         try {
-            if (arguments.length != 2) throw new IllegalArgumentException("APK and native directory required");
+            if (arguments.length < 2 || arguments.length > 3) throw new IllegalArgumentException("APK and native directory required");
             ClassLoader loader = new PathClassLoader(arguments[0], arguments[1], ClassLoader.getSystemClassLoader());
             Class<?> encoder = Class.forName("io.github.ts3mobile.audio.opus.NativeOpusEncoder", true, loader);
             Class<?> decoder = Class.forName("io.github.ts3mobile.audio.opus.NativeOpusDecoder", true, loader);
@@ -24,7 +24,7 @@ public final class OpusRoundTripProbe {
             for (int lifetime = 0; lifetime < 20; lifetime++) {
                 long encoderHandle = (Long) createEncoder.invoke(null, 48000, 1, 64000);
                 long decoderHandle = 0;
-                try {
+                try (VoiceDatagramProbe voice = arguments.length == 3 && lifetime == 0 ? new VoiceDatagramProbe(loader) : null) {
                     decoderHandle = (Long) createDecoder.invoke(null, 48000, 1);
                     for (int frame = 0; frame < 10; frame++) {
                         short[] pcm = new short[960];
@@ -32,6 +32,10 @@ public final class OpusRoundTripProbe {
                             pcm[index] = (short) (8000 * Math.sin(2 * Math.PI * 1000 * index / 48000));
                         }
                         byte[] packet = (byte[]) encode.invoke(null, encoderHandle, pcm);
+                        if (voice != null) {
+                            if (frame == 5) voice.receive(new byte[0]);
+                            packet = voice.receive(packet);
+                        }
                         int[] metadata = (int[]) inspect.invoke(null, (Object) packet);
                         if (metadata.length != 2 || metadata[0] != 960) throw new AssertionError("Packet duration mismatch");
                         short[] decoded = (short[]) decode.invoke(null, decoderHandle, packet, 5760);
@@ -45,6 +49,7 @@ public final class OpusRoundTripProbe {
                     if (encoderHandle != 0) destroyEncoder.invoke(null, encoderHandle);
                 }
             }
+            if (arguments.length == 3) System.out.println("RELEASE_VOICE_DATAGRAM_OK");
             System.out.println("RELEASE_OPUS_ROUNDTRIP_OK");
         } catch (Throwable failure) {
             failure.printStackTrace(System.err);

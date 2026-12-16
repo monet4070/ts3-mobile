@@ -2,12 +2,9 @@ package io.github.ts3mobile.protocol
 
 import com.github.manevolent.ts3j.audio.Microphone
 import com.github.manevolent.ts3j.command.CommandException
-import com.github.manevolent.ts3j.enums.CodecType
 import com.github.manevolent.ts3j.event.DisconnectedEvent
 import com.github.manevolent.ts3j.event.TS3Listener
 import com.github.manevolent.ts3j.protocol.PacketKind
-import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
-import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
 import com.github.manevolent.ts3j.util.Ts3Crypt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -95,6 +92,10 @@ class Ts3jSessionClient : Ts3SessionClient {
             if (!generation.isCurrent(token)) return
             val client = socketFactory.create()
             val connectionAttempt = ConnectionAttemptGate()
+            val voiceReceiver =
+                Ts3jVoiceReceiver(clockNanos, ::logDiagnostic, ::logFailure) {
+                    generation.withCurrent(token) { this.listener.takeIf { socket === client && client.isConnected } }
+                }
             val canRetryHandshakeWidth = attemptIndex < MAX_HANDSHAKE_WIDTH_RETRIES
             client.setIdentity(identity)
             client.setNickname(normalized.nickname)
@@ -102,6 +103,11 @@ class Ts3jSessionClient : Ts3SessionClient {
             client.setMicrophone(voiceSource?.toMicrophone(token, client))
             client.setExceptionHandler { error ->
                 if (client.handshakeRejection != null) return@setExceptionHandler
+                val voiceFailure = error.classifyNonFatalVoiceReadFailure()
+                if (voiceFailure != null) {
+                    voiceReceiver.dropped(voiceFailure)
+                    return@setExceptionHandler
+                }
                 val delivery =
                     generation.withCurrent(token) {
                         if (socket !== client) return@withCurrent null
@@ -115,20 +121,8 @@ class Ts3jSessionClient : Ts3SessionClient {
                     emitConnectionFailureStatus(token, error, expectedSocket = client)
                 }
             }
-            client.setVoiceHandler { packet ->
-                try {
-                    forwardVoicePacket(client, packet, token)
-                } catch (error: RuntimeException) {
-                    logFailure("voice callback rejected", error)
-                }
-            }
-            client.setWhisperHandler { packet ->
-                try {
-                    forwardWhisperPacket(client, packet, token)
-                } catch (error: RuntimeException) {
-                    logFailure("whisper callback rejected", error)
-                }
-            }
+            client.setVoiceHandler(voiceReceiver::voice)
+            client.setWhisperHandler(voiceReceiver::whisper)
             client.addListener(createEventAdapter(client, token, connectionAttempt))
             if (generation.withCurrent(token) {
                     socket = client
@@ -787,69 +781,6 @@ class Ts3jSessionClient : Ts3SessionClient {
         status: ConnectionStatus,
     ) {
         generation.withCurrent(token) { listener }?.onStatusChanged(status)
-    }
-
-    private fun forwardVoicePacket(
-        client: Ts3jClientSocket,
-        packet: PacketBody0Voice,
-        token: Long,
-    ) {
-        forwardVoiceFrame(
-            client = client,
-            clientId = packet.clientId,
-            packetId = packet.packetId,
-            codecType = packet.codecType,
-            codecData = packet.codecData,
-            isWhisper = false,
-            token = token,
-        )
-    }
-
-    private fun forwardWhisperPacket(
-        client: Ts3jClientSocket,
-        packet: PacketBody1VoiceWhisper,
-        token: Long,
-    ) {
-        forwardVoiceFrame(
-            client = client,
-            clientId = packet.clientId,
-            packetId = packet.packetId,
-            codecType = packet.codecType,
-            codecData = packet.codecData,
-            isWhisper = true,
-            token = token,
-        )
-    }
-
-    private fun forwardVoiceFrame(
-        client: Ts3jClientSocket,
-        clientId: Int,
-        packetId: Int,
-        codecType: CodecType,
-        codecData: ByteArray,
-        isWhisper: Boolean,
-        token: Long,
-    ) {
-        if (!generation.isCurrent(token)) return
-        val codec =
-            when (codecType) {
-                CodecType.OPUS_VOICE -> VoiceCodec.OPUS_VOICE
-                CodecType.OPUS_MUSIC -> VoiceCodec.OPUS_MUSIC
-                else -> return
-            }
-        val targetListener =
-            generation.withCurrent(token) {
-                listener.takeIf { socket === client && client.isConnected }
-            } ?: return
-        targetListener.onVoiceFrame(
-            VoiceFrame(
-                clientId = clientId,
-                packetId = packetId,
-                codec = codec,
-                encodedData = codecData.copyOf(),
-                isWhisper = isWhisper,
-            ),
-        )
     }
 
     private fun disconnectQuietly(current: Ts3jClientSocket?) {

@@ -35,6 +35,7 @@ enum class AudioReceiveCounter {
     ROUTE_CALLBACKS,
     DIAGNOSTIC_READ_FAILURES,
     OUTPUT_EXPIRED_PCM_SAMPLES,
+    DECODE_FAILURES,
 }
 
 enum class AudioReceivePeak {

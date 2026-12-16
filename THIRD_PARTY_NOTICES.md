@@ -7,14 +7,14 @@ component remains subject to its own license.
 
 - Project: [Manevolent/ts3j](https://github.com/Manevolent/ts3j)
 - Maintainer fork: [monet4070/ts3j](https://github.com/monet4070/ts3j)
-- Release artifact: `com.github.monet4070:ts3j:ts3mobile-1` (JitPack)
+- Bundled artifact: `com.github.monet4070:ts3j:ts3mobile-1-voice.2` ([manifest](libs/ts3j/ts3j-source-build.json))
 - Pinned revision: `db57d60c989e399626aa16d921390f5033e6cdeb`
 - License: Apache License 2.0
 
-The `ts3mobile-1` tag points to that unchanged upstream commit. Keep this tag
-immutable, track upstream deliberately, and make any behavior or security patch
-a new reviewed revision/tag with updated locks and release validation. The
-maintainer fork does not change the protocol implementation for 1.0.0.
+TS3 Mobile applies [patch 0008](tools/ts3j-patches/0008-voice-packet-compat.patch)
+to the pinned source for voice and whisper flags, body bounds, plaintext
+session markers and bounded recovery of authenticated packet generations. The upstream `ts3mobile-1` tag is unchanged.
+See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
 The Apache License 2.0 text is included in this repository as [LICENSE](LICENSE).
 

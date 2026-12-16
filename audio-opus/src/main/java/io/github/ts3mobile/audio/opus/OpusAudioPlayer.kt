@@ -112,6 +112,7 @@ class OpusAudioPlayer internal constructor(
     fun setOutputDeviceObserver(observer: ((ActualAudioDevice?) -> Unit)?) = inputQueue.budget.stats.setOutputDeviceObserver(observer)
 
     fun submit(frame: VoiceFrame) {
+        if (frame.encodedData.isEmpty()) return
         inputQueue.budget.stats.count(AudioReceiveCounter.SUBMITTED)
         val expectedControl = control ?: return
         if (!expectedControl.running.get() || userMuted.get() || routeSwitching) return

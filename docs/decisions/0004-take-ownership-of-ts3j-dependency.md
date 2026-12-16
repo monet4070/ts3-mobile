@@ -2,7 +2,23 @@
 
 **Status:** Implemented (Steps 1–4 complete; release acceptance recorded separately)
 **Date:** 2026-08-26
-**Last updated:** 2026-11-24
+**Last updated:** 2026-12-16
+
+## 2026-12-16 voice receive dependency
+
+[Issue 36](https://github.com/monet4070/ts3-mobile/issues/36) requires both
+session continuity and delivery of valid audio. The original pinned reader rejects
+some voice packets before the Kotlin callback can see their bytes. The default
+build now uses the checked-in Maven option from Step 1. The exclusive repository
+`libs/ts3j` supplies `ts3mobile-1-voice.2` from the immutable base plus patch 0008.
+Other candidates stay opt-in. No external tag or publication is required.
+
+The [source check](../../CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)
+rebuilds with JDK 17 and compares the JAR contents and POM. CI tests the bundled
+and independently rebuilt artifacts through the protocol suite and minified APK
+probes. A future published fork can replace the local repository after the same
+checks, with a fresh coordinate, dependency locks and notices. Earlier records
+below describe the dependency used on their respective dates.
 
 > **Implementation note (2026-08-26).** Steps 2, 3 and 4 are complete and validated:
 > all three Gradle modules have `dependencyLocking` in `LockMode.STRICT` with committed

@@ -108,6 +108,19 @@ class DiagnosticJournalTest {
     }
 
     @Test
+    fun voicePacketReadFailureCategoryRoundTripsWithFixedCodeOnly() {
+        val file = temporaryFolder.newFile("voice-read-failure.tsv")
+        val journal = DiagnosticJournal(file)
+        journal.record(DiagnosticEventKind.VOICE_PACKET_READ_FAILED, 3L)
+        journal.persist()
+
+        val export = DiagnosticJournal(file).toRedactedJson()
+
+        assertTrue(export.contains("\"kind\":\"VOICE_PACKET_READ_FAILED\",\"code\":3"))
+        assertFalse(export.contains("Problem reading"))
+    }
+
+    @Test
     fun deferredDiskLoadPreservesExistingDiskEventsAcrossEarlyAppendAndAwaitLoaded() =
         runBlocking {
             val file = temporaryFolder.newFile("deferred.tsv")

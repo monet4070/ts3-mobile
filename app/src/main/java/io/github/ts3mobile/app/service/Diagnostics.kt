@@ -1,5 +1,7 @@
 package io.github.ts3mobile.app.service
 
+import io.github.ts3mobile.protocol.VoicePacketReadFailureReason
+
 /**
  * A privacy-preserving view of the current service session.
  *
@@ -20,6 +22,9 @@ data class DiagnosticsSnapshot(
     val channelJoinAttempts: Long = 0L,
     val channelJoinFailures: Long = 0L,
     val lastFailure: DiagnosticFailureKind? = null,
+    val voicePacketReadFailures: Long = 0L,
+    val unsupportedVoiceFrames: Long = 0L,
+    val voiceReceiveWarning: VoicePacketReadFailureReason? = null,
 ) {
     /** A stable, reviewable export format for sanitized bug reports. */
     fun toRedactedJson(): String =
@@ -34,6 +39,9 @@ data class DiagnosticsSnapshot(
             append(",\"retryableFailures\":").append(retryableFailures)
             append(",\"voiceFramesReceived\":").append(voiceFramesReceived)
             append(",\"voiceFramesDropped\":").append(voiceFramesDropped)
+            append(",\"voicePacketReadFailures\":").append(voicePacketReadFailures)
+            append(",\"unsupportedVoiceFrames\":").append(unsupportedVoiceFrames)
+            append(",\"voiceReceiveWarning\":").append(voiceReceiveWarning?.diagnosticCode)
             append(",\"microphoneErrors\":").append(microphoneErrors)
             append(",\"channelJoinAttempts\":").append(channelJoinAttempts)
             append(",\"channelJoinFailures\":").append(channelJoinFailures)
@@ -71,6 +79,7 @@ internal class DiagnosticsRecorder(
     private var retryableFailures = 0L
     private var voiceFramesReceived = 0L
     private var voiceFramesDropped = 0L
+    private var voiceReception = VoiceReceptionDiagnostics()
     private var microphoneErrors = 0L
     private var channelJoinAttempts = 0L
     private var channelJoinFailures = 0L
@@ -86,6 +95,7 @@ internal class DiagnosticsRecorder(
             retryableFailures = 0L
             voiceFramesReceived = 0L
             voiceFramesDropped = 0L
+            voiceReception = VoiceReceptionDiagnostics()
             microphoneErrors = 0L
             channelJoinAttempts = 0L
             channelJoinFailures = 0L
@@ -99,11 +109,15 @@ internal class DiagnosticsRecorder(
         }
 
     fun recordConnectionSuccess() {
-        synchronized(lock) { successfulConnections++ }
+        synchronized(lock) {
+            successfulConnections++
+            voiceReception.clearWarning()
+        }
     }
 
     fun recordConnectionFailure(retryable: Boolean) =
         synchronized(lock) {
+            voiceReception.clearWarning()
             failedConnections++
             if (retryable) {
                 retryableFailures++
@@ -114,8 +128,22 @@ internal class DiagnosticsRecorder(
         }
 
     fun recordVoiceFrameReceived() {
-        synchronized(lock) { voiceFramesReceived++ }
+        synchronized(lock) {
+            voiceFramesReceived++
+            voiceReception.clearWarning()
+        }
     }
+
+    fun resetVoiceReception() {
+        synchronized(lock) { voiceReception.clearWarning() }
+    }
+
+    /** The service persists at most one stall event per user session. */
+    fun recordVoicePacketReadFailure(reason: VoicePacketReadFailureReason): Boolean =
+        synchronized(lock) {
+            voiceFramesDropped++
+            voiceReception.record(reason, clockMs())
+        }
 
     fun recordVoiceFrameDropped() {
         synchronized(lock) { voiceFramesDropped++ }
@@ -148,6 +176,9 @@ internal class DiagnosticsRecorder(
                 retryableFailures = retryableFailures,
                 voiceFramesReceived = voiceFramesReceived,
                 voiceFramesDropped = voiceFramesDropped,
+                voicePacketReadFailures = voiceReception.readFailures,
+                unsupportedVoiceFrames = voiceReception.unsupported,
+                voiceReceiveWarning = voiceReception.warning,
                 microphoneErrors = microphoneErrors,
                 channelJoinAttempts = channelJoinAttempts,
                 channelJoinFailures = channelJoinFailures,

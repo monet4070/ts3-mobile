@@ -13,6 +13,7 @@ def main():
     repository = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True)
+    parser.add_argument("--check-voice", action="store_true", help="Also pass encoded audio through the APK's TS3j UDP reader")
     parser.add_argument("--sdk", default=os.environ.get("ANDROID_HOME"))
     parser.add_argument("--apk", type=Path, default=repository / "app/build/outputs/apk/release/app-release-unsigned.apk")
     arguments = parser.parse_args()
@@ -47,10 +48,11 @@ def main():
         raise RuntimeError("Release APK does not contain the Opus JNI library")
     android_jar = require_file(sdk / "platforms" / ("android-" + config["compile_sdk"]) / "android.jar")
     source = repository / "app/src/releaseSmokeTest/java/io/github/ts3mobile/app/release/OpusRoundTripProbe.java"
-    subprocess.run([javac, "--release", "8", "-classpath", str(android_jar), "-d", str(classes), str(source)], check=True)
+    subprocess.run([javac, "--release", "8", "-classpath", str(android_jar), "-d", str(classes), str(source),
+                    str(source.with_name("VoiceDatagramProbe.java"))], check=True)
     probe = root / "probe.jar"
-    probe_class = classes / "io/github/ts3mobile/app/release/OpusRoundTripProbe.class"
-    subprocess.run([str(d8), "--min-api", config["min_sdk"], "--lib", str(android_jar), "--output", str(probe), str(probe_class)], check=True)
+    subprocess.run([str(d8), "--min-api", config["min_sdk"], "--lib", str(android_jar), "--output", str(probe),
+                    *sorted(classes.rglob("*.class"))], check=True)
     remote = "/data/local/tmp/ts3-release-codec-" + run_id
     subprocess.run(serial + ["shell", "mkdir", remote], check=True)
     try:
@@ -60,12 +62,16 @@ def main():
         subprocess.run(serial + ["shell", "chmod", "444", remote + "/app.apk", remote + "/probe.jar"], check=True)
         command = "CLASSPATH=" + remote + "/probe.jar app_process /system/bin io.github.ts3mobile.app.release.OpusRoundTripProbe "
         command += remote + "/app.apk " + remote + "/lib"
-        result = subprocess.run(serial + ["shell", command], text=True, capture_output=True)
+        if arguments.check_voice:
+            command += " voice"
+        result = subprocess.run(serial + ["shell", command], text=True, capture_output=True, timeout=60)
         output = result.stdout + result.stderr
         (root / "result.log").write_text(output)
         print(output, end="")
         if result.returncode != 0 or "RELEASE_OPUS_ROUNDTRIP_OK" not in output:
             raise RuntimeError("Actual minified APK codec regression failed")
+        if arguments.check_voice and "RELEASE_VOICE_DATAGRAM_OK" not in output.splitlines():
+            raise RuntimeError("Packaged TS3j voice reader regression failed")
         if ("RELEASE_OPUS_VERSION=libopus " + expected_version) not in output.splitlines():
             raise RuntimeError("Runtime Opus version differs from production CMake configuration")
         print("Packaged codec smoke passed on " + abi + "; evidence: " + str(root))

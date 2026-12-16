@@ -13,6 +13,12 @@ interface Ts3SessionListener {
 
     /** Fast-path callback invoked when the server moves this client, before full snapshot construction. */
     fun onOwnChannelMoved(targetChannelId: Int) {}
+
+    /** Called for every dropped datagram. Only persist a journal entry when [reportDiagnostic] is true. */
+    fun onVoicePacketReadFailure(
+        reason: VoicePacketReadFailureReason,
+        reportDiagnostic: Boolean = true,
+    ) {}
 }
 
 /** Observation of one read-only probe on the current transport. */

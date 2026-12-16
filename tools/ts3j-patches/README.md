@@ -1,61 +1,48 @@
-# TS3j voice timing development patch
+# TS3j production and QA patches
 
-For an independent source build, use `python3 tools/build-ts3j-from-source.py --fork <checkout> --out <local-maven-directory>`.
-The tool reads the exact pinned commit, checks all four compile JARs against
-SHA-256, and can use `--offline` with the verified Gradle cache. Use
-`-Pts3jSourceRepository=<local-maven-directory>` to test this baseline without
-JitPack. `--voice-timing` instead applies the patch to the same full sources and
-runs the UDP loopback probe; put that output in a **separate** directory and use
-`-Pts3jVoiceTimingRepository=<local-maven-directory>` for QA. Neither path publishes
-an artifact or changes the default release coordinate. A reviewed fork release
-must use a new tag rather than publishing either directory under `ts3mobile-1`.
+## Production voice compatibility
 
-Apply `0001-voice-udp-timing.patch` to the pinned fork's `ts3mobile-1` source
-commit `db57d60c989e399626aa16d921390f5033e6cdeb`, in a disposable checkout.
-It timestamps normal and whisper voice immediately after successful UDP receive,
-propagates that stamp to the decoded body, and timestamps normal voice immediately
-after successful UDP send. The peer receiving audio is not implied by this stamp.
-Control packets get no stamp. This patch changes no wire data, retry, scheduling,
-or transport behavior; the production dependency is still unchanged.
-
-`VoiceUdpBoundaryProbe.java` is a standalone Java 8 loopback check, not shipped in
-any APK. Compile the patched classes and probe against the pinned jar and its
-runtime dependencies; put compiled classes before the original jar:
+Default Debug and Release builds resolve `com.github.monet4070:ts3j:ts3mobile-1-voice.2`
+from [the bundled Maven repository](../../libs/ts3j). The source builder checks the four
+compile dependencies by SHA-256, extracts commit `db57d60c989e399626aa16d921390f5033e6cdeb`
+and applies [0008](0008-voice-packet-compat.patch) once in every variant.
+It then runs `VoicePacketCompatProbe` over loopback. The probe stays outside the JAR.
+Use JDK 17 and a fresh output directory for the independent production check.
 
 ```sh
-# Set TS3J_SOURCE to the disposable pinned checkout, TS3J_CP to the pinned jar plus
-# dependencies (BouncyCastle, ini4j, Commons Lang and dnsjava), and PATCH_DIR here.
-git -C "$TS3J_SOURCE" apply --check "$PATCH_DIR/0001-voice-udp-timing.patch"
-git -C "$TS3J_SOURCE" apply "$PATCH_DIR/0001-voice-udp-timing.patch"
-out=$(mktemp -d)
-source="$TS3J_SOURCE/src/main/java/com/github/manevolent/ts3j/protocol"
-javac --release 8 -cp "$TS3J_CP" -d "$out" \
-  "$source/NetworkPacket.java" "$source/packet/PacketBody.java" \
-  "$source/socket/client/AbstractTeamspeakClientSocket.java" \
-  "$source/socket/client/LocalTeamspeakClientSocket.java" \
-  "$PATCH_DIR/VoiceUdpBoundaryProbe.java"
-java -cp "$out:$TS3J_CP" VoiceUdpBoundaryProbe
+python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j --out build/ts3j-verify --verify-bundled
+./gradlew -Pts3jSourceRepository="$PWD/build/ts3j-verify" :ts3-protocol:test --rerun :app:assembleRelease
+python3 tools/check-release-codec.py --device emulator-5554 --check-voice
 ```
 
-The probe expects `TS3J_VOICE_UDP_LOOPBACK_OK`. To prepare the same artifact for
-the Kotlin adapter without modifying the checkout or publishing a new tag:
+`--offline` uses the verified Gradle cache. The verification compares every decompressed
+JAR entry and the POM. Default Gradle builds check the patch, JAR and POM against
+the checked-in SHA-256 manifest before compiling. Verification and QA builds must
+write to a separate output directory. [The receive path](../../ARCHITECTURE.md)
+describes the session marker check, authenticated rollover recovery and retry limits.
+For a future revision, choose a fresh version in the builder and catalog, build with
+`--out libs/ts3j` without QA flags, review the three module locks, and update the notices.
+Keep the upstream tag immutable. Never publish local QA builds under the production coordinate.
+
+## Voice timing QA
+
+The optional `0001` modification timestamps voice and whisper after UDP receive
+and normal voice after UDP send. It does not measure arrival at the peer or acoustic
+latency. To build the timing variant in a separate directory with cached dependencies,
+run the following commands from the repository root.
 
 ```sh
 python3 tools/prepare-ts3j-voice-timing.py --fork /path/to/ts3j
 ./gradlew -Pts3jVoiceTimingRepository="$PWD/build/ts3j-voice-timing-maven" :ts3-protocol:test :app:assembleRelease
 ```
 
-The script verifies the cached locked baseline JAR and POM, applies only the
-timestamp patch to exact source, runs the loopback smoke and writes the artifact
-hash. Without the explicit property, Gradle uses the original locked dependency
-and the app reports its UDP stamps as unavailable. The smoke does not imply
-network arrival at a real peer or acoustic latency. Do not publish the local
-overlay under the existing immutable tag.
+The wrapper uses the full source builder and preserves `voice-timing-build.json`.
+It runs the timing and compatibility probes. Omit the repository override to use the
+bundled dependency without timestamps.
 
 ## Handshake-width fix candidate
 
-For TS3 Mobile 1.3.0, keep `0002` as an opt-in candidate and ship the original
-`ts3mobile-1`. The encoder probe is not a live handshake check. Promote only
+Patch `0002` stays opt-in. The probe checks encoding locally. Promote only
 after maintained-fork review and repeated real-server interoperability on a
 separately tagged dependency; never replace `ts3mobile-1` in place.
 
@@ -81,7 +68,7 @@ to return to the default dependency.
 
 Run the same source builder with `--performance-candidate NAME` and a fresh
 output directory. The builder verifies the pinned source and dependencies,
-applies the listed changes and runs the associated Java probe when available.
+applies the listed changes on top of production voice compatibility, and runs the associated probes.
 
 | Candidate | Patch inputs | Evidence |
 | --- | --- | --- |
@@ -90,7 +77,8 @@ applies the listed changes and runs the associated Java probe when available.
 | `statistics-queue` | 0003 + 0005 | Same packet and byte window probe. Compare with `statistics-minute` for write-path performance. |
 | `monotonic-deadlines` | 0004 + 0006 | Connection wait across the signed monotonic clock boundary. Compare with `packet-logging` for the deadline change. |
 | `voice-on-demand` | 0007 | Idle parking, first encoded frame, empty reads, one end marker and pacing after a stall |
-| `ts3mobile-2-candidate` | 0002 + 0003 + 0004 + 0005 + 0006 + 0007 | Combined local QA candidate running all four standalone Java probes (unsigned width, statistics window, monotonic deadlines/keepalive, and on-demand voice sender). |
+| `voice-packet-compat` | 0008 | Production voice compatibility alone, including empty frames, flags and authenticated generation changes |
+| `ts3mobile-2-candidate` | 0002 + 0003 + 0004 + 0005 + 0006 + 0007 + 0008 | Combined local QA candidate running all five standalone Java probes (unsigned width, statistics window, monotonic deadlines/keepalive, on-demand voice sender, and voice packet compatibility). |
 
 ```sh
 python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j \

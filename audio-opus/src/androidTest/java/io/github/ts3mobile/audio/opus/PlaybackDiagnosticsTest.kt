@@ -60,10 +60,12 @@ class PlaybackDiagnosticsTest {
             player.start(ReceiveDelayProfile.STABILITY)
             assertEquals(1L, reportedProfile)
             repeat(4) { player.submit(VoiceFrame(1, it, VoiceCodec.OPUS_VOICE, packet, false)) }
+            player.submit(VoiceFrame(1, 4, VoiceCodec.OPUS_VOICE, byteArrayOf(), false))
             assertTrue(wrote.await(3, TimeUnit.SECONDS))
             val active = player.takeReceiveDiagnostics()
             assertEquals(4L, active.counters[AudioReceiveCounter.SUBMITTED])
             assertEquals(4L, active.counters[AudioReceiveCounter.ACCEPTED])
+            assertEquals(0L, active.counters[AudioReceiveCounter.INVALID])
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.stop() }
             assertTrue(stopped.await(3, TimeUnit.SECONDS))
             assertFalse(final.get().active)

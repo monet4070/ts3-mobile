@@ -895,6 +895,82 @@ class Ts3jSessionClientTest {
         }
     }
 
+    @Test fun nonFatalVoiceAndWhisperReadFailuresKeepSessionOpenAndThrottleDiagnostics() {
+        var now = 10_000_000_000L
+        val socket = FakeSocket()
+        val listener = RecordingListener()
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }, clockNanos = { now }).use { client ->
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+
+            socket.emitException(Exception("Problem reading VOICE", NegativeArraySizeException("-1")))
+            socket.emitException(
+                Exception("Problem reading VOICE", IllegalArgumentException("VOICEpacket is fragment, but not splittable")),
+            )
+            socket.emitException(Exception("Problem reading VOICE_WHISPER", IllegalArgumentException("invalid index: 99")))
+            repeat(17) { socket.emitException(Exception("Problem reading VOICE", NegativeArraySizeException("-1"))) }
+            assertEquals(20, listener.droppedVoicePackets)
+            assertEquals(5, listener.voiceReadFailures.size)
+            now += 5_000_000_000L
+            socket.emitException(
+                Exception(
+                    "Problem reading VOICE",
+                    java.io.IOException("failed to decrypt VOICE", org.bouncycastle.crypto.InvalidCipherTextException("mac")),
+                ),
+            )
+
+            assertTrue(listener.statuses.none { it.phase == ConnectionPhase.ERROR })
+            assertEquals(ConnectionPhase.CONNECTED, listener.statuses.last().phase)
+            assertEquals(0, socket.closeCalls)
+            assertEquals(
+                listOf(
+                    VoicePacketReadFailureReason.INVALID_LENGTH,
+                    VoicePacketReadFailureReason.INVALID_FLAGS,
+                    VoicePacketReadFailureReason.UNSUPPORTED_CODEC,
+                    VoicePacketReadFailureReason.INVALID_LENGTH,
+                    VoicePacketReadFailureReason.INVALID_LENGTH,
+                    VoicePacketReadFailureReason.DECRYPT_FAILED,
+                ),
+                listener.voiceReadFailures,
+            )
+
+            socket.fireVoice(7, 99)
+            assertEquals(99, listener.voiceFrames.single().packetId)
+        }
+    }
+
+    @Test fun aRejectedDropDiagnosticCannotTerminateTheReceiveLoop() {
+        val socket = FakeSocket()
+        val recording = RecordingListener()
+        val listener =
+            object : Ts3SessionListener by recording {
+                override fun onVoicePacketReadFailure(
+                    reason: VoicePacketReadFailureReason,
+                    reportDiagnostic: Boolean,
+                ) = error("diagnostic unavailable")
+            }
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { client ->
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+            socket.emitException(Exception("Problem reading VOICE", java.nio.BufferUnderflowException()))
+            socket.fireVoice(7, 100)
+            assertEquals(ConnectionPhase.CONNECTED, recording.statuses.last().phase)
+            assertEquals(100, recording.voiceFrames.single().packetId)
+        }
+    }
+
+    @Test fun commandPacketReadFailureStillEmitsFatalConnectionError() {
+        val socket = FakeSocket()
+        val listener = RecordingListener()
+        Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { client ->
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+
+            socket.emitException(Exception("Problem reading COMMAND", java.io.IOException("failed to decrypt COMMAND")))
+
+            assertEquals(ConnectionPhase.ERROR, listener.statuses.last().phase)
+            assertTrue(listener.statuses.last().retryable)
+            assertTrue(listener.voiceReadFailures.isEmpty())
+        }
+    }
+
     private fun ts3jHandshakeWidthError(): ArrayIndexOutOfBoundsException =
         ArrayIndexOutOfBoundsException("Index 128 out of bounds for length 128").apply {
             stackTrace =
@@ -916,6 +992,8 @@ class Ts3jSessionClientTest {
         val texts = mutableListOf<Ts3TextEvent>()
         val pokes = mutableListOf<Ts3PokeEvent>()
         val voiceFrames = mutableListOf<VoiceFrame>()
+        val voiceReadFailures = mutableListOf<VoicePacketReadFailureReason>()
+        var droppedVoicePackets = 0
 
         override fun onPoke(event: Ts3PokeEvent) {
             pokes += event
@@ -936,6 +1014,14 @@ class Ts3jSessionClientTest {
 
         override fun onVoiceFrame(frame: VoiceFrame) {
             voiceFrames += frame
+        }
+
+        override fun onVoicePacketReadFailure(
+            reason: VoicePacketReadFailureReason,
+            reportDiagnostic: Boolean,
+        ) {
+            droppedVoicePackets++
+            if (reportDiagnostic) voiceReadFailures += reason
         }
     }
 

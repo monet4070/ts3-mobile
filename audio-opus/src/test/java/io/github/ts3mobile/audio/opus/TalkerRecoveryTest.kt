@@ -7,6 +7,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TalkerRecoveryTest {
+    @Test fun corruptOrWrongDurationFramePreservesQueuedSpeechAndReleasesItsBudget() {
+        val budget = ReceiveMediaBudget()
+        val decoder = Decoder(false, corrupt = true)
+        TalkerJitterPipeline(decoderFactory = { decoder }, budget = budget).use { pipeline ->
+            repeat(4) { pipeline.offer(queued(it)) }
+            pipeline.fillPcm(60_000_000)
+            val audio = pipeline.readPcm(10_000)
+            assertEquals(1920, audio.size)
+            assertEquals(1000, audio.first().toInt())
+            assertEquals(1000, audio.last().toInt())
+            assertEquals(listOf("normal:0", "normal:1", "normal:2", "normal:3"), decoder.calls)
+            assertEquals(2, decoder.resets)
+            assertEquals(2L, budget.stats.counters()[AudioReceiveCounter.DECODE_FAILURES])
+            assertEquals(0, budget.samples(1))
+        }
+    }
+
     @Test fun lateTrainingSurvivesLargeGapAndBudgetGenerationReset() {
         val budget = ReceiveMediaBudget()
         val decoder = Decoder(false)
@@ -111,7 +128,11 @@ class TalkerRecoveryTest {
             0,
         )
 
-    private class Decoder(private val fec: Boolean, private val failFec: Boolean = false) : OpusPacketDecoder {
+    private class Decoder(
+        private val fec: Boolean,
+        private val failFec: Boolean = false,
+        private val corrupt: Boolean = false,
+    ) : OpusPacketDecoder {
         val calls = mutableListOf<String>()
         var resets = 0
         private var dirty = false
@@ -136,6 +157,11 @@ class TalkerRecoveryTest {
         ): ShortArray {
             check(!dirty) { "Decoder must be reset before reuse" }
             calls += if (packet == null) "plc" else "normal:${packet[0]}"
+            if (corrupt && packet != null && packet[0].toInt() in 1..2) {
+                dirty = true
+                if (packet[0].toInt() == 1) throw IllegalArgumentException("Invalid packet")
+                return ShortArray(120)
+            }
             return ShortArray(if (packet == null) frameSize else 960) { 1000 }
         }
 

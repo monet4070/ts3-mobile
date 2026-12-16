@@ -289,6 +289,8 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 2. 测试结束后正常断开连接，点 **复制** 或 **保存文件** 导出脱敏 JSON 报告（重开应用后仍可导出已落盘记录）。
 3. 最近 3 次音频会话各保留最多 120 条采样（通常约 10 分钟）及 64 条事件，含接收／播放统计、脱敏协议计时桶、粗路由与网络类型，**不录音，也不记录服务器地址、密码、身份或成员昵称**。
 
+已连接却听不到声音时，请查看诊断页的语音提示。当前支持 Opus Voice 和 Opus Music。连续读包失败或收到不支持的编码时，诊断页会显示相应提示。展开计数器可以分别查看两类问题的次数。
+
 详细步骤见[使用指南 — 离线音频诊断](docs/USER_GUIDE_ZH.md#离线音频诊断)。
 
 ## 数据隐私与使用边界
@@ -330,6 +332,8 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 ```sh
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
+
+默认构建使用 `libs/ts3j` 中带语音接收修复的依赖。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
 
 Windows 使用 `gradlew.bat`。更多工程资料见[开发约定](CONTRIBUTING.md)、[系统架构](ARCHITECTURE.md)、[发布资料](docs/release/README.md)与[支持说明](SUPPORT.md)。Release 构建与正式签名发布是独立步骤。
 

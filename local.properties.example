@@ -23,7 +23,7 @@ sdk.dir=C:\\Android\\Sdk
 # Optional local TS3j voice timing QA repository, built by tools/prepare-ts3j-voice-timing.py:
 # ./gradlew -Pts3jVoiceTimingRepository=/path/to/local/qa/maven :app:assembleRelease
 
-# Optional pinned TS3j source build (no JitPack); do not combine with the timing repository:
+# Default TS3j comes from libs/ts3j. For a verified rebuild use this CLI override alone:
 # ./gradlew -Pts3jSourceRepository=/path/to/local/source/maven :ts3-protocol:test :app:assembleRelease
 
 # Read-only channel files QA (Debug only, omitted = false):

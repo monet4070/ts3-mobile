@@ -29,6 +29,7 @@ import io.github.ts3mobile.protocol.Ts3SessionClient
 import io.github.ts3mobile.protocol.Ts3SessionListener
 import io.github.ts3mobile.protocol.Ts3TextEvent
 import io.github.ts3mobile.protocol.VoiceFrame
+import io.github.ts3mobile.protocol.VoicePacketReadFailureReason
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1711,6 +1712,58 @@ class ConnectionCoordinatorTest {
         assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
         assertEquals(attemptsBefore, host.connectionAttempts.size)
         assertEquals(0, host.submittedVoiceFrames)
+    }
+
+    @Test
+    fun emptyTransportMarkersAreExcludedFromBothAudioAndSessionCounters() {
+        connectEstablished()
+        val listener = checkNotNull(host.session.listener)
+        listener.onVoiceFrame(VOICE_FRAME.copy(encodedData = byteArrayOf()))
+        assertEquals(0, host.submittedVoiceFrames)
+        assertEquals(0L, host.diagnosticsRecorder.snapshot().voiceFramesReceived)
+        assertEquals(0L, host.diagnosticsRecorder.snapshot().voiceFramesDropped)
+        listener.onVoiceFrame(VOICE_FRAME.copy(encodedData = byteArrayOf(1)))
+        assertEquals(1, host.submittedVoiceFrames)
+    }
+
+    @Test
+    fun nonFatalVoicePacketReadFailureRecordsDiagnosticAndKeepsSessionConnected() {
+        connectEstablished()
+        val listener = host.session.listener ?: error("listener was not attached")
+
+        repeat(20) { index ->
+            listener.onVoicePacketReadFailure(VoicePacketReadFailureReason.INVALID_LENGTH, reportDiagnostic = index < 3)
+        }
+        host.advance()
+
+        assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+        assertTrue(
+            host.diagnosticCodes.contains(
+                DiagnosticEventKind.VOICE_PACKET_READ_FAILED to VoicePacketReadFailureReason.INVALID_LENGTH.diagnosticCode,
+            ),
+        )
+        assertEquals(20L, host.diagnosticsRecorder.snapshot().voiceFramesDropped)
+        assertEquals(3, host.diagnosticCodes.count { it.first == DiagnosticEventKind.VOICE_PACKET_READ_FAILED })
+        assertEquals(1, host.diagnosticCodes.count { it.first == DiagnosticEventKind.VOICE_RECEIVE_STALLED })
+        assertEquals(VoicePacketReadFailureReason.INVALID_LENGTH, host.diagnosticsRecorder.snapshot().voiceReceiveWarning)
+        listener.onVoiceFrame(VOICE_FRAME.copy(encodedData = byteArrayOf()))
+        assertEquals(VoicePacketReadFailureReason.INVALID_LENGTH, host.diagnosticsRecorder.snapshot().voiceReceiveWarning)
+        listener.onVoiceFrame(VOICE_FRAME)
+        assertNull(host.diagnosticsRecorder.snapshot().voiceReceiveWarning)
+        listener.onVoicePacketReadFailure(VoicePacketReadFailureReason.UNSUPPORTED_CODEC)
+        assertEquals(VoicePacketReadFailureReason.UNSUPPORTED_CODEC, host.diagnosticsRecorder.snapshot().voiceReceiveWarning)
+        listener.onSnapshotChanged(ownChannel(72))
+        assertNull(host.diagnosticsRecorder.snapshot().voiceReceiveWarning)
+        assertEquals(20L, host.diagnosticsRecorder.snapshot().voicePacketReadFailures)
+        assertEquals(1L, host.diagnosticsRecorder.snapshot().unsupportedVoiceFrames)
+
+        coordinator.requestExit(ExitTrigger.TASK_REMOVED)
+        host.advance()
+        val countAfterExit = host.diagnosticCodes.count { it.first == DiagnosticEventKind.VOICE_PACKET_READ_FAILED }
+
+        listener.onVoicePacketReadFailure(VoicePacketReadFailureReason.INVALID_FLAGS)
+        host.advance()
+        assertEquals(countAfterExit, host.diagnosticCodes.count { it.first == DiagnosticEventKind.VOICE_PACKET_READ_FAILED })
     }
 
     @Test

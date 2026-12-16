@@ -113,11 +113,16 @@ internal class TalkerJitterPipeline(
                 val decoded =
                     try {
                         decoder.decode(packet.frame.encodedData, OpusPacketDecoder.MAX_FRAME_SIZE).also {
-                            check(it.size == info.samples) { "Opus duration disagrees with decoded PCM" }
+                            require(it.size == info.samples) { "Opus duration disagrees with decoded PCM" }
                         }
                     } catch (failure: RuntimeException) {
                         lease.release()
-                        throw failure
+                        // JNI reports a corrupt Opus packet as IllegalArgumentException.
+                        // Keep other queued frames and already decoded PCM for this talker.
+                        if (failure !is IllegalArgumentException) throw failure
+                        budget.stats.count(AudioReceiveCounter.DECODE_FAILURES)
+                        resumeAfterDecodeFailure(current + 1)
+                        continue
                     }
                 for (index in 0 until minOf(fadeRemaining, decoded.size)) {
                     decoded[index] =
@@ -189,13 +194,7 @@ internal class TalkerJitterPipeline(
                     lease.release()
                     if (useFec) {
                         budget.stats.fecFailures.incrementAndGet()
-                        decoder.reset()
-                        speech?.markDiscontinuity()
-                        expected = next.key
-                        missingRun = 0
-                        concealedSamples = 0
-                        fadeRemaining = ReceivePolicy.FADE_SAMPLES
-                        delay.discontinuity()
+                        resumeAfterDecodeFailure(next.key)
                         continue
                     }
                     throw failure
@@ -206,6 +205,16 @@ internal class TalkerJitterPipeline(
             expected = current + 1
             delay.discontinuity()
         }
+    }
+
+    private fun resumeAfterDecodeFailure(nextSequence: Long) {
+        decoder.reset()
+        speech?.markDiscontinuity()
+        expected = nextSequence
+        missingRun = 0
+        concealedSamples = 0
+        fadeRemaining = ReceivePolicy.FADE_SAMPLES
+        delay.discontinuity()
     }
 
     fun isFinishedTalkspurt(): Boolean = started && pending.isEmpty() && pcm.available == 0

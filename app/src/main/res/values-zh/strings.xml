@@ -269,6 +269,11 @@
     <string name="diagnostics_failed_connections">连接失败</string>
     <string name="diagnostics_retryable_failures">可重试失败</string>
     <string name="diagnostics_voice_frames_received">收到语音帧</string>
+    <string name="diagnostics_voice_read_errors">语音包读取失败</string>
+    <string name="diagnostics_voice_unsupported_count">不支持的编码帧</string>
+    <string name="diagnostics_voice_unsupported">当前语音编码不受支持。请使用 Opus Voice 或 Opus Music 频道。</string>
+    <string name="diagnostics_voice_decryption_stalled">连续多个语音包解密失败。如果仍然听不到声音，请重新连接服务器。</string>
+    <string name="diagnostics_voice_stalled">连续多个语音包读取失败。如果仍然听不到声音，请检查网络连接。</string>
     <string name="diagnostics_voice_frames_dropped">会话入口拒收帧</string>
     <string name="diagnostics_microphone_errors">麦克风错误</string>
     <string name="diagnostics_channel_join_attempts">频道切换尝试</string>

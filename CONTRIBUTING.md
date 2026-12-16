@@ -53,23 +53,25 @@ Keep it outside the production build so test references cannot hide R8 mistakes.
 CI runs this check on API 35. A successful release build alone cannot validate
 reflective constructors; see the [issue #3 report](docs/testing/ISSUE_3_RELEASE_IDENTITY_FIX.md).
 
-### Build when JitPack is unavailable
+### Verify the bundled TS3j dependency
 
-Use a local checkout of the fork containing the pinned commit in
-`tools/build-ts3j-from-source.py`. This does not change Gradle locks or publish
-anything. Maven Central is still needed for uncached dependencies; the builder's
-`--offline` option requires verified cached JARs.
+Normal builds check the SHA-256 hashes of patch 0008, the JAR and the POM in
+the `libs/ts3j` manifest. After changing the patch, rebuild the bundled library and
+refresh its manifest before running the normal Gradle build. To verify it independently,
+use JDK 17, a fresh output directory and a local checkout containing the commit pinned
+in [the source builder](tools/build-ts3j-from-source.py). Add `--offline` when all four
+verified dependencies are in the Gradle cache.
 
 ```sh
-python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j --out build/ts3j-source-maven
-./gradlew -Pts3jSourceRepository="$PWD/build/ts3j-source-maven" :ts3-protocol:test --rerun :app:assembleRelease --no-build-cache
+python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j --out build/ts3j-verify --verify-bundled
+./gradlew -Pts3jSourceRepository="$PWD/build/ts3j-verify" :ts3-protocol:test --rerun :app:assembleRelease --no-build-cache
+python3 tools/check-release-codec.py --device emulator-5554 --check-voice
 ```
 
-Keep a copy of the resulting unsigned APK before running a normal Release build,
-which reuses the same output path. Check that copy with `check-release-identity.ps1`
-(`-ApkPath`) and `check-release-codec.py` (`--apk`) on a booted emulator. The CI
-recovery build does not use JitPack and exercises both probes; the normal build and
-its probes remain separate checks. This is not a live TeamSpeak compatibility test.
+The last command sends synthetic Opus through the minified APK's UDP reader on loopback
+and decodes it through the packaged JNI library. CI runs this and the identity smoke
+on both Release builds. Save the first APK before the next build overwrites the output.
+See [TS3j patch maintenance](tools/ts3j-patches/README.md) for QA overrides and updates.
 
 The repository quality gate also checks Kotlin formatting across all modules:
 

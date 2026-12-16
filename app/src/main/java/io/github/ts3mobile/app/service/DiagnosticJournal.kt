@@ -55,6 +55,8 @@ internal enum class DiagnosticEventKind {
     NETWORK_PROBE_UNCONFIRMED,
     NETWORK_PROBE_TRANSPORT_CLOSED,
     FLOATING_PTT_EVENT,
+    VOICE_PACKET_READ_FAILED,
+    VOICE_RECEIVE_STALLED,
 }
 
 internal data class DiagnosticEvent(

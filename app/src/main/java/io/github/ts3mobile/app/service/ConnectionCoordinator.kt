@@ -21,6 +21,7 @@ import io.github.ts3mobile.protocol.Ts3SessionListener
 import io.github.ts3mobile.protocol.Ts3TextEvent
 import io.github.ts3mobile.protocol.Ts3jSessionClient
 import io.github.ts3mobile.protocol.VoiceFrame
+import io.github.ts3mobile.protocol.VoicePacketReadFailureReason
 import io.github.ts3mobile.protocol.connectionFailureCategory
 import io.github.ts3mobile.protocol.isRetryableConnectionFailure
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
@@ -1000,6 +1001,7 @@ internal class ConnectionCoordinator(
             withCurrentListener {
                 val previous = host.mutableState.value
                 val channelChanged = previous.snapshot.currentChannelId != snapshot.currentChannelId
+                if (channelChanged) host.diagnosticsRecorder.resetVoiceReception()
                 host.mutableState.update { it.observeVoiceChannel(snapshot) }
                 if (channelChanged && !previous.isRecoveringFloatingPttChannel) host.invalidateFloatingPtt()
                 if (connected && channelChanged && previous.switchingChannelId == null) {
@@ -1019,6 +1021,7 @@ internal class ConnectionCoordinator(
         }
 
         override fun onVoiceFrame(frame: VoiceFrame) {
+            if (frame.encodedData.isEmpty()) return
             if (!isListenerActive(this) || !connected) {
                 host.diagnosticsRecorder.recordVoiceFrameDropped()
                 return
@@ -1026,6 +1029,18 @@ internal class ConnectionCoordinator(
             withCurrentListener {
                 host.diagnosticsRecorder.recordVoiceFrameReceived()
                 host.submitVoiceFrame(frame)
+            }
+        }
+
+        override fun onVoicePacketReadFailure(
+            reason: VoicePacketReadFailureReason,
+            reportDiagnostic: Boolean,
+        ) {
+            if (!isListenerActive(this) || !connected) return
+            withCurrentListener {
+                val firstStall = host.diagnosticsRecorder.recordVoicePacketReadFailure(reason)
+                if (reportDiagnostic) host.recordDiagnostic(DiagnosticEventKind.VOICE_PACKET_READ_FAILED, reason.diagnosticCode)
+                if (firstStall) host.recordDiagnostic(DiagnosticEventKind.VOICE_RECEIVE_STALLED, reason.diagnosticCode)
             }
         }
 

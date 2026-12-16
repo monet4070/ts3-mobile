@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.AudioDiagnosticStatus
 import io.github.ts3mobile.app.service.DiagnosticsSnapshot
+import io.github.ts3mobile.protocol.VoicePacketReadFailureReason
 import java.text.DateFormat
 import java.util.Date
 
@@ -82,6 +83,15 @@ internal fun DiagnosticsPanel(
 
         var showCounters by rememberSaveable { mutableStateOf(false) }
         SettingsSection(stringResource(R.string.diagnostics_title), UiIcon.Server) {
+            diagnostics.voiceReceiveWarning?.let { reason ->
+                val message =
+                    when (reason) {
+                        VoicePacketReadFailureReason.UNSUPPORTED_CODEC -> R.string.diagnostics_voice_unsupported
+                        VoicePacketReadFailureReason.DECRYPT_FAILED -> R.string.diagnostics_voice_decryption_stalled
+                        else -> R.string.diagnostics_voice_stalled
+                    }
+                Text(stringResource(message), color = MaterialTheme.colorScheme.error)
+            }
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { showCounters = !showCounters }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -108,6 +118,8 @@ internal fun DiagnosticsPanel(
                 SettingsReadout(stringResource(R.string.diagnostics_retryable_failures), diagnostics.retryableFailures.toString())
                 SettingsReadout(stringResource(R.string.diagnostics_voice_frames_received), diagnostics.voiceFramesReceived.toString())
                 SettingsReadout(stringResource(R.string.diagnostics_voice_frames_dropped), diagnostics.voiceFramesDropped.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_voice_read_errors), diagnostics.voicePacketReadFailures.toString())
+                SettingsReadout(stringResource(R.string.diagnostics_voice_unsupported_count), diagnostics.unsupportedVoiceFrames.toString())
                 SettingsReadout(stringResource(R.string.diagnostics_microphone_errors), diagnostics.microphoneErrors.toString())
                 SettingsReadout(stringResource(R.string.diagnostics_channel_join_attempts), diagnostics.channelJoinAttempts.toString())
                 SettingsReadout(stringResource(R.string.diagnostics_channel_join_failures), diagnostics.channelJoinFailures.toString())

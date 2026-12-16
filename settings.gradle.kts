@@ -1,8 +1,30 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
 pluginManagement {
     repositories {
         google()
         mavenCentral()
         gradlePluginPortal()
+    }
+}
+
+// Fail before compilation if a local patch edit left the bundled reader out of date.
+fun verifyBundledVoiceReader(repository: File) {
+    val manifest = JsonSlurper().parse(repository.resolve("ts3j-source-build.json")) as Map<*, *>
+    val version = manifest["version"] as String
+    val module = repository.resolve("com/github/monet4070/ts3j/$version")
+    val files =
+        mapOf(
+            "voicePatchSha256" to file("tools/ts3j-patches/0008-voice-packet-compat.patch"),
+            "jarSha256" to module.resolve("ts3j-$version.jar"),
+            "pomSha256" to module.resolve("ts3j-$version.pom"),
+        )
+    for ((key, input) in files) {
+        val hash = MessageDigest.getInstance("SHA-256").digest(input.readBytes()).joinToString("") { "%02x".format(it) }
+        require(hash == manifest[key]) {
+            "Bundled TS3j does not match ${input.name}. Rebuild from the pinned source as described in tools/ts3j-patches/README.md."
+        }
     }
 }
 
@@ -12,17 +34,15 @@ dependencyResolutionManagement {
         val voiceTimingRepository = providers.gradleProperty("ts3jVoiceTimingRepository").orNull
         val sourceRepository = providers.gradleProperty("ts3jSourceRepository").orNull
         require(voiceTimingRepository == null || sourceRepository == null) { "Select only one local TS3j repository" }
-        (voiceTimingRepository ?: sourceRepository)?.let { directory ->
-            val localRepository = file(directory)
-            require(localRepository.isDirectory) { "Build the selected local TS3j repository first" }
-            exclusiveContent {
-                forRepository { maven { url = uri(localRepository) } }
-                filter { includeModule("com.github.monet4070", "ts3j") }
-            }
+        val localRepository = file(voiceTimingRepository ?: sourceRepository ?: "libs/ts3j")
+        require(localRepository.isDirectory) { "Build the selected local TS3j repository first" }
+        if (voiceTimingRepository == null && sourceRepository == null) verifyBundledVoiceReader(localRepository)
+        exclusiveContent {
+            forRepository { maven { url = uri(localRepository) } }
+            filter { includeModule("com.github.monet4070", "ts3j") }
         }
         google()
         mavenCentral()
-        if (sourceRepository == null && voiceTimingRepository == null) maven(url = "https://jitpack.io")
     }
 }
 

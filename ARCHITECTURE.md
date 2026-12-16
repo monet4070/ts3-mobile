@@ -236,6 +236,34 @@ obtaining sockets through an internal `Ts3jClientSocket` port. The production
 adapter delegates to ts3j; JVM facade tests use a fake port to exercise session
 replacement, stale event delivery and connection-status ordering without UDP.
 
+The [bundled TS3j reader](tools/ts3j-patches/README.md) keeps voice and whisper
+counters separate. Both accept 0x10. The minimum body is five bytes from the server
+or three from a client, followed by any whisper target. A 0x40 trailer is consumed
+only when bytes remain. The reader checks the eight-byte session marker on plain
+voice before parsing or updating its sequence estimate. This marker cannot prove
+payload integrity. Only a parsed packet authenticated by EAX advances the encrypted
+generation. Authentication uses the original flags.
+
+On a failed authentication, the reader can try the previous generation for a late
+packet within the 100-packet rollover window and the next generation. A plaintext
+sequence estimate can be off by a wrap when the gap reaches 32,768. Bounded
+retries cover both adjacent estimates. With no reliable estimate, seven extra
+attempts spread across a 32-failure cycle cover offsets +2 through +8. A valid
+current or newer encrypted packet resets the cycle. No background timer runs.
+Control packets retain their separate validation and connection error handling.
+
+`Ts3jVoiceReceiver` forwards Opus Voice and Music to the active listener. Other
+codecs and the two single-datagram read failures use the default Kotlin listener
+callback `onVoicePacketReadFailure(reason, reportDiagnostic)`. Kotlin listeners
+retain their existing source behavior. Java implementers must supply that method
+when rebuilding against the new interface. The app counts each rejected packet,
+separates unsupported codecs from read errors, and writes at most six entries per
+reason per socket. After three initial entries the intervals are 5, 30 and 300
+seconds. The first run of 20 consecutive failures with gaps at most two seconds
+adds one stall event per user session. Unsupported codecs show an immediate
+warning in Diagnostics. Valid nonempty Opus input, a new channel or a new
+connection clears the warning. Counters survive a channel change.
+
 `OpusAudioPlayer` plays incoming speech on the media stream by default without acquiring audio focus.
 `AudioDeviceRouter` observes available media outputs and physical inputs separately without setting Android's audio mode or communication route in media mode.
 `AudioDeviceSettingsScreen` exposes temporary, non-persisted microphone and playback choices (labeling built-in microphone positions when known and numbering duplicate names without raw addresses), including independent LE Audio input/output preferences on `AudioRecord`/`AudioTrack`.
@@ -518,7 +546,7 @@ from this project-specific decomposition policy.
 | `OpusAudioPlayer.kt` | About 300 lines: playback lifecycle, admission and bounded worker scheduling | Keep public entry points compatible; if the file grows, extract worker scheduling into a collaborator, then validate admission and lifecycle tests before moving other responsibilities |
 | `EarconPlayer.kt` | Above the boundary. Owns cue scheduling, warm-track keep-alive, PCM playback and track routing checks | Extract track route confirmation and warm-idle keep-alive together if playback grows. Preserve the player entry points and verify the existing route, mute, warm-reuse and PTT regressions during extraction |
 | `OpusMicrophoneCapture.kt` | Near 300 lines: capture lifecycle/worker glue; DSP assembly, gain, gate/onset and session queue now live in `MicrophoneCapturePipeline`, `MicrophoneFrameProcessor`, `VolumeGate`, `CaptureVoiceBuffer` | Keep lifecycle cohesive; extract AudioRecord construction if device-specific setup grows |
-| `Ts3jSessionClient.kt` | Above the boundary: connection, disconnect, bounded control checks and voice forwarding; snapshot mapping lives in `Ts3jEventAdapter` | Extract the failure/diagnostics helpers if the facade grows again |
+| `Ts3jSessionClient.kt` | Above the boundary: connection, disconnect and bounded control checks. Voice forwarding lives in `Ts3jVoiceReceiver` and snapshot mapping in `Ts3jEventAdapter` | Keep per-socket voice state in the receiver |
 | `AudioDeviceRouter.kt` | Slightly above the boundary but still one cohesive routing responsibility | Extract device classification only if routing families or platform branches grow |
 
 The audio upgrade has completed the narrow playback output-control extraction
@@ -716,8 +744,12 @@ initial route discovery does not count as a route change. Focus callbacks belong
 to their output generation. A timed-out worker prevents restart until retired.
 Shared-media overload retires only the affected speaker's old generation and
 preserves fresh input, with a 5 ms fade inside valid new samples.
-Empty transport payloads never reach native decode; nonempty payload size alone
-does not classify DTX. Public protocol ports are unchanged.
+Empty transport markers stay out of session frame counts, playback submissions
+and invalid-packet totals. Payload length alone cannot identify DTX. On invalid
+Opus input or a decoded length mismatch the jitter pipeline releases that frame,
+increments `DECODE_FAILURES`, resets the decoder and fades in the next valid frame.
+It keeps previously decoded PCM and queued input. Other decoder failures retain
+the existing stream retirement path.
 
 `GainEnvelope` applies float manual gain with a sample-rate-derived 20 ms ramp;
 zero gain takes effect immediately. `MicrophoneFrameProcessor` branches gate RMS

@@ -70,13 +70,13 @@ jobs:
           node tools/check-identity-backup-vector.mjs > "$RUNNER_TEMP/identity-backup-v1.properties"
           cmp app/src/testFixtures/resources/identity-backup/v1.properties "$RUNNER_TEMP/identity-backup-v1.properties"
 
-      - name: Build and test the pinned TS3j recovery APK without JitPack
+      - name: Verify the bundled TS3j against source and test the independent Release APK
         shell: bash
         run: |
           fork="$RUNNER_TEMP/ts3j-source"
           git init "$fork"
           git -C "$fork" fetch --depth=1 https://github.com/monet4070/ts3j.git db57d60c989e399626aa16d921390f5033e6cdeb
-          python3 tools/build-ts3j-from-source.py --fork "$fork" --out "$RUNNER_TEMP/ts3j-maven"
+          python3 tools/build-ts3j-from-source.py --fork "$fork" --out "$RUNNER_TEMP/ts3j-maven" --verify-bundled
           ./gradlew :ts3-protocol:test --rerun :app:assembleRelease --max-workers=2 --no-build-cache -Pts3jSourceRepository="$RUNNER_TEMP/ts3j-maven"
           fallback="$RUNNER_TEMP/ts3j-source-release.apk"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$fallback"
@@ -156,12 +156,12 @@ jobs:
             exit 1
           fi
           pwsh -NoProfile -File ./tools/check-release-identity.ps1 -DeviceSerial emulator-5554 -SdkRoot "$ANDROID_HOME"
-          python3 tools/check-release-codec.py --device emulator-5554 --sdk "$ANDROID_HOME"
+          python3 tools/check-release-codec.py --check-voice --device emulator-5554 --sdk "$ANDROID_HOME"
           fallback="$RUNNER_TEMP/ts3j-source-release.apk"
           reports="$RUNNER_TEMP/ts3j-source-reports"
           sha256sum -c "$reports/apk.sha256"
           pwsh -NoProfile -File ./tools/check-release-identity.ps1 -DeviceSerial emulator-5554 -SdkRoot "$ANDROID_HOME" -ApkPath "$fallback" | tee "$reports/art-identity.log"
-          python3 tools/check-release-codec.py --device emulator-5554 --sdk "$ANDROID_HOME" --apk "$fallback" | tee "$reports/art-opus.log"
+          python3 tools/check-release-codec.py --check-voice --device emulator-5554 --sdk "$ANDROID_HOME" --apk "$fallback" | tee "$reports/art-opus.log"
           ./gradlew :audio-opus:connectedDebugAndroidTest --max-workers=2 \
             -Pandroid.testInstrumentationRunnerArguments.notAnnotation=io.github.ts3mobile.audio.opus.ManualInstrumentation
           python3 - <<'PY'

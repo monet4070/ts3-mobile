@@ -14,7 +14,8 @@ internal class VoiceReceiveQueue(
 
     fun prepare(queued: QueuedFrame): PreparedFrame? {
         val payload = queued.frame.encodedData
-        if (payload.isEmpty() || payload.size > ReceivePolicy.MAX_PACKET_BYTES) {
+        if (payload.isEmpty()) return null
+        if (payload.size > ReceivePolicy.MAX_PACKET_BYTES) {
             budget.stats.invalidPackets.incrementAndGet()
             return null
         }
@@ -52,7 +53,6 @@ internal class VoiceReceiveQueue(
             return false
         }
         val payload = queued.frame.encodedData
-        if (payload.isEmpty()) return false
         if (recent[queued.frame.clientId]?.contains(queued.frame.packetId and 0xffff) == true) {
             budget.stats.duplicates.incrementAndGet()
             return false

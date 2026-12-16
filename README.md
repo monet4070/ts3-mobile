@@ -290,6 +290,10 @@ When investigating weak-network drops or Bluetooth issues without USB, open **Mo
 2. Disconnect cleanly afterward and choose **Copy** or **Save file** to export a redacted JSON report (persisted records remain exportable after reopening the app).
 3. Up to 120 samples (normally ~10 minutes) and 64 events are kept for each of the last three audio sessions, including receive/playback counters, redacted protocol timing buckets, and coarse route/network types—**no audio, server address, password, identity, or participant names are recorded**.
 
+If you are connected but cannot hear speech, check Diagnostics for repeated packet
+read errors or an unsupported codec. Expand the counters to see separate totals.
+Playback supports Opus Voice and Opus Music.
+
 See [User Guide — Offline audio diagnostics](docs/USER_GUIDE.md#offline-audio-diagnostics) for details.
 
 ## Data privacy and limits
@@ -331,6 +335,8 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 ```sh
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
+
+Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 

@@ -1,0 +1,8 @@
+{
+  "sourceCommit": "db57d60c989e399626aa16d921390f5033e6cdeb",
+  "version": "ts3mobile-1-voice.2",
+  "javaSources": 180,
+  "voicePatchSha256": "c8df3f6540ea6ce379d2adc5a14a914c4dfb0e111fd953925ca3f46fba1fb5aa",
+  "jarSha256": "1c426c3be5a024c5d2cfb0eb17cb6de34743d4eca325720297ccece1d336df3b",
+  "pomSha256": "1d3e937a8d9c240f15b6d8cb24d202b1f0f5dd9ca8824752fe863e2a73e480a8"
+}

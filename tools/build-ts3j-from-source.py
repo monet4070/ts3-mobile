@@ -16,7 +16,9 @@ import zipfile
 
 BASE = "db57d60c989e399626aa16d921390f5033e6cdeb"
 GROUP = "com.github.monet4070"
-VERSION = "ts3mobile-1"
+VERSION = "ts3mobile-1-voice.2"
+VOICE_PATCH = "0008-voice-packet-compat.patch"
+VOICE_PROBE = ("VoicePacketCompatProbe.java", "VoicePacketCompatProbe")
 MAVEN = "https://repo.maven.apache.org/maven2/"
 DEPS = {
     ("org.bouncycastle", "bcprov-jdk15on", "1.67"): "fa0041a36f9f20af3c6b8dbf6eb49a969e2c9cc029049d61acc526ba3247b3ef",
@@ -32,6 +34,7 @@ PERFORMANCE_CANDIDATES = {
     "statistics-queue": ("0003-statistics-minute-window.patch", "0005-statistics-queue.patch"),
     "monotonic-deadlines": ("0004-disabled-packet-logging.patch", "0006-monotonic-session-deadlines.patch"),
     "voice-on-demand": ("0007-on-demand-voice-sender.patch",),
+    "voice-packet-compat": (VOICE_PATCH,),
     "ts3mobile-2-candidate": (
         "0002-handshake-unsigned-width.patch",
         "0003-statistics-minute-window.patch",
@@ -39,6 +42,7 @@ PERFORMANCE_CANDIDATES = {
         "0005-statistics-queue.patch",
         "0006-monotonic-session-deadlines.patch",
         "0007-on-demand-voice-sender.patch",
+        VOICE_PATCH,
     ),
 }
 
@@ -48,11 +52,13 @@ PERFORMANCE_PROBES = {
     "statistics-queue": (("PacketStatisticsProbe.java", "PacketStatisticsProbe"),),
     "monotonic-deadlines": (("MonotonicDeadlinesProbe.java", "MonotonicDeadlinesProbe"),),
     "voice-on-demand": (("VoiceOnDemandProbe.java", "VoiceOnDemandProbe"),),
+    "voice-packet-compat": (VOICE_PROBE,),
     "ts3mobile-2-candidate": (
         ("UnsignedWidthProbe.java", "com.github.manevolent.ts3j.protocol.packet.handler.client.UnsignedWidthProbe"),
         ("PacketStatisticsProbe.java", "PacketStatisticsProbe"),
         ("MonotonicDeadlinesProbe.java", "MonotonicDeadlinesProbe"),
         ("VoiceOnDemandProbe.java", "VoiceOnDemandProbe"),
+        VOICE_PROBE,
     ),
 }
 
@@ -110,18 +116,36 @@ def write_artifact(root, classes, output):
     return artifact
 
 
+def verify_bundled(artifact, bundled):
+    # Compare the complete contents, independent of the ZIP compressor used by the host.
+    with zipfile.ZipFile(artifact) as rebuilt, zipfile.ZipFile(bundled) as shipped:
+        if sorted(rebuilt.namelist()) != sorted(shipped.namelist()):
+            raise RuntimeError("Bundled TS3j entry list differs from the source build")
+        for name in rebuilt.namelist():
+            if rebuilt.read(name) != shipped.read(name):
+                raise RuntimeError("Bundled TS3j differs from the source build: " + name)
+    if artifact.with_suffix(".pom").read_bytes() != bundled.with_suffix(".pom").read_bytes():
+        raise RuntimeError("Bundled TS3j POM differs from the source build")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fork", required=True, type=Path, help="Local Git checkout containing the pinned commit")
     parser.add_argument("--out", required=True, type=Path, help="Dedicated output Maven directory")
     parser.add_argument("--offline", action="store_true", help="Only accept verified Gradle-cached dependencies")
     variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--verify-bundled", action="store_true", help="Compare the production source build to the bundled dependency")
     variant.add_argument("--voice-timing", action="store_true", help="Apply the pinned UDP timing patch and run its loopback probe (QA only)")
     variant.add_argument("--handshake-width-fix", action="store_true", help="Build the isolated unsigned-width fix candidate and check its encoder")
     variant.add_argument("--performance-candidate", choices=PERFORMANCE_CANDIDATES,
                          help="Apply one reproducible series of mobile performance patches for local QA")
     args = parser.parse_args()
-    if (args.handshake_width_fix or args.performance_candidate) and args.out.exists():
+    bundled_repo = (Path(__file__).resolve().parents[1] / "libs/ts3j").resolve()
+    output = args.out.resolve()
+    if args.verify_bundled or args.voice_timing or args.handshake_width_fix or args.performance_candidate:
+        if output == bundled_repo or bundled_repo in output.parents:
+            parser.error("Use a separate output directory outside libs/ts3j for verification and QA")
+    if (args.verify_bundled or args.handshake_width_fix or args.performance_candidate) and args.out.exists():
         if not args.out.is_dir() or any(args.out.iterdir()):
             parser.error("The candidate requires a new or empty dedicated Maven output directory")
     cache = Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))) / "caches/modules-2/files-2.1"
@@ -131,6 +155,7 @@ def main():
     patch = patch_dir / "0001-voice-udp-timing.patch"
     width_patch = patch_dir / "0002-handshake-unsigned-width.patch"
     performance_patches = [patch_dir / name for name in PERFORMANCE_CANDIDATES.get(args.performance_candidate, ())]
+    voice_patch = patch_dir / VOICE_PATCH
     with tempfile.TemporaryDirectory(prefix="ts3j-source-") as temporary:
         root = Path(temporary)
         extract_sources(args.fork.resolve(), root)
@@ -138,8 +163,8 @@ def main():
             subprocess.run(["git", "apply", "--whitespace=error", patch], cwd=root, check=True)
         if args.handshake_width_fix:
             subprocess.run(["git", "apply", "--whitespace=error", width_patch], cwd=root, check=True)
-        for performance_patch in performance_patches:
-            subprocess.run(["git", "apply", "--whitespace=error", performance_patch], cwd=root, check=True)
+        for source_patch in dict.fromkeys([*performance_patches, voice_patch]):
+            subprocess.run(["git", "apply", "--whitespace=error", source_patch], cwd=root, check=True)
         dependencies = [dependency(coords, expected, cache, root, args.offline) for coords, expected in DEPS.items()]
         classes = root / "classes"
         classes.mkdir()
@@ -158,14 +183,18 @@ def main():
             probe = patch_dir / "UnsignedWidthProbe.java"
             subprocess.run([javac, "--release", "8", "-cp", classpath, "-d", root, probe], check=True)
             probe_class = "com.github.manevolent.ts3j.protocol.packet.handler.client.UnsignedWidthProbe"
-            subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True)
+            subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True, timeout=30)
         performance_probes = PERFORMANCE_PROBES.get(args.performance_candidate, ())
-        for probe_file, probe_class in performance_probes:
+        for probe_file, probe_class in dict.fromkeys([*performance_probes, VOICE_PROBE]):
             probe = patch_dir / probe_file
             subprocess.run([javac, "--release", "8", "-cp", classpath, "-d", root, probe], check=True)
-            subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True)
-        artifact = write_artifact(root, classes, args.out.resolve())
-    evidence = {"sourceCommit": BASE, "javaSources": len(sources), "jarSha256": sha(artifact.read_bytes())}
+            subprocess.run([java, "-cp", str(root) + os.pathsep + classpath, probe_class], check=True, timeout=30)
+        artifact = write_artifact(root, classes, output)
+    if args.verify_bundled:
+        verify_bundled(artifact, bundled_repo / artifact.relative_to(output))
+    evidence = {"sourceCommit": BASE, "version": VERSION, "javaSources": len(sources),
+                "voicePatchSha256": sha(voice_patch.read_bytes()), "jarSha256": sha(artifact.read_bytes()),
+                "pomSha256": sha(artifact.with_suffix(".pom").read_bytes())}
     if args.voice_timing:
         evidence["voiceTimingPatchSha256"] = sha(patch.read_bytes())
     if args.handshake_width_fix:
