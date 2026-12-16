@@ -63,6 +63,8 @@ internal enum class UiIcon(
     Poke(R.drawable.ic_poke),
     Away(R.drawable.ic_away),
     Star(R.drawable.ic_star),
+    Car(R.drawable.ic_lucide_car),
+    Bluetooth(R.drawable.ic_lucide_bluetooth),
 }
 
 @Composable

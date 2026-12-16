@@ -107,6 +107,7 @@ internal fun ConnectedContent(
 ) {
     ChatSessionState(chat) { conversations ->
         var selectedTab by rememberSaveable { mutableStateOf(SessionTab.CHANNELS) }
+        val (speakerTelemetry, telemetryNowMs) = rememberSpeakerTelemetry(state)
         LaunchedEffect(viewChannel) {
             if (viewChannel) {
                 selectedTab = SessionTab.CHANNELS
@@ -252,7 +253,7 @@ internal fun ConnectedContent(
                     onDisconnect = onDisconnect,
                     onPlaybackMutedChange = onPlaybackMutedChange,
                     onAudioRouteSelected = onAudioRouteSelected,
-                    compact = compactHeader || selectedTab == SessionTab.CHAT,
+                    compact = compactHeader || selectedTab == SessionTab.CHAT || selectedTab == SessionTab.CAR,
                     showSpeakers = selectedTab == SessionTab.CHANNELS && !recovering,
                     onParticipantMutedChange = onParticipantMutedChange,
                     onParticipantVolumeChange = onParticipantVolumeChange,
@@ -342,6 +343,24 @@ internal fun ConnectedContent(
                                         onPickChatImage,
                                     )
                                 }
+                            SessionTab.CAR ->
+                                if (recovering) {
+                                    Text(
+                                        stringResource(R.string.chat_recovering_lists),
+                                        modifier = Modifier.padding(16.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    CarModePanel(
+                                        state = state,
+                                        telemetry = speakerTelemetry,
+                                        nowMs = telemetryNowMs,
+                                        onAudioRouteSelected = onAudioRouteSelected,
+                                        onMicrophoneModeChanged = onMicrophoneModeChanged,
+                                        onPushToTalkChanged = onPushToTalkChanged,
+                                        onJoinChannel = onJoinChannel,
+                                    )
+                                }
                         }
                     }
                     val paused = state.microphonePausedForChannel && state.microphoneMode.requiresContinuousCapture
@@ -371,7 +390,7 @@ internal fun ConnectedContent(
                             talkPowerBlocked = talkPowerBlocked,
                             onOpenMicrophoneSettings = onOpenMicrophoneSettings,
                         )
-                    } else {
+                    } else if (selectedTab != SessionTab.CAR) {
                         MicrophoneControl(
                             mode = state.microphoneMode,
                             isTransmitting = state.isTransmitting,

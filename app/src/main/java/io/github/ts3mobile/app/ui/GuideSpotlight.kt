@@ -72,6 +72,7 @@ internal enum class GuideAnchor {
     DIAGNOSTIC_MARK,
     CHANNELS_TAB,
     CHAT_TAB,
+    CAR_TAB,
     SETTINGS_IDENTITY,
     SETTINGS_MICROPHONE,
     SETTINGS_PLAYBACK,
