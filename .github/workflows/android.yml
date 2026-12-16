@@ -125,7 +125,9 @@ jobs:
             exit "$result"
           }
           trap cleanup EXIT
-          "$ANDROID_HOME/emulator/emulator" -avd release-identity-api35 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -partition-size 2048 -memory 3072 -cores 2 > "$RUNNER_TEMP/release-identity-emulator.log" 2>&1 &
+          # Emulator 37.3.10 crashed with the legacy SwiftShader GLES driver even
+          # with guest Vulkan disabled. Use ANGLE for GLES on the headless runner.
+          "$ANDROID_HOME/emulator/emulator" -avd release-identity-api35 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle -feature -Vulkan -partition-size 2048 -memory 3072 -cores 2 > "$RUNNER_TEMP/release-identity-emulator.log" 2>&1 &
           emulator_pid=$!
           attached=false
           for attempt in $(seq 1 90); do
@@ -155,6 +157,7 @@ jobs:
             cat "$RUNNER_TEMP/release-identity-emulator.log"
             exit 1
           fi
+          sed -n -e '/Android emulator version/p' -e '/emuglConfig_init:/p' -e '/Graphics Adapter/p' "$RUNNER_TEMP/release-identity-emulator.log"
           adb -s emulator-5554 shell settings put global window_animation_scale 0
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
