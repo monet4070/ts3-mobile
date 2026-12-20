@@ -96,10 +96,48 @@ class SpeakerTelemetryTest {
     }
 
     @Test
+    fun resolveVoiceActivitySuppressesOwnTxWhenTalkPowerRequiredAndCountsOtherRemoteSpeakers() {
+        val snapshot =
+            SessionSnapshot(
+                channels = listOf(Ts3Channel(1, 0, 0, "Moderated", 3, false, true, neededTalkPower = 50)),
+                participants =
+                    listOf(
+                        Ts3Participant(1, 1, "Alex", false, false, false, talkPower = 0, uniqueIdentifier = "u-1"),
+                        Ts3Participant(2, 1, "Sam", false, false, false, uniqueIdentifier = "u-2"),
+                        Ts3Participant(3, 1, "Riley", true, false, false, uniqueIdentifier = "u-3"),
+                    ),
+                ownClientId = 1,
+            )
+        val state =
+            TeamSpeakServiceState(
+                status = ConnectionStatus(ConnectionPhase.CONNECTED),
+                isTransmitting = true,
+                activeSpeakerIds = setOf(2),
+                snapshot = snapshot,
+            )
+
+        val activity = resolveVoiceActivity(state, "Alex (Me)")
+        assertEquals(CarVoiceActivityKind.LIVE_RX, activity.kind)
+        assertEquals("Sam", activity.speakerName)
+        assertEquals(1, activity.otherSpeakers)
+    }
+
+    @Test
     fun formatCarTimerFormatsMinutesAndSeconds() {
         assertEquals("00:00", formatCarTimer(-5L))
         assertEquals("00:00", formatCarTimer(0L))
         assertEquals("00:08", formatCarTimer(8L))
         assertEquals("02:05", formatCarTimer(125L))
+    }
+
+    @Test
+    fun additionalSpeakersDoNotRestartThePrimaryTimerOrSplitNicknames() {
+        val first = SpeakerTelemetryState().advance(CarVoiceActivityKind.LIVE_RX, "Lee, Sam", 1000)
+        val together = first.advance(CarVoiceActivityKind.LIVE_RX, "Lee, Sam", 4000, others = 2)
+        assertEquals("Lee, Sam", together.currentSpeakerName)
+        assertEquals(2, together.otherSpeakers)
+        assertEquals(3L, together.activeDurationSeconds(4000))
+        assertNull(together.lastSpeakerName)
+        assertEquals(0, together.advance(CarVoiceActivityKind.STANDBY, null, 5000).otherSpeakers)
     }
 }

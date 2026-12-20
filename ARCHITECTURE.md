@@ -355,12 +355,21 @@ whose avatars open an inline quick-volume bar. Inside the sheet, `ChannelList`
 renders a refined classic TS3 tree (compact rows, vertical tree guide lines,
 `3.dp` terracotta accent bar + `Current` badge, icon-only join arrow, 48 dp
 poke targets); `ParticipantList` groups current vs. other channels with
-tap-to-expand volume; and `ChatPanel` renders borderless soft-tonal bubbles. `SessionTab.CAR` adds a
-`Car` destination after `Chat` hosting `CarModePanel`, which coordinates a quick
-channel switcher (`CarChannelPickerSheet`), Bluetooth/output route toggle, `SpeakerTelemetry`
-(`CarTelemetrySection` showing live TX/RX and last speaker), and `CarPttSection`/`CarPttPad`
-supporting Tap-to-Toggle and Hold-to-Talk while omitting the redundant
-bottom voice bar.
+tap-to-expand volume; and `ChatPanel` renders borderless soft-tonal bubbles.
+The overflow menu (`MainScreenMoreMenu`) opens `CarModeScreen`. Only the resumed
+screen holds the host view awake, restoring its previous value on pause or disposal.
+`CarModePanel` stacks the channel picker, speaker card and talk pad in portrait.
+Landscape swaps the two columns without changing reading order within a column.
+The side and trigger survive recreation, while `CarPress` belongs to one live
+channel visit and is released on focus loss, cancellation, rotation, opening a
+sheet or exit. A pending tap is cancelled if the channel visit, input context
+or intended action changes before release. Confirmation preserves a physical
+hold and the keyboard focus needed to stop. The pad waits for service
+confirmation before showing transmission.
+`SpeakerTelemetry` tracks the leading speaker, additional count and last turn
+with a clock scoped to the open screen. `CarOutputPicker` reuses service routes
+and requests explicit confirmation of a still-available selection before
+resuming after safety mute. Car mode does not select an audio profile.
 At the bottom of the sheet, `MicrophoneControl` and `CompactChatVoiceBar`
 render as a floating pill voice island (inline mode dropdown, hero PTT/status
 pill, and vertical `MicrophoneVolumeShortcut`) above minimalist bottom
@@ -553,7 +562,6 @@ from this project-specific decomposition policy.
 | `OpusMicrophoneCapture.kt` | Near 300 lines: capture lifecycle/worker glue; DSP assembly, gain, gate/onset and session queue now live in `MicrophoneCapturePipeline`, `MicrophoneFrameProcessor`, `VolumeGate`, `CaptureVoiceBuffer` | Keep lifecycle cohesive; extract AudioRecord construction if device-specific setup grows |
 | `Ts3jSessionClient.kt` | Above the boundary: connection, disconnect and bounded control checks. Voice forwarding lives in `Ts3jVoiceReceiver` and snapshot mapping in `Ts3jEventAdapter` | Keep per-socket voice state in the receiver |
 | `AudioDeviceRouter.kt` | Slightly above the boundary but still one cohesive routing responsibility | Extract device classification only if routing families or platform branches grow |
-| `SpeakerTelemetry.kt` | Slightly above the boundary (~305 lines): cohesive Car Mode voice-activity state machine, 1 s ticker, and `CarTelemetrySection` card | Extract `CarTelemetrySection` into a dedicated UI file if telemetry presentation or history grows |
 
 The audio upgrade has completed the narrow playback output-control extraction
 in phase A1, independently of the broader coordinator work.

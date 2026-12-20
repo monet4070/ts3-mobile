@@ -55,7 +55,6 @@ internal val SessionTab.guideEntry: GuideAnchor
             SessionTab.CHANNELS -> GuideAnchor.CHANNELS_TAB
             SessionTab.PARTICIPANTS -> GuideAnchor.USERS_TAB
             SessionTab.CHAT -> GuideAnchor.CHAT_TAB
-            SessionTab.CAR -> GuideAnchor.CAR_TAB
         }
 
 internal data class GuideStep(

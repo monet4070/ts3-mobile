@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,10 +39,26 @@ internal fun CarChannelPickerSheet(
     val joinableChannels = remember(channels) { channels.filter { ChannelSpacer.parse(it.name, it.parentId) == null } }
     val countsByChannel = remember(participants) { participants.groupingBy { it.channelId }.eachCount() }
     SessionSheet(stringResource(R.string.car_mode_switch_channel), onDismiss) {
+        if (joinableChannels.isEmpty()) {
+            Text(
+                stringResource(R.string.car_mode_no_channels),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            return@SessionSheet
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             joinableChannels.forEach { channel ->
                 val isCurrent = channel.id == currentChannelId
+                val isSwitchingTo = channel.id == switchingChannelId
                 val count = countsByChannel[channel.id] ?: 0
+                val trailingText =
+                    if (isSwitchingTo) {
+                        stringResource(R.string.car_mode_channel_switching)
+                    } else {
+                        pluralStringResource(R.plurals.car_mode_channel_online, count, count)
+                    }
                 Surface(
                     onClick = { onSelectChannel(channel) },
                     enabled = switchingChannelId == null || isCurrent,
@@ -51,7 +68,7 @@ internal fun CarChannelPickerSheet(
                     border =
                         BorderStroke(
                             if (isCurrent) 2.dp else 1.dp,
-                            if (isCurrent) CarRxActiveTerracotta else MaterialTheme.colorScheme.outlineVariant,
+                            if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         ),
                 ) {
                     Row(
@@ -82,8 +99,13 @@ internal fun CarChannelPickerSheet(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            stringResource(R.string.car_mode_channel_online, count),
-                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingText,
+                            color =
+                                if (isCurrent || isSwitchingTo) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
                         )
                     }

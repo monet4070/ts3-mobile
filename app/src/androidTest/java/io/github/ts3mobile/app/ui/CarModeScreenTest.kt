@@ -1,23 +1,32 @@
 package io.github.ts3mobile.app.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.audio.opus.AudioRouteKind
@@ -37,7 +46,12 @@ import org.junit.Test
 class CarModeScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun carTabAppearsAfterChatAndDisplaysTelemetryHistory() {
+    private fun openCarModeFromMoreMenu() {
+        rule.onNodeWithContentDescription("More options").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Car mode").performScrollTo().assertIsDisplayed().performClick()
+    }
+
+    @Test fun carModeOpensFromMoreMenuTracksTelemetryAndExitsBackToSession() {
         val fixture = UiFixture(connected = true)
         fixture.state.value =
             fixture.state.value.copy(
@@ -48,36 +62,42 @@ class CarModeScreenTest {
             )
         rule.setContent { fixture.Render() }
 
-        val chatBounds = rule.onNodeWithText("Chat").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val carBounds = rule.onNodeWithText("Car").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Car tab should appear after Chat", carBounds.left >= chatBounds.right)
+        // Car mode is in More options rather than adding a 4th bottom tab.
+        rule.onNodeWithText("Car").assertDoesNotExist()
+        openCarModeFromMoreMenu()
 
-        rule.onNodeWithText("Car").performClick()
         rule.onNodeWithTag("car_current_tx_card").assertIsDisplayed()
-        rule.onNodeWithText("STANDBY").assertIsDisplayed()
+        rule.onNodeWithText("Standby").assertIsDisplayed()
         rule.onNodeWithText("Channel clear").assertIsDisplayed()
+        rule.onNodeWithText("LIVE RX").assertDoesNotExist()
 
         rule.runOnIdle {
             fixture.state.value = fixture.state.value.copy(activeSpeakerIds = setOf(2))
         }
-        rule.onNodeWithText("TALKING").assertIsDisplayed()
+        rule.onNodeWithText("Speaking").assertIsDisplayed()
+        rule.onNodeWithText("LIVE RX").assertDoesNotExist()
         rule.onNodeWithText("Sam").assertIsDisplayed()
 
         rule.runOnIdle {
             fixture.state.value = fixture.state.value.copy(activeSpeakerIds = emptySet())
         }
         rule.onNodeWithText("Channel clear").assertIsDisplayed()
+        rule.onNodeWithText("LIVE RX").assertDoesNotExist()
         rule.onNode(hasText("Sam") and hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "car_last_tx_card")))
             .assertIsDisplayed()
 
         rule.runOnIdle {
             fixture.state.value = fixture.state.value.copy(isTransmitting = true)
         }
-        rule.onAllNodesWithText("LIVE TX")[0].assertIsDisplayed()
+        rule.onNodeWithText("Transmitting").assertIsDisplayed()
         rule.onNodeWithText("Alex (Me)").assertIsDisplayed()
+
+        rule.onNodeWithTag("car_mode_back").performClick()
+        rule.onNodeWithTag("car_current_tx_card").assertDoesNotExist()
+        rule.onNodeWithText("Channels").assertIsDisplayed()
     }
 
-    @Test fun tapToToggleAndHoldToTalkBothControlPtt() {
+    @Test fun tapToToggleAndHoldToTalkShowPreparingUntilConfirmedTransmitting() {
         val fixture = UiFixture(connected = true)
         fixture.state.value =
             fixture.state.value.copy(
@@ -88,56 +108,70 @@ class CarModeScreenTest {
                     ),
             )
         rule.setContent { fixture.Render() }
-        rule.onNodeWithText("Car").performClick()
+        openCarModeFromMoreMenu()
+        rule.runOnIdle { fixture.transmission.clear() }
 
+        rule.onNodeWithTag("car_ptt_pad").assertIsDisplayed()
         rule.onNodeWithText("Tap to talk").assertIsDisplayed()
         rule.onNodeWithTag("car_ptt_pad").performClick()
         rule.runOnIdle {
             assertEquals(MicrophoneMode.PUSH_TO_TALK, fixture.state.value.microphoneMode)
             assertEquals(listOf(true), fixture.transmission)
         }
+        rule.onNodeWithText("Transmitting").assertDoesNotExist()
+        rule.onNodeWithText("Opening microphone…").assertIsDisplayed()
+
+        rule.runOnIdle { fixture.state.value = fixture.state.value.copy(isTransmitting = true) }
         rule.onNodeWithText("Transmitting").assertIsDisplayed()
+        rule.onNodeWithText("Tap to stop").assertIsDisplayed()
 
         rule.onNodeWithTag("car_ptt_pad").performClick()
-        rule.runOnIdle { assertEquals(listOf(true, false), fixture.transmission) }
+        rule.runOnIdle {
+            assertEquals(listOf(true, false), fixture.transmission)
+            fixture.state.value = fixture.state.value.copy(isTransmitting = false)
+        }
         rule.onNodeWithText("Tap to talk").assertIsDisplayed()
 
+        rule.onNodeWithTag("car_trigger").performClick()
         rule.onNodeWithTag("car_mode_hold").performClick()
         rule.onNodeWithText("Hold to talk").assertIsDisplayed()
-        rule.onNodeWithTag("car_ptt_pad").performTouchInput {
-            down(center)
-        }
+        rule.onNodeWithTag("car_ptt_pad").performTouchInput { down(center) }
         rule.runOnIdle { assertEquals(listOf(true, false, true), fixture.transmission) }
-        rule.onNodeWithTag("car_ptt_pad").performTouchInput {
-            up()
-        }
+        rule.onNodeWithText("Transmitting").assertDoesNotExist()
+        rule.runOnIdle { fixture.state.value = fixture.state.value.copy(isTransmitting = true) }
+        rule.onNodeWithText("Transmitting").assertIsDisplayed()
+        rule.onNodeWithText("Release to stop").assertIsDisplayed()
+        rule.onNodeWithTag("car_ptt_pad").performTouchInput { up() }
         rule.runOnIdle { assertEquals(listOf(true, false, true, false), fixture.transmission) }
     }
 
     @Test fun channelOptionsSwitchOpenAndProtectedChannels() {
         val fixture = UiFixture(connected = true)
         rule.setContent { fixture.Render() }
-        rule.onNodeWithText("Car").performClick()
+        openCarModeFromMoreMenu()
 
         rule.onNodeWithTag("car_channel_switcher").performClick()
         rule.onNodeWithText("Switch Channel").assertIsDisplayed()
-        rule.onNodeWithText("# Design studio").assertIsDisplayed().performClick()
+        rule.onNodeWithText("# Design studio").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(2 to ""), fixture.joins) }
 
         rule.onNodeWithTag("car_channel_switcher").performClick()
-        rule.onNodeWithText("# Private room").performClick()
-        rule.onNodeWithText("Channel password").performTextInput("car-secret")
+        rule.onNodeWithText("# Private room").performScrollTo().performClick()
+        rule.onNodeWithText("Channel password").performClick().performTextInput("car-secret")
+        rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).assertHeightIsAtLeast(48.dp)
+        rule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).assertIsDisplayed()
         rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(listOf(2 to "", 3 to "car-secret"), fixture.joins) }
     }
 
-    @Test fun bluetoothToggleSwitchesBetweenBluetoothAndSpeakerRoute() {
+    @Test fun bluetoothAndPlaybackMuteControlsWorkAndTalkPowerBlocksPtt() {
         val routes =
             listOf(
                 AudioRouteOption(SYSTEM_AUDIO_ROUTE_ID, AudioRouteKind.SYSTEM),
                 AudioRouteOption(10, AudioRouteKind.SPEAKER),
                 AudioRouteOption(20, AudioRouteKind.BLUETOOTH, deviceName = "Car Audio"),
             )
+        val pttEvents = mutableListOf<Boolean>()
         var serviceState by mutableStateOf(
             TeamSpeakServiceState(
                 status = ConnectionStatus(ConnectionPhase.CONNECTED),
@@ -145,34 +179,47 @@ class CarModeScreenTest {
                 audioRouting = AudioRoutingState(routes = routes, selectedRouteId = 10),
                 snapshot =
                     SessionSnapshot(
-                        channels = listOf(Ts3Channel(1, 0, 0, "Squad Alpha", 1, false, true)),
-                        participants = listOf(Ts3Participant(1, 1, "Alex", false, false, false, uniqueIdentifier = "u-1")),
+                        channels = listOf(Ts3Channel(1, 0, 0, "Squad Alpha", 1, false, true, neededTalkPower = 50)),
+                        participants =
+                            listOf(
+                                Ts3Participant(1, 1, "Alex", false, false, false, talkPower = 0, uniqueIdentifier = "u-1"),
+                            ),
                         ownClientId = 1,
                     ),
             ),
         )
         rule.setContent {
-            TestVerifiedFileTheme(darkTheme = false) {
-                ConnectedContent(
-                    state = serviceState,
-                    onDisconnect = {},
-                    onPlaybackMutedChange = {},
-                    onParticipantMutedChange = { _, _ -> },
-                    onParticipantVolumeChange = { _, _ -> },
-                    onAudioRouteSelected = { routeId ->
-                        serviceState = serviceState.copy(audioRouting = serviceState.audioRouting.copy(selectedRouteId = routeId))
-                    },
-                    onMicrophoneModeChanged = {},
-                    onPushToTalkChanged = {},
-                    onJoinChannel = { _, _ -> },
-                )
+            TestVerifiedFileTheme(darkTheme = true) {
+                Box(Modifier.width(320.dp).height(640.dp)) {
+                    CarModeScreen(
+                        state = serviceState,
+                        telemetry = SpeakerTelemetryState(),
+                        onBack = {},
+                        onPlaybackMutedChange = { muted -> serviceState = serviceState.copy(playbackMuted = muted) },
+                        onAudioRouteSelected = { routeId ->
+                            serviceState = serviceState.copy(audioRouting = serviceState.audioRouting.copy(selectedRouteId = routeId))
+                        },
+                        onMicrophoneModeChanged = {},
+                        onPushToTalkChanged = { pttEvents += it },
+                        onJoinChannel = { _, _ -> },
+                    )
+                }
             }
         }
 
-        rule.onNodeWithText("Car").performClick()
-        rule.onNodeWithTag("car_bluetooth_toggle").assert(hasText("Speaker")).performClick()
+        rule.onNodeWithTag("car_bluetooth_toggle").performClick()
+        rule.onNodeWithTag("car_route_20").performClick()
         rule.runOnIdle { assertEquals(20, serviceState.audioRouting.selectedRouteId) }
-        rule.onNodeWithTag("car_bluetooth_toggle").assert(hasText("Bluetooth")).performClick()
+        rule.onNodeWithTag("car_bluetooth_toggle").performClick()
+        rule.onNodeWithTag("car_route_10").performClick()
         rule.runOnIdle { assertEquals(10, serviceState.audioRouting.selectedRouteId) }
+
+        rule.onNodeWithTag("car_playback_mute").performClick()
+        rule.runOnIdle { assertTrue(serviceState.playbackMuted) }
+
+        rule.onNodeWithTag("car_ptt_pad").assertIsNotEnabled()
+        rule.onNodeWithText(rule.activity.getString(R.string.microphone_talk_power_required)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_blocked_subtitle)).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(pttEvents.isEmpty()) }
     }
 }
