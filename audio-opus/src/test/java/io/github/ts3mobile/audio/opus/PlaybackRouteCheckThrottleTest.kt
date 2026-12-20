@@ -9,38 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackRouteCheckThrottleTest {
-    @Test fun bluetoothApprovalIsReusedForWritesWithinATickAndCallbacksBypassTheCache() {
-        val guard = BluetoothPlaybackGuard().apply { select(7, requireBluetooth = true) }
-        var nowMs = 0L
-        var deviceReads = 0
-        var deviceType = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-        var volume = 0f
-        val controller =
-            PlaybackRouteController(
-                routeGuard = guard,
-                clockMs = { nowMs },
-                readRoutedDeviceType = {
-                    deviceReads++
-                    deviceType
-                },
-                setTrackVolume = { volume = it },
-                onUnsafeRoute = {},
-            )
-        repeat(100) { tick ->
-            nowMs = tick * 10L
-            assertTrue(controller.isRouteReady())
-            nowMs += 3
-            repeat(4) { assertEquals(480, controller.writeGuarded { 480 }) }
-        }
-        assertEquals(100, deviceReads)
-        assertEquals(1f, volume)
-        deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        assertFalse(controller.onRoutingChanged())
-        assertEquals(101, deviceReads)
-        assertEquals(0f, volume)
-        assertEquals(0, controller.writeGuarded { error("must not write after a Bluetooth route change") })
-    }
-
     @Test fun automaticRouteDiscoveringBluetoothSilencesTheOldTrackBeforeRequestingUpgrade() {
         val guard = BluetoothPlaybackGuard()
         var deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER

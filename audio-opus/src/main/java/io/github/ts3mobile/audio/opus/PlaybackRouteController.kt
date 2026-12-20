@@ -19,7 +19,10 @@ internal class PlaybackRouteController(
     private val routeThrottle: PlaybackRouteCheckThrottle = PlaybackRouteCheckThrottle(),
     private val upgradeOnBluetooth: Boolean = false,
 ) {
+    private enum class Check { READINESS, WRITE, CALLBACK }
+
     private var silenced = false
+    private var writeStarted = false
 
     @Volatile
     var isClosed = false
@@ -39,12 +42,9 @@ internal class PlaybackRouteController(
         synchronized(lock) { applyVolumeLocked(0f) }
     }
 
-    fun isRouteReady(): Boolean = checkRoute(forceCheck = false)
+    fun isRouteReady(): Boolean = checkRoute(Check.READINESS)
 
-    fun onRoutingChanged(): Boolean {
-        synchronized(lock) { routeThrottle.invalidate() }
-        return checkRoute(forceCheck = true)
-    }
+    fun onRoutingChanged(): Boolean = checkRoute(Check.CALLBACK)
 
     fun invalidateForPreferredDevice() {
         synchronized(lock) { routeThrottle.invalidate() }
@@ -64,7 +64,7 @@ internal class PlaybackRouteController(
         var unsafeRoute = false
         val written =
             synchronized(lock) {
-                val decision = evaluateIfDueLocked(clockMs(), forceCheck = false)
+                val decision = evaluateIfDueLocked(clockMs(), Check.WRITE)
                 if (decision == PlaybackRouteDecision.ALLOW) {
                     writeSamples()
                 } else {
@@ -108,10 +108,10 @@ internal class PlaybackRouteController(
         }
     }
 
-    private fun checkRoute(forceCheck: Boolean): Boolean {
+    private fun checkRoute(check: Check): Boolean {
         val decision =
             synchronized(lock) {
-                evaluateIfDueLocked(clockMs(), forceCheck = forceCheck)
+                evaluateIfDueLocked(clockMs(), check)
             }
         if (decision == PlaybackRouteDecision.MUTE) onUnsafeRoute()
         return decision == PlaybackRouteDecision.ALLOW
@@ -119,13 +119,16 @@ internal class PlaybackRouteController(
 
     private fun evaluateIfDueLocked(
         nowMs: Long,
-        forceCheck: Boolean,
+        check: Check,
     ): PlaybackRouteDecision {
         if (isClosed || silenced) return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
-        val routeIntervalMs = if (routeGuard.requiresLiveRouteCheck()) LIVE_ROUTE_REUSE_MS else null
-        if (!forceCheck && routeGuard.revision() == routeRevision && !routeThrottle.shouldCheck(nowMs, routeIntervalMs)) {
-            return PlaybackRouteDecision.ALLOW
-        }
+        if (check == Check.CALLBACK) routeThrottle.invalidate()
+        val live = routeGuard.requiresLiveRouteCheck()
+        val due = routeGuard.revision() != routeRevision || routeThrottle.shouldCheck(nowMs, if (live) LIVE_ROUTE_REUSE_MS else null)
+        // A partial write or prefill can cross a device change before Android sends a callback.
+        if (check == Check.WRITE) writeStarted = true
+        val verifyWrite = live && check == Check.WRITE
+        if (!due && !verifyWrite) return PlaybackRouteDecision.ALLOW
         val deviceType = readRoutedDeviceType()
         val kind = deviceType?.let(AudioRouteDevices::routeKindForDeviceType)
         routedKind = kind
@@ -133,6 +136,12 @@ internal class PlaybackRouteController(
         val waitStarted = bluetoothWaitStartedAt
         val timedOut = waitStarted != null && nowMs - waitStarted >= BLUETOOTH_ROUTE_TIMEOUT_MS
         val decision = routeGuard.evaluate(kind, routeRevision, timedOut, deviceType == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        // An interrupted timeline may contain a partially written frame. Keep it muted until
+        // PlaybackSession retires it, even if the route recovers before the next worker tick.
+        // A concrete fallback must still reach the MUTE branch below.
+        if (writeStarted && waitStarted != null && decision == PlaybackRouteDecision.ALLOW) {
+            return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
+        }
         if (decision == PlaybackRouteDecision.ALLOW && upgradeOnBluetooth && kind == AudioRouteKind.BLUETOOTH &&
             routeGuard.expectsBluetooth()
         ) {
@@ -145,7 +154,8 @@ internal class PlaybackRouteController(
         return decision.also {
             val allowed = decision == PlaybackRouteDecision.ALLOW
             if (decision == PlaybackRouteDecision.MUTE) silenced = true
-            routeThrottle.record(allowed, nowMs)
+            // An extra write check must not defer the next readiness check during drain.
+            if (due || !allowed) routeThrottle.record(allowed, nowMs)
             bluetoothWaitStartedAt = if (decision == PlaybackRouteDecision.WAIT_FOR_BLUETOOTH) waitStarted ?: nowMs else null
             applyVolumeLocked(if (allowed) 1f else 0f)
             stats?.confirmOutputDevice(if (allowed) actualAudioDevice(deviceType) else null)
@@ -162,7 +172,7 @@ internal class PlaybackRouteController(
     private companion object {
         const val BLUETOOTH_ROUTE_TIMEOUT_MS = 5_000L
 
-        // Reuse approval for writes in the same tick, with a fresh check on the next normal tick.
+        // Only readiness probes may reuse an approval on protected or automatic routes.
         const val LIVE_ROUTE_REUSE_MS = 8L
     }
 }

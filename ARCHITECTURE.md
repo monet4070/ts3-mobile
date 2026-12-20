@@ -878,9 +878,13 @@ effective buffer size before triggering output recovery. When both are known, th
 minimum is the effective threshold. Android 8–11 use a smaller
 effective buffer until the head starts moving. The system route can promote a low-latency track after detecting
 Bluetooth. The route controller mutes the old track immediately and the worker
-recreates it without invalidating capture. Bluetooth and system-route writes
-reuse an approval for up to 8 ms, with an immediate check on a route callback
-or generation change. `-PbluetoothStandardOutputExperiment=false` restores the
+recreates it without invalidating capture. Bluetooth and automatic system routes
+check the current output before each write, including retries and startup fill.
+Only readiness probes on these routes may reuse an approval for up to 8 ms.
+Callbacks and generation changes still force a fresh check. If the route becomes
+unknown during a write sequence, that track stays muted until the worker discards
+its pending samples. Initial Bluetooth confirmation can still wait up to five seconds.
+`-PbluetoothStandardOutputExperiment=false` restores the
 original Bluetooth track profile for device comparison.
 
 On Android 8–11, the legacy SCO request flag and sticky connection state gate
