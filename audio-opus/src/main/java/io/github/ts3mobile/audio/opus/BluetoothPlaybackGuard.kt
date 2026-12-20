@@ -1,5 +1,12 @@
 package io.github.ts3mobile.audio.opus
 
+import android.media.AudioDeviceInfo
+
+/** One live output observation. Port IDs are local to the current connection. */
+internal class RoutedOutput(val type: Int, val id: Int) {
+    val kind = AudioRouteDevices.routeKindForDeviceType(type)
+}
+
 internal enum class PlaybackRouteDecision { ALLOW, WAIT_FOR_BLUETOOTH, MUTE }
 
 /** Shared across talkspurts, so recreating an AudioTrack cannot bypass protection. */
@@ -53,13 +60,15 @@ internal class BluetoothPlaybackGuard {
 
     @Synchronized
     fun evaluate(
-        actual: AudioRouteKind?,
+        actual: RoutedOutput?,
         revision: Long = generation,
         timedOut: Boolean = false,
-        actualBluetoothCall: Boolean = false,
     ): PlaybackRouteDecision {
         if (revision != generation) return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
-        if (actual == AudioRouteKind.BLUETOOTH && (!bluetoothCall || actualBluetoothCall)) {
+        val matchesPort = !required || routeId == SYSTEM_AUDIO_ROUTE_ID || actual?.id == routeId
+        if (actual?.kind == AudioRouteKind.BLUETOOTH && matchesPort &&
+            (!bluetoothCall || actual.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        ) {
             if (required || routeId == SYSTEM_AUDIO_ROUTE_ID) bluetoothSeen = true
             return PlaybackRouteDecision.ALLOW
         }

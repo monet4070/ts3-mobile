@@ -36,6 +36,7 @@ internal class AndroidPlaybackOutput(
     override val keepBluetoothMediaWarm: Boolean get() = profile == PlaybackOutputProfile.BLUETOOTH && !bluetoothCall
     override val bufferSizeFrames: Int get() = track.bufferSizeInFrames
     override val requiresBluetoothUpgrade: Boolean get() = routeController.requiresBluetoothUpgrade
+    private var lastOutput: RoutedOutput? = null
     private var reportedUnderruns = 0
     private var performanceModeObserved = false
 
@@ -75,7 +76,7 @@ internal class AndroidPlaybackOutput(
                 routeGuard = routeGuard,
                 lock = outputLock,
                 clockMs = SystemClock::elapsedRealtime,
-                readRoutedDeviceType = { track.routedDevice?.type },
+                readRoutedDevice = ::readRoutedDevice,
                 setTrackVolume = { volume -> track.setVolume(volume) },
                 onUnsafeRoute = { onUnsafeRoute(this) },
                 stats = stats,
@@ -87,21 +88,26 @@ internal class AndroidPlaybackOutput(
             setPreferredDevice(preferredDevice)
             routeController.initializeVolume()
             routingListener =
-                AudioRouting.OnRoutingChangedListener { routing ->
-                    routeController.onRoutingChanged()
-                    if (requiresBluetoothUpgrade) return@OnRoutingChangedListener
-                    val deviceId = routing.routedDevice?.id
-                    if (deviceId != null) {
-                        val previous = routedDeviceId
-                        routedDeviceId = deviceId
-                        if (previous != null && previous != deviceId) onRoutingChanged(this)
-                    }
+                AudioRouting.OnRoutingChangedListener {
+                    // A rejected port must not restart the initial wait or supersede a safety mute.
+                    val deviceId = routeController.onRoutingChanged() ?: return@OnRoutingChangedListener
+                    val previous = routedDeviceId
+                    routedDeviceId = deviceId
+                    if (previous != null && previous != deviceId) onRoutingChanged(this)
                 }
             track.addOnRoutingChangedListener(routingListener, Handler(Looper.getMainLooper()))
         } catch (error: RuntimeException) {
             track.release()
             throw error
         }
+    }
+
+    // Called under outputLock. Always query the track, reusing only the immutable snapshot.
+    private fun readRoutedDevice(): RoutedOutput? {
+        val device = track.routedDevice ?: return null
+        val previous = lastOutput
+        if (previous != null && previous.id == device.id && previous.type == device.type) return previous
+        return RoutedOutput(device.type, device.id).also { lastOutput = it }
     }
 
     override val playbackHead: Long

@@ -880,6 +880,11 @@ effective buffer until the head starts moving. The system route can promote a lo
 Bluetooth. The route controller mutes the old track immediately and the worker
 recreates it without invalidating capture. Bluetooth and automatic system routes
 check the current output before each write, including retries and startup fill.
+An explicit Bluetooth selection also requires the live output port ID to match
+the selected ID. Type and ID come from the same routed device observation. An
+unconfirmed track waits silently for the selected port. Once confirmed, a different
+port triggers safety mute even if both devices use the same Bluetooth profile.
+System routing does not pin a port. IDs are transient and never persisted.
 Only readiness probes on these routes may reuse an approval for up to 8 ms.
 Callbacks and generation changes still force a fresh check. If the route becomes
 unknown during a write sequence, that track stays muted until the worker discards

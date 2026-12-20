@@ -1,7 +1,5 @@
 package io.github.ts3mobile.audio.opus
 
-import android.media.AudioDeviceInfo
-
 /**
  * Owns output route validation, bluetooth wait/safety mute enforcement, volume deduplication,
  * and steady-state polling throttling shared cleanly across [PlaybackOutput.routeReady] and writes.
@@ -11,7 +9,7 @@ internal class PlaybackRouteController(
     private val routeRevision: Long = routeGuard.revision(),
     private val lock: Any = Any(),
     private val clockMs: () -> Long,
-    private val readRoutedDeviceType: () -> Int?,
+    private val readRoutedDevice: () -> RoutedOutput?,
     private val setTrackVolume: (Float) -> Unit,
     private val onUnsafeRoute: () -> Unit,
     private val stats: ReceiveStats? = null,
@@ -35,16 +33,30 @@ internal class PlaybackRouteController(
         private set
 
     @Volatile
-    var routedKind: AudioRouteKind? = null
-        private set
+    private var observedOutput: RoutedOutput? = null
+    val routedKind: AudioRouteKind? get() = observedOutput?.kind
 
     fun initializeVolume() {
         synchronized(lock) { applyVolumeLocked(0f) }
     }
 
-    fun isRouteReady(): Boolean = checkRoute(Check.READINESS)
+    fun isRouteReady(): Boolean {
+        val decision = synchronized(lock) { evaluateIfDueLocked(clockMs(), Check.READINESS) }
+        if (decision == PlaybackRouteDecision.MUTE) onUnsafeRoute()
+        return decision == PlaybackRouteDecision.ALLOW
+    }
 
-    fun onRoutingChanged(): Boolean = checkRoute(Check.CALLBACK)
+    /** Return only the port approved by this callback, without a second platform query. */
+    fun onRoutingChanged(): Int? {
+        val decision: PlaybackRouteDecision
+        val port: Int?
+        synchronized(lock) {
+            decision = evaluateIfDueLocked(clockMs(), Check.CALLBACK)
+            port = observedOutput?.id
+        }
+        if (decision == PlaybackRouteDecision.MUTE) onUnsafeRoute()
+        return if (decision == PlaybackRouteDecision.ALLOW) port else null
+    }
 
     fun invalidateForPreferredDevice() {
         synchronized(lock) { routeThrottle.invalidate() }
@@ -101,20 +113,11 @@ internal class PlaybackRouteController(
             } finally {
                 release()
                 isClosed = true
-                routedKind = null
+                observedOutput = null
                 stats?.observeRoute(null)
                 stats?.confirmOutputDevice(null)
             }
         }
-    }
-
-    private fun checkRoute(check: Check): Boolean {
-        val decision =
-            synchronized(lock) {
-                evaluateIfDueLocked(clockMs(), check)
-            }
-        if (decision == PlaybackRouteDecision.MUTE) onUnsafeRoute()
-        return decision == PlaybackRouteDecision.ALLOW
     }
 
     private fun evaluateIfDueLocked(
@@ -129,13 +132,13 @@ internal class PlaybackRouteController(
         if (check == Check.WRITE) writeStarted = true
         val verifyWrite = live && check == Check.WRITE
         if (!due && !verifyWrite) return PlaybackRouteDecision.ALLOW
-        val deviceType = readRoutedDeviceType()
-        val kind = deviceType?.let(AudioRouteDevices::routeKindForDeviceType)
-        routedKind = kind
+        val output = readRoutedDevice()
+        val kind = output?.kind
+        observedOutput = output
         stats?.observeRoute(kind)
         val waitStarted = bluetoothWaitStartedAt
         val timedOut = waitStarted != null && nowMs - waitStarted >= BLUETOOTH_ROUTE_TIMEOUT_MS
-        val decision = routeGuard.evaluate(kind, routeRevision, timedOut, deviceType == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        val decision = routeGuard.evaluate(output, routeRevision, timedOut)
         // An interrupted timeline may contain a partially written frame. Keep it muted until
         // PlaybackSession retires it, even if the route recovers before the next worker tick.
         // A concrete fallback must still reach the MUTE branch below.
@@ -158,7 +161,7 @@ internal class PlaybackRouteController(
             if (due || !allowed) routeThrottle.record(allowed, nowMs)
             bluetoothWaitStartedAt = if (decision == PlaybackRouteDecision.WAIT_FOR_BLUETOOTH) waitStarted ?: nowMs else null
             applyVolumeLocked(if (allowed) 1f else 0f)
-            stats?.confirmOutputDevice(if (allowed) actualAudioDevice(deviceType) else null)
+            stats?.confirmOutputDevice(if (allowed) actualAudioDevice(output?.type) else null)
             if (allowed && kind != null) onAllowedRouteObserved(kind)
         }
     }

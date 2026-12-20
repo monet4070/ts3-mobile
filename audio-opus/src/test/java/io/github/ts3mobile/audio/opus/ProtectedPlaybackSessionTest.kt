@@ -36,7 +36,7 @@ class ProtectedPlaybackSessionTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { device },
+                readRoutedDevice = { device?.let { RoutedOutput(it, 7) } },
                 setTrackVolume = {},
                 onUnsafeRoute = { muted = true },
             )

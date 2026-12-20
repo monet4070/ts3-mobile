@@ -3,6 +3,7 @@ package io.github.ts3mobile.audio.opus
 import android.media.AudioDeviceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,9 +32,9 @@ class ProtectedPlaybackWriteTest {
                 routeGuard = guard,
                 lock = lock,
                 clockMs = { now },
-                readRoutedDeviceType = {
+                readRoutedDevice = {
                     reads++
-                    type
+                    type?.let { RoutedOutput(it, 7) }
                 },
                 setTrackVolume = volumes::add,
                 onUnsafeRoute = {
@@ -66,7 +67,7 @@ class ProtectedPlaybackWriteTest {
                         val row = "$route,$delay,$prior,$fallback,$written,${f.unsafe},${f.volumes.last()}"
                         println("GUARD $row")
                         if (written != 0 || f.writes != before || f.unsafe != 1 || f.volumes.last() != 0f) failures += row
-                        assertFalse(f.output.onRoutingChanged())
+                        assertNull(f.output.onRoutingChanged())
                         assertEquals(1, f.unsafe)
                         assertEquals(0, f.write())
                     }
@@ -82,16 +83,16 @@ class ProtectedPlaybackWriteTest {
             assertTrue(f.output.isRouteReady())
             assertEquals(137, f.write(137))
             f.type = null
-            assertFalse(f.output.onRoutingChanged())
+            assertNull(f.output.onRoutingChanged())
             f.type = route.type
-            assertFalse(f.output.onRoutingChanged())
+            assertNull(f.output.onRoutingChanged())
             assertFalse(f.output.isRouteReady())
             assertEquals(0, f.write(343))
             assertEquals(1, f.writes)
             assertEquals(0, f.unsafe)
             assertEquals(listOf(0f, 1f, 0f), f.volumes)
             f.type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            assertFalse(f.output.onRoutingChanged())
+            assertNull(f.output.onRoutingChanged())
             assertEquals(1, f.unsafe)
         }
     }
@@ -173,7 +174,7 @@ class ProtectedPlaybackWriteTest {
                 assertEquals(100 * count, f.writes)
                 assertEquals(100 * (1 + count), f.reads)
                 f.type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                assertFalse(f.output.onRoutingChanged())
+                assertNull(f.output.onRoutingChanged())
                 assertEquals(100 * (1 + count) + 1, f.reads)
                 assertEquals(0f, f.volumes.last())
                 assertEquals(0, f.write())

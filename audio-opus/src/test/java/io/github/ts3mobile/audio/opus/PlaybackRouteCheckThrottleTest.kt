@@ -5,6 +5,7 @@ import io.github.ts3mobile.protocol.VoiceCodec
 import io.github.ts3mobile.protocol.VoiceFrame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +19,7 @@ class PlaybackRouteCheckThrottleTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { deviceType },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
                 setTrackVolume = volumes::add,
                 onUnsafeRoute = { error("upgrade must not latch safety mute") },
                 upgradeOnBluetooth = true,
@@ -68,9 +69,9 @@ class PlaybackRouteCheckThrottleTest {
                         PlaybackRouteController(
                             routeGuard = guard,
                             clockMs = { nowMs },
-                            readRoutedDeviceType = {
+                            readRoutedDevice = {
                                 deviceReads++
-                                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                                RoutedOutput(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1)
                             },
                             setTrackVolume = { recordedVolumes += it },
                             onUnsafeRoute = {},
@@ -113,7 +114,7 @@ class PlaybackRouteCheckThrottleTest {
                     PlaybackRouteController(
                         routeGuard = guard,
                         clockMs = { nowMs },
-                        readRoutedDeviceType = { deviceType },
+                        readRoutedDevice = { RoutedOutput(deviceType, 7) },
                         setTrackVolume = { recordedVolumes += it },
                         onUnsafeRoute = { unsafeCallbacks++ },
                     )
@@ -133,7 +134,7 @@ class PlaybackRouteCheckThrottleTest {
             // Inside the 250ms throttle window, Bluetooth drops to built-in speaker and OnRoutingChangedListener fires.
             nowMs = 100L
             deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            assertFalse(controller.onRoutingChanged())
+            assertNull(controller.onRoutingChanged())
 
             assertEquals(1, unsafeCallbacks)
             assertEquals(0f, recordedVolumes.last())
@@ -156,7 +157,7 @@ class PlaybackRouteCheckThrottleTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                readRoutedDevice = { RoutedOutput(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1) },
                 setTrackVolume = { recordedVolumes += it },
                 onUnsafeRoute = {},
             )
@@ -190,7 +191,7 @@ class PlaybackRouteCheckThrottleTest {
                         PlaybackRouteController(
                             routeGuard = guard,
                             clockMs = { nowMs },
-                            readRoutedDeviceType = { deviceType },
+                            readRoutedDevice = { RoutedOutput(deviceType, 7) },
                             setTrackVolume = { recordedVolumes += it },
                             onUnsafeRoute = { unsafeCallbacks++ },
                         ),
@@ -230,7 +231,7 @@ class PlaybackRouteCheckThrottleTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { midTickDevice },
+                readRoutedDevice = { RoutedOutput(midTickDevice, 7) },
                 setTrackVolume = { midTickVolumes += it },
                 onUnsafeRoute = { midTickUnsafe++ },
             )
@@ -256,7 +257,7 @@ class PlaybackRouteCheckThrottleTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { deviceType },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
                 setTrackVolume = { recordedVolumes += it },
                 onUnsafeRoute = { unsafeCallbacks++ },
             )
@@ -284,7 +285,7 @@ class PlaybackRouteCheckThrottleTest {
             PlaybackRouteController(
                 routeGuard = guard,
                 clockMs = { nowMs },
-                readRoutedDeviceType = { deviceType },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
                 setTrackVolume = { recordedVolumes += it },
                 onUnsafeRoute = { unsafeCallbacks++ },
             )
