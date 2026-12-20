@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.ts3mobile.app.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -90,10 +91,10 @@ class CarPttInputTest {
         render()
         pad.performClick()
         rule.runOnIdle { state = connected.copy(isTransmitting = true) }
-        rule.onNodeWithText("Tap to stop").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_tap_stop_subtitle)).assertIsDisplayed()
         pad.performTouchInput { down(center) }
         rule.runOnIdle { state = connected }
-        rule.onNodeWithText("Tap to talk").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_tap_title)).assertIsDisplayed()
         pad.performTouchInput { up() }
         rule.runOnIdle { assertEquals(listOf(true, false), events) }
     }
@@ -106,7 +107,7 @@ class CarPttInputTest {
         rule.runOnIdle { assertEquals(listOf(true), events) }
         pad.performTouchInput { down(center) }
         rule.runOnIdle { state = connected.copy(isTransmitting = true) }
-        rule.onNodeWithText("Tap to stop").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_tap_stop_subtitle)).assertIsDisplayed()
         pad.performTouchInput { up() }
         rule.runOnIdle { assertEquals(listOf(true, false), events) }
     }

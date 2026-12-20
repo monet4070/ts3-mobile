@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
+import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.audio.opus.AudioRouteKind
 import io.github.ts3mobile.audio.opus.AudioRouteOption
@@ -196,12 +197,12 @@ class CarModeSafetyTest {
         render()
         pad.performClick()
         restoration.emulateSavedInstanceStateRestore()
-        rule.onNodeWithText("Tap to talk").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_tap_title)).assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(true, false), events) }
         rule.onNodeWithTag("car_trigger").performClick()
         rule.onNodeWithTag("car_mode_hold").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        rule.onNodeWithText("Hold to talk").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_hold_title)).assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(true, false), events) }
     }
 
@@ -209,7 +210,7 @@ class CarModeSafetyTest {
         render()
         pad.performClick()
         rule.runOnIdle { state = state.copy(isTransmitting = true) }
-        rule.onNodeWithText("Tap to stop").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_tap_stop_subtitle)).assertIsDisplayed()
         rule.runOnIdle { state = connected.copy(status = ConnectionStatus(ConnectionPhase.RECONNECTING)) }
         pad.assertIsNotEnabled()
         rule.runOnIdle {
@@ -221,7 +222,7 @@ class CarModeSafetyTest {
             val moved = connected.snapshot.participants.map { if (it.id == 1) it.copy(channelId = 2) else it }
             state = connected.copy(snapshot = connected.snapshot.copy(participants = moved), voiceChannelVisit = 1)
         }
-        rule.onNodeWithText("Channel clear").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_channel_clear)).assertIsDisplayed()
         rule.onNodeWithTag("car_last_tx_card").assertDoesNotExist()
         rule.runOnIdle { assertEquals(listOf(true, false, true, false), events) }
     }
