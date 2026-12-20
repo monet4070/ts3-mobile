@@ -267,6 +267,7 @@ class MainActivity : ComponentActivity() {
                 val invitePreview by viewModel.inviteEntry.preview.collectAsStateWithLifecycle()
                 var activeStarPrompt by remember { mutableStateOf<StarPromptRecord?>(null) }
                 var showCommunityNotice by rememberSaveable { mutableStateOf(false) }
+                val displayedSession = serviceState
                 val connectedEndpoint = serviceState.bookmarkConnection.takeIf { serviceState.status.phase == ConnectionPhase.CONNECTED }
                 val serverInvite = connectedEndpoint?.let { ServerInvite.shareText(it.host, it.port) }
                 val channelInvite =
@@ -294,7 +295,7 @@ class MainActivity : ComponentActivity() {
                             TeamSpeakService.disconnect(this@MainActivity)
                         },
                         onPlaybackMutedChange = { muted ->
-                            serviceBinder?.setPlaybackMuted(muted)
+                            boundService?.setPlaybackMuted(muted, displayedSession)
                         },
                         onParticipantMutedChange = { key, muted ->
                             serviceBinder?.setParticipantMuted(key, muted)

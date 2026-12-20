@@ -484,7 +484,7 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             return false
         }
         setPlaybackMuted(!current.playbackMuted)
-        return true
+        return state.value.playbackMuted != current.playbackMuted
     }
 
     private fun requestQuickTileRefresh() {
@@ -726,11 +726,14 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         updateNotification()
     }
 
-    private fun setPlaybackMuted(
-        muted: Boolean,
-        acknowledgeSafetyMute: Boolean = false,
-    ) {
-        if (!muted && acknowledgeSafetyMute) audioRouter.acknowledgeSafetyMute()
+    private fun setPlaybackMuted(muted: Boolean) {
+        if (muted) return publishPlaybackMute(true)
+        val routing = state.value.audioRouting
+        // Shortcuts can resume an ordinary mute, but cannot acknowledge a safety mute.
+        if (!routing.safetyMuted) audioRouter.resumePlayback(routing) { publishPlaybackMute(false) }
+    }
+
+    private fun publishPlaybackMute(muted: Boolean) {
         val effectiveMute = muted || audioRouter.state.safetyMuted
         applyPlaybackMute(effectiveMute)
         mutableState.update { it.copy(playbackMuted = effectiveMute) }
@@ -846,7 +849,20 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             if (!destroyed) audioFeedback.preview(event)
         }
 
-        fun setPlaybackMuted(muted: Boolean) = this@TeamSpeakService.setPlaybackMuted(muted, acknowledgeSafetyMute = true)
+        fun setPlaybackMuted(muted: Boolean) = setPlaybackMuted(muted, state.value)
+
+        internal fun setPlaybackMuted(
+            muted: Boolean,
+            displayed: TeamSpeakServiceState,
+        ) {
+            if (muted) return this@TeamSpeakService.setPlaybackMuted(true)
+            val current = state.value
+            if (destroyed || sessionGeneration.isDisconnectRequested || !current.playbackMuted || !displayed.playbackMuted) return
+            if (current.status.phase != ConnectionPhase.CONNECTED || displayed.status.phase != ConnectionPhase.CONNECTED) return
+            val token = displayed.bookmarkConnection?.token ?: return
+            if (token != current.bookmarkConnection?.token) return
+            audioRouter.resumePlayback(displayed.audioRouting) { publishPlaybackMute(false) }
+        }
 
         fun setParticipantMuted(
             key: String,

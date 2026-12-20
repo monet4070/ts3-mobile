@@ -149,15 +149,51 @@ class AudioDeviceRouter internal constructor(
             }
         }
 
-    /** Only a deliberate listening action clears a safety mute; reconnecting never does. */
-    fun acknowledgeSafetyMute() =
+    /** Compatibility entry point for a deliberate acknowledgement of the current route. */
+    fun acknowledgeSafetyMute() {
+        val current = state
+        if (current.safetyMuted) resumePlayback(current) {}
+    }
+
+    /** Use the snapshot shown at confirmation. Apply only a short, synchronous unmute under the routing lock. */
+    fun resumePlayback(
+        expected: AudioRoutingState,
+        onReady: () -> Unit,
+    ) {
         synchronized(lifecycleLock) {
-            if (!state.safetyMuted) return
-            publish(state.copy(safetyMuted = false, error = null))
-            if (state.selectedRoute.kind == AudioRouteKind.BLUETOOTH) {
-                switchRoute(state.selectedRouteId, state.copy(routes = platform.routes()), error = null)
+            if (state.switching || expected.switching || expected.safetyMuted != state.safetyMuted) return
+            // A different selection, even a round trip to the same ID, needs a new confirmation.
+            if (started && (state !== expected || !verifyOutput(expected))) return
+            if (state.safetyMuted) {
+                if (!started) return
+                val target = expected.selectedRoute
+                if (target.id != expected.selectedRouteId || target !in expected.routes) return
+                if (target.kind == AudioRouteKind.BLUETOOTH) {
+                    // Retry while still muted. A refused request must never publish a temporary unmute.
+                    switchRoute(target.id, state, error = null)
+                    if (state.error != null || state.selectedRoute != target || state.switching) return
+                }
+                publish(state.copy(safetyMuted = false, error = null))
             }
+            if (!state.safetyMuted && !state.switching) onReady()
         }
+    }
+
+    private fun verifyOutput(expected: AudioRoutingState): Boolean {
+        val routes: List<AudioRouteOption>
+        val inputs: List<AudioInputOption>
+        try {
+            routes = platform.routes()
+            if (routes == expected.routes) return state === expected
+            inputs = platform.inputRoutes()
+        } catch (cause: RuntimeException) {
+            val error = AudioRoutingError(AudioRoutingErrorKind.SWITCH_FAILED, cause.sanitizedFailureTypes())
+            publish(state.copy(safetyMuted = true, error = error))
+            return false
+        }
+        updateDevices(routes, inputs)
+        return false
+    }
 
     override fun close() =
         synchronized(lifecycleLock) {
@@ -212,49 +248,54 @@ class AudioDeviceRouter internal constructor(
     private fun refreshDevices() =
         synchronized(lifecycleLock) {
             if (!monitoring) return
-            val routes = platform.routes()
-            val inputs = platform.inputRoutes()
-            val input = state.input
-            val inputRemoved = inputs.none { it.id == input.selectedId }
-            val updatedInput =
-                if (inputRemoved) {
-                    AudioInputRouting(inputs, error = AudioRoutingErrorKind.DEVICE_DISCONNECTED)
-                } else {
-                    input.copy(routes = inputs)
-                }
-            val stagedOutput = pendingOutput?.takeIf { requested -> routes.any { it.id == requested } }
-            if (!started) {
-                pendingOutput = stagedOutput
-                publish(AudioRoutingState(routes, stagedOutput ?: SYSTEM_AUDIO_ROUTE_ID, input = updatedInput))
-                return
-            }
-            pendingOutput = null
-            val bluetooth = routes.filter { it.kind == AudioRouteKind.BLUETOOTH && !it.bluetoothCall }
-            val previousBluetooth = knownBluetoothIds
-            knownBluetoothIds = bluetooth.map { it.id }.toSet()
-            val removed = state.selectedRouteId != resolveSelectedRouteId(state.selectedRouteId, routes)
-            val newBluetooth = bluetooth.filter { previousBluetooth == null || it.id !in previousBluetooth }
-            val selectedBluetooth = bluetooth.firstOrNull { it.id == state.selectedRouteId }
-            val automaticBluetooth =
-                if (previousBluetooth == null || newBluetooth.isNotEmpty() || removed) {
-                    selectedBluetooth ?: newBluetooth.firstOrNull() ?: bluetooth.firstOrNull()
-                } else {
-                    null
-                }
-            val selectedCall = routes.firstOrNull { it.id == state.selectedRouteId && it.bluetoothCall }
-            val target = stagedOutput ?: selectedCall?.id ?: automaticBluetooth?.id ?: resolveSelectedRouteId(state.selectedRouteId, routes)
-            val error = if (removed) AudioRoutingError(AudioRoutingErrorKind.DEVICE_DISCONNECTED) else state.error
-            val updated = state.copy(routes = routes, input = updatedInput, safetyMuted = state.safetyMuted || removed, error = error)
-            if (removed) {
-                // Mute before requesting fallback; Android itself may already have rerouted.
-                publish(updated)
-            }
-            if (target != state.selectedRouteId || previousBluetooth == null) {
-                switchRoute(target, updated, error)
-            } else {
-                publish(updated)
-            }
+            updateDevices(platform.routes(), platform.inputRoutes())
         }
+
+    private fun updateDevices(
+        routes: List<AudioRouteOption>,
+        inputs: List<AudioInputOption>,
+    ) {
+        val input = state.input
+        val inputRemoved = inputs.none { it.id == input.selectedId }
+        val updatedInput =
+            if (inputRemoved) {
+                AudioInputRouting(inputs, error = AudioRoutingErrorKind.DEVICE_DISCONNECTED)
+            } else {
+                input.copy(routes = inputs)
+            }
+        val stagedOutput = pendingOutput?.takeIf { requested -> routes.any { it.id == requested } }
+        if (!started) {
+            pendingOutput = stagedOutput
+            publish(AudioRoutingState(routes, stagedOutput ?: SYSTEM_AUDIO_ROUTE_ID, input = updatedInput))
+            return
+        }
+        pendingOutput = null
+        val bluetooth = routes.filter { it.kind == AudioRouteKind.BLUETOOTH && !it.bluetoothCall }
+        val previousBluetooth = knownBluetoothIds
+        knownBluetoothIds = bluetooth.map { it.id }.toSet()
+        val removed = state.selectedRouteId != resolveSelectedRouteId(state.selectedRouteId, routes)
+        val newBluetooth = bluetooth.filter { previousBluetooth == null || it.id !in previousBluetooth }
+        val selectedBluetooth = bluetooth.firstOrNull { it.id == state.selectedRouteId }
+        val automaticBluetooth =
+            if (previousBluetooth == null || newBluetooth.isNotEmpty() || removed) {
+                selectedBluetooth ?: newBluetooth.firstOrNull() ?: bluetooth.firstOrNull()
+            } else {
+                null
+            }
+        val selectedCall = routes.firstOrNull { it.id == state.selectedRouteId && it.bluetoothCall }
+        val target = stagedOutput ?: selectedCall?.id ?: automaticBluetooth?.id ?: resolveSelectedRouteId(state.selectedRouteId, routes)
+        val error = if (removed) AudioRoutingError(AudioRoutingErrorKind.DEVICE_DISCONNECTED) else state.error
+        val updated = state.copy(routes = routes, input = updatedInput, safetyMuted = state.safetyMuted || removed, error = error)
+        if (removed) {
+            // Mute before requesting fallback; Android itself may already have rerouted.
+            publish(updated)
+        }
+        if (target != state.selectedRouteId || previousBluetooth == null) {
+            switchRoute(target, updated, error)
+        } else {
+            publish(updated)
+        }
+    }
 
     private fun switchRoute(
         routeId: Int,
@@ -293,8 +334,9 @@ class AudioDeviceRouter internal constructor(
     }
 
     private fun publish(updated: AudioRoutingState) {
-        state = updated
-        onRoutingChanged(updated)
+        // StateFlow ignores equivalent updates. Keep its snapshot valid on a no-op platform refresh.
+        if (updated != state) state = updated
+        onRoutingChanged(state)
     }
 
     companion object {

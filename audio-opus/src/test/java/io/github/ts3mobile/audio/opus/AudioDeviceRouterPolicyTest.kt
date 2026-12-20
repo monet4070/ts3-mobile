@@ -14,7 +14,7 @@ class AudioDeviceRouterPolicyTest {
     private val bluetoothCall = AudioRouteOption(5, AudioRouteKind.BLUETOOTH, bluetoothCall = true)
 
     @Test fun callRouteIsNeverSelectedAutomatically() {
-        val platform = Platform(listOf(speaker, bluetoothCall))
+        val platform = RouterTestPlatform(listOf(speaker, bluetoothCall))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
@@ -26,7 +26,7 @@ class AudioDeviceRouterPolicyTest {
 
     @Test fun callRouteStagesOfflineAndReleasesOnMediaSelectionOrSessionStop() {
         val microphone = AudioInputOption(12, AudioInputKind.USB)
-        val platform = Platform(listOf(bluetooth, bluetoothCall)).apply { inputs = listOf(microphone) }
+        val platform = RouterTestPlatform(listOf(bluetooth, bluetoothCall)).apply { inputs = listOf(microphone) }
         AudioDeviceRouter(platform) {}.use { router ->
             router.watchDevices()
             router.selectInput(microphone.id)
@@ -55,7 +55,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun rejectedCallRouteReleasesTheRequestAndKeepsMediaSelected() {
-        val platform = Platform(listOf(bluetooth, bluetoothCall))
+        val platform = RouterTestPlatform(listOf(bluetooth, bluetoothCall))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.accept = false
@@ -68,7 +68,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun availableCallRouteRecoversAfterAndroidReleasesIdleSco() {
-        val platform = Platform(listOf(bluetooth, bluetoothCall))
+        val platform = RouterTestPlatform(listOf(bluetooth, bluetoothCall))
         val transitions = mutableListOf<AudioRoutingState>()
         AudioDeviceRouter(platform, transitions::add).use { router ->
             router.start()
@@ -89,7 +89,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun removingCallDeviceMutesBeforeReturningToMedia() {
-        val platform = Platform(listOf(bluetooth, bluetoothCall))
+        val platform = RouterTestPlatform(listOf(bluetooth, bluetoothCall))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.selectRoute(bluetoothCall.id)
@@ -102,7 +102,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun unconfirmedCallOutputReleasesTheCallEvenWhenTheHeadsetRemainsAvailable() {
-        val platform = Platform(listOf(bluetooth, bluetoothCall))
+        val platform = RouterTestPlatform(listOf(bluetooth, bluetoothCall))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.selectRoute(bluetoothCall.id)
@@ -115,7 +115,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun selectsAlreadyConnectedBluetoothOnStart() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             assertEquals(bluetooth.id, router.state.selectedRouteId)
@@ -125,7 +125,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun hotPlugSelectsBluetoothButUnrelatedCallbacksRespectAManualSpeakerSelection() {
-        val platform = Platform(listOf(speaker))
+        val platform = RouterTestPlatform(listOf(speaker))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.change(listOf(speaker, bluetooth))
@@ -139,7 +139,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun addingAnotherBluetoothDeviceDoesNotDisruptAnExistingBluetoothRoute() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.change(listOf(speaker, bluetooth, secondBluetooth))
@@ -149,7 +149,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun removalMutesBeforePlatformFallbackAndReconnectionCannotUnmute() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.beforeSelect = { assertTrue(router.state.safetyMuted) }
@@ -167,7 +167,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun actualTrackFallbackMutesEvenWhileBluetoothIsStillAvailable() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.onBluetoothRouteLost()
@@ -179,7 +179,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun noisyBroadcastWhileIdleDoesNotResetAnAvailableMediaRoute() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         val changes = mutableListOf<AudioRoutingState>()
         AudioDeviceRouter(platform, changes::add).use { router ->
             router.start()
@@ -194,7 +194,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun noisyBroadcastWhilePlayingOnBluetoothLatchesMute() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.setPlaybackActive(true)
@@ -207,7 +207,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun noisyBroadcastMutesWarmBluetoothOutputWithoutActiveSpeech() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform, {}, { true }).use { router ->
             router.start()
             router.setPlaybackActive(false)
@@ -220,7 +220,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun noisyBroadcastMutesProtectedBluetoothOnSystemRoute() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform, {}, { true }).use { router ->
             router.start()
             router.selectRoute(SYSTEM_AUDIO_ROUTE_ID)
@@ -234,7 +234,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun playbackFailsClosedIfSelectedHeadsetDisappearsBeforeDeviceCallback() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.available = listOf(speaker)
@@ -246,7 +246,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun noisyBroadcastDoesNotOverrideExplicitSpeakerSelection() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.selectRoute(speaker.id)
@@ -259,7 +259,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun selectingAStaleDisconnectedDeviceMutesBeforeItsDelayedRemovalCallback() {
-        val platform = Platform(listOf(speaker, bluetooth))
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.available = listOf(speaker)
@@ -271,7 +271,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun switchIsBlockedBeforeThePlatformChangesAndDenialCannotEnableSpeakerFallback() {
-        val platform = Platform(listOf(speaker))
+        val platform = RouterTestPlatform(listOf(speaker))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             platform.accept = false
@@ -288,7 +288,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun platformExceptionIsReportedWithoutLeakingItsMessage() {
-        val platform = Platform(listOf(bluetooth)).apply { failure = SecurityException("private platform details") }
+        val platform = RouterTestPlatform(listOf(bluetooth)).apply { failure = SecurityException("private platform details") }
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             assertTrue(router.state.safetyMuted)
@@ -298,7 +298,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun manualUnmuteRetriesBluetoothAndARefusedRetryKeepsTheSafetyMute() {
-        val platform = Platform(listOf(bluetooth))
+        val platform = RouterTestPlatform(listOf(bluetooth))
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.onBluetoothRouteLost()
@@ -314,7 +314,7 @@ class AudioDeviceRouterPolicyTest {
     }
 
     @Test fun callbacksAfterStopCannotChangeStateAndNextStartSelectsBluetoothAgain() {
-        val platform = Platform(listOf(bluetooth))
+        val platform = RouterTestPlatform(listOf(bluetooth))
         val router = AudioDeviceRouter(platform) {}
         router.start()
         router.stop()
@@ -329,7 +329,7 @@ class AudioDeviceRouterPolicyTest {
 
     @Test fun devicesCanBeSelectedBeforeStartingAConnection() {
         val microphone = AudioInputOption(11, AudioInputKind.LE_AUDIO)
-        val platform = Platform(listOf(speaker, bluetooth)).apply { inputs = listOf(microphone) }
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth)).apply { inputs = listOf(microphone) }
         AudioDeviceRouter(platform) {}.use { router ->
             router.watchDevices()
             assertTrue(router.state.routes.contains(bluetooth))
@@ -352,7 +352,7 @@ class AudioDeviceRouterPolicyTest {
 
     @Test fun unpluggingOnlyTheInputFallsBackWithoutChangingPlayback() {
         val microphone = AudioInputOption(12, AudioInputKind.USB)
-        val platform = Platform(listOf(bluetooth)).apply { inputs = listOf(microphone) }
+        val platform = RouterTestPlatform(listOf(bluetooth)).apply { inputs = listOf(microphone) }
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.selectInput(microphone.id)
@@ -371,7 +371,7 @@ class AudioDeviceRouterPolicyTest {
 
     @Test fun simultaneousBluetoothRemovalStillMutesBeforeSwitchingOutput() {
         val microphone = AudioInputOption(13, AudioInputKind.LE_AUDIO)
-        val platform = Platform(listOf(bluetooth)).apply { inputs = listOf(microphone) }
+        val platform = RouterTestPlatform(listOf(bluetooth)).apply { inputs = listOf(microphone) }
         AudioDeviceRouter(platform) {}.use { router ->
             router.start()
             router.selectInput(microphone.id)
@@ -392,65 +392,5 @@ class AudioDeviceRouterPolicyTest {
         assertNull(AudioRouteDevices.inputKind(AudioDeviceInfo.TYPE_REMOTE_SUBMIX))
         assertFalse(AudioRouteDevices.isSelectableMediaOutput(AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
         assertTrue(AudioRouteDevices.isSelectableMediaOutput(AudioDeviceInfo.TYPE_HDMI))
-    }
-
-    private class Platform(var available: List<AudioRouteOption>) : AudioRoutePlatform {
-        var inputs = emptyList<AudioInputOption>()
-        var changed: () -> Unit = {}
-        var noisy: () -> Unit = {}
-        var beforeSelect: () -> Unit = {}
-        var accept = true
-        var failure: RuntimeException? = null
-        var callActive = false
-        val selections = mutableListOf<Int>()
-        val selectedInputs = mutableListOf<Int>()
-        val callRequests = mutableListOf<Int>()
-
-        override fun routes() = listOf(AudioRoutingState.SystemRoute) + available
-
-        override fun inputRoutes() = listOf(AudioInputRouting.Automatic) + inputs
-
-        override fun start(
-            onDevicesChanged: () -> Unit,
-            onBecomingNoisy: () -> Unit,
-        ) {
-            changed = onDevicesChanged
-            noisy = onBecomingNoisy
-        }
-
-        override fun isAvailable(routeId: Int): Boolean {
-            beforeSelect()
-            selections += routeId
-            failure?.let { throw it }
-            return accept && routes().any { it.id == routeId }
-        }
-
-        override fun preferredOutput(routeId: Int): AudioDeviceInfo? = null
-
-        override fun canReuseBluetoothCall(routeId: Int): Boolean = callActive && callRequests.lastOrNull() == routeId
-
-        override fun selectBluetoothCall(routeId: Int): Boolean {
-            callActive = true
-            callRequests += routeId
-            return accept
-        }
-
-        override fun clearBluetoothCall() {
-            callActive = false
-        }
-
-        override fun preferredInput(routeId: Int): AudioDeviceInfo? = null
-
-        override fun inputDevice(id: Int): AudioDeviceInfo? {
-            selectedInputs += id
-            return null
-        }
-
-        override fun stop() = Unit
-
-        fun change(routes: List<AudioRouteOption>) {
-            available = routes
-            changed()
-        }
     }
 }

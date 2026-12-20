@@ -271,7 +271,12 @@ When Android exposes a classic Bluetooth communication device, `BluetoothCallRou
 `BluetoothPlaybackGuard` checks the actual `AudioTrack` route across output lifetimes (and waits for SCO confirmation when Bluetooth call is selected). While a
 required Bluetooth route is unconfirmed, the track stays silent and stale PCM is discarded.
 Device removal, unexpected Bluetooth fallback, and output route timeout latch a safety mute.
-Only manual unmute clears it; reconnecting a headset cannot resume playback.
+Reconnecting a headset cannot resume playback. The app passes the displayed session and routing snapshot
+to the service for explicit acknowledgement. Under the device lock, `AudioDeviceRouter.resumePlayback`
+checks the current outputs before unmuting, keeps Bluetooth retries muted until accepted, and rejects stale
+snapshots. Shortcut actions can only resume ordinary mutes. The original no-argument acknowledgement
+remains available for callers that deliberately confirm the current route. Actual output checks still belong
+to `BluetoothPlaybackGuard`.
 See [ADR 0039](docs/decisions/0039-media-friendly-voice.md) for the trade-offs and device checks.
 
 `ChannelRestorePolicy` keeps the last channel target, including its password,
