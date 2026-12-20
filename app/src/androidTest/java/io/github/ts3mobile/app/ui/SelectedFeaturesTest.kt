@@ -150,6 +150,8 @@ class SelectedFeaturesTest {
         openMenu("Find channels and users")
         rule.onNodeWithText("Channel, topic or nickname").performTextInput("Private")
         rule.onNodeWithText("Channel, topic or nickname").performImeAction()
+        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToNode(hasTestTag("discovery_channel_3"))
         rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.onNodeWithText("Channel password").performTextInput("fixture-password")
         rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick) { it() }

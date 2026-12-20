@@ -29,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -166,9 +167,11 @@ class BookmarkConnectionGateTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             instrumentation.withOfflineConnectedSession(publishNotification = false) { service, binder ->
+                assertFalse(manager.activeNotifications.any { it.id == SessionNotifications.NOTIFICATION_ID })
                 instrumentation.runOnMainSync {
                     service.mutableState.value = binder.state.value.copy(status = ConnectionStatus(ConnectionPhase.DISCONNECTING))
-                    TeamSpeakService.connect(context, ServerConfig("other.example.invalid", nickname = "Fixture"), requireIdle = true)
+                    val config = ServerConfig("other.example.invalid", nickname = "Fixture")
+                    assertTrue(TeamSpeakService.tryConnect(context, config, fromInvite = false, requireIdle = true))
                 }
                 // Android can report missed foreground promotion several seconds after onStartCommand returns.
                 Thread.sleep(12_000L)

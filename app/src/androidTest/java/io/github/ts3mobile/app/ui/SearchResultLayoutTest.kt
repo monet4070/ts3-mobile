@@ -58,7 +58,7 @@ class SearchResultLayoutTest {
             )
         }
         saveDialog("search-user")
-        rule.onNodeWithContentDescription("Join this user’s channel").performClick()
+        rule.onNodeWithContentDescription("Join this user’s channel").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(2 to ""), fixture.joins) }
     }
 
