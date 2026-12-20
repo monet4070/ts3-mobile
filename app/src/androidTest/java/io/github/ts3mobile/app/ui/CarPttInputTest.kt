@@ -24,6 +24,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ts3mobile.app.R
+import io.github.ts3mobile.app.service.MicrophoneMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -132,6 +133,111 @@ class CarPttInputTest {
         rule.runOnIdle { assertTrue(events.isEmpty()) }
     }
 
+    private fun selectHold() {
+        rule.onNodeWithTag("car_trigger").performClick()
+        rule.onNodeWithTag("car_mode_hold").performClick()
+    }
+
+    @Test fun liftingTheOriginalFingerStopsEvenIfAnotherFingerRemains() {
+        render()
+        selectHold()
+        pad.performTouchInput {
+            down(0, center / 2f)
+            down(1, center)
+        }
+        rule.runOnIdle {
+            assertEquals(listOf(true), events)
+            state = connected.copy(isTransmitting = true)
+        }
+        pad.performTouchInput { up(0) }
+        rule.runOnIdle {
+            assertEquals(listOf(true, false), events)
+            state = connected
+        }
+        pad.performTouchInput { up(1) }
+        rule.runOnIdle { assertEquals(listOf(true, false), events) }
+        pad.performTouchInput {
+            down(center)
+            up()
+        }
+        rule.runOnIdle { assertEquals(listOf(true, false, true, false), events) }
+    }
+
+    @Test fun liftingOnlyTheOtherFingerKeepsTheOriginalHold() {
+        render()
+        selectHold()
+        pad.performTouchInput {
+            down(0, center)
+            down(1, center / 2f)
+            up(1)
+        }
+        rule.runOnIdle { assertEquals(listOf(true), events) }
+        pad.performTouchInput { up(0) }
+        rule.runOnIdle { assertEquals(listOf(true, false), events) }
+    }
+
+    @Test fun twoFingerTapCannotStartTransmission() {
+        render()
+        for (firstUp in 0..1) {
+            pad.performTouchInput {
+                down(0, center)
+                down(1, center / 2f)
+                up(firstUp)
+                up(1 - firstUp)
+            }
+            rule.runOnIdle { assertTrue("Ambiguous tap sent $events", events.isEmpty()) }
+        }
+        pad.performClick()
+        rule.runOnIdle { assertEquals(listOf(true), events) }
+    }
+
+    @Test fun movingTheOriginalFingerOutCannotHandOffOrRestart() {
+        render()
+        selectHold()
+        pad.performTouchInput {
+            down(0, center)
+            down(1, center / 2f)
+            moveTo(0, -center)
+        }
+        rule.runOnIdle { assertEquals(listOf(true, false), events) }
+        pad.performTouchInput {
+            moveTo(0, center)
+            up(1)
+            up(0)
+        }
+        rule.runOnIdle { assertEquals(listOf(true, false), events) }
+    }
+
+    @Test fun secondFingerCannotPreventAnIntentionalStop() {
+        render()
+        pad.performClick()
+        rule.runOnIdle { state = connected.copy(isTransmitting = true) }
+        pad.performTouchInput {
+            down(0, center)
+            down(1, center / 2f)
+            up(1)
+            up(0)
+        }
+        rule.runOnIdle { assertEquals(listOf(true, false), events) }
+    }
+
+    @Test fun lateModeApprovalCannotStartAfterTheOwnerLifts() {
+        state = connected.copy(microphoneMode = MicrophoneMode.OFF)
+        render()
+        selectHold()
+        pad.performTouchInput {
+            down(0, center)
+            down(1, center / 2f)
+            up(0)
+        }
+        rule.runOnIdle {
+            assertEquals(listOf(false), events)
+            state = connected
+        }
+        pad.performTouchInput { up(1) }
+        rule.runOnIdle { assertEquals(listOf(false), events) }
+    }
+
     private fun focusPad() {
         rule.runOnIdle {
             if (input.inputMode == InputMode.Touch) restoreTouchMode = true
@@ -142,8 +248,7 @@ class CarPttInputTest {
 
     @Test fun keyboardHoldReleasesOnceWhenChannelChangesBeforeKeyUp() {
         render()
-        rule.onNodeWithTag("car_trigger").performClick()
-        rule.onNodeWithTag("car_mode_hold").performClick()
+        selectHold()
         focusPad()
         pad.assertIsFocused().performKeyInput { keyDown(Key.Spacebar) }
         rule.runOnIdle {

@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +31,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -74,16 +75,38 @@ private fun Modifier.carHoldInput(
         }.focusable()
         .pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown().consume()
+                val owner = awaitFirstDown()
+                owner.consume()
                 change(true)
                 try {
-                    waitForUpOrCancellation()?.consume()
+                    // A second finger must never take over the original press.
+                    while (true) {
+                        val finger = awaitPointerEvent().changes.firstOrNull { it.id == owner.id } ?: break
+                        if (finger.isConsumed || finger.isOutOfBounds(size, extendedTouchPadding)) break
+                        if (!finger.pressed) {
+                            finger.consume()
+                            break
+                        }
+                        awaitPointerEvent(PointerEventPass.Final)
+                        if (finger.isConsumed) break
+                    }
                 } finally {
                     change(false)
                 }
             }
         }
 }
+
+// Keep clickable for keyboard and accessibility. Reject ambiguous touches only when starting.
+private fun Modifier.singleFingerStart(): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.size > 1) event.changes.forEach { it.consume() }
+            }
+        }
+    }
 
 @Composable
 internal fun CarPttPad(
@@ -126,7 +149,10 @@ internal fun CarPttPad(
         when {
             !enabled -> Modifier.semantics { disabled() }
             hold -> Modifier.carHoldInput(onToggle, onHold)
-            else -> Modifier.clickable(role = Role.Button, onClick = onToggle)
+            else -> {
+                val tap = if (confirmed || preparing) Modifier else Modifier.singleFingerStart()
+                tap.clickable(role = Role.Button, onClick = onToggle)
+            }
         }
     val background =
         when {

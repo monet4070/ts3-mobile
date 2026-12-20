@@ -86,7 +86,7 @@ Under **Settings → Sound cues and haptics**, choose sound with haptics, haptic
 
 **Development builds only.** While parked, connect to a server and open **More options → Car mode**. The screen stays awake while in the foreground. In landscape, choose **Swap** to move the talk pad closer to you. The pad stays at the bottom in portrait and returns to your chosen side in landscape.
 
-- Tap once to start and again to stop. Use the trigger control in the top bar to switch to hold-to-talk. You can cancel while the microphone is starting. A red pad means transmission is confirmed.
+- Tap once to start and again to stop. Use the trigger control in the top bar to switch to hold-to-talk. You can cancel while the microphone is starting. A red pad means transmission is confirmed. Use one finger to tap to start. When holding to talk, lifting the original finger or sliding it off the pad ends the press even if another finger remains on the pad.
 - Tap the channel name to switch channels. Swapping sides, opening a picker, leaving the page or putting the app in the background ends a car-mode press. If the channel changes during a tap, lifting your finger won’t start transmission in the new channel. Check the channel and press again. A new press is also required after talk power is granted.
 - Playback mute is independent of the microphone. If playback pauses after an output disconnects, select a device, check its name and choose **Resume playback**. Select again if the route changes.
 
