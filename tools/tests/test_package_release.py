@@ -1,21 +1,17 @@
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from package_release import (
+from package_release import build_buildinfo, format_sha256sums, read_release_config, validate_release_tag
+from release_apk import (
     COMMUNITY_RELEASE_CERT_SHA256,
     EXPECTED_ABIS,
     OFFICIAL_APPLICATION_ID,
-    build_buildinfo,
-    format_sha256sums,
     parse_badging,
-    read_release_config,
     resolve_build_tools_dir,
     validate_release_badging,
-    validate_release_tag,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,6 +63,8 @@ class PackageReleaseTest(unittest.TestCase):
             validate_release_tag("1.5.0", "1.5.0")
         with self.assertRaises(RuntimeError):
             validate_release_tag("v1.5.1", "1.5.0")
+        with self.assertRaisesRegex(RuntimeError, "Unsafe versionName"):
+            validate_release_tag("v1/other", "1/other")
 
     def test_parse_and_validate_valid_release_badging(self):
         badging = parse_badging(self.sample_badging())
@@ -130,6 +128,7 @@ class PackageReleaseTest(unittest.TestCase):
         for name in ("build-apk.yml", "release.yml"):
             text = (workflows_dir / name).read_text(encoding="utf-8")
             self.assertIn("workflow_dispatch:", text, name)
+            self.assertIn('PYTHONDONTWRITEBYTECODE: "1"', text, name)
             uses = re.findall(r"^\s*uses:\s*([^\s#]+)", text, re.MULTILINE)
             self.assertTrue(uses, f"Expected pinned actions in {name}")
             for action_ref in uses:
@@ -144,8 +143,16 @@ class PackageReleaseTest(unittest.TestCase):
         self.assertIn("environment: release", release_text)
         self.assertIn("tools/package_release.py", release_text)
         self.assertIn("--build-tools-version 35.0.0", release_text)
-        self.assertIn("--draft", release_text)
-        self.assertIn("Refusing to overwrite published release assets", release_text)
+        self.assertIn("needs: validate-ref", release_text)
+        self.assertIn("REF_PROTECTED: ${{ github.ref_protected }}", release_text)
+        self.assertLess(
+            release_text.index("release_workflow.py verify-source"), release_text.index("package_release.py")
+        )
+        self.assertIn("release_workflow.py upload-draft", release_text)
+        self.assertNotIn("--allow-dirty", release_text)
+        self.assertIn('age -r "$MAPPING_RECIPIENT"', release_text)
+        paths = re.findall(r"^ +path: (.+)$", release_text, re.MULTILINE)
+        self.assertEqual(["${{ runner.temp }}/mapping.txt.age"], paths)
 
     def test_resolve_build_tools_dir_selects_explicit_version_or_fails_explicitly(self):
         import tempfile

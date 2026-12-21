@@ -34,23 +34,11 @@ Every public release attaches the signed APK (`io.github.ts3mobile.app`), `SHA25
 
 ## GitHub Actions 受保护发布与构建溯源 / Protected CI Release & Build Provenance
 
-完整端到端发版步骤（一次性 Environment 配置、冻结源码、触发草稿发布、溯源与真机验收、正式公开及本地兜底命令）见 [**发布与构建溯源操作手册（PUBLISHING.md）**](PUBLISHING.md)。
+维护者请按[发布手册](PUBLISHING.md)配置受保护的 `v*` 标签、`release` 环境、四个签名 Secrets 和映射加密公钥 `TS3_MAPPING_AGE_RECIPIENT`。从已审查的标签手动运行 [Release APK (Attested Draft)](../../.github/workflows/release.yml)。工作流签名前和上传前都会复核远端标签，只向同一发布渠道的草稿上传三项发布资产。R8 映射仅以 `mapping.txt.age` 密文保留在 Actions 工件中。
 
-从本工作流引入起，正式发布可由 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 在干净的 GitHub Actions runner 中从源码端到端构建并生成构建溯源证明（GitHub Artifact Attestation / SLSA Build Provenance），同时保持正式签名证书连续性与真机验收门禁：
+手动测试构建也可带溯源证明。请按[正式包验收步骤](PUBLISHING.md#verify-release)核对仓库、发布工作流、标签、已审查提交及 APK 证书，完成映射解密和真机验收后再公开。
 
-- **受保护环境配置（维护者一次性配置）**：在仓库 **Settings → Environments** 创建名为 `release` 的 Environment（建议开启 **Required reviewers** 人工审批与受保护分支/标签限制），并在该 Environment 中配置以下 Secrets（切勿写入代码、提交记录或公开日志）：
-  - `TS3_SIGNING_KEYSTORE_BASE64`：历史社区签名 keystore 的 Base64 编码内容
-  - `TS3_SIGNING_KEY_ALIAS`：keystore 密钥别名
-  - `TS3_SIGNING_STORE_PASSWORD`：keystore 密码
-  - `TS3_SIGNING_KEY_PASSWORD`：密钥密码
-- **自动化门禁与草稿发布**：工作流仅通过 `workflow_dispatch` 手动触发，依次执行隐私扫描、工具单测、Opus 源码校验、`ts3j` 固定提交源码重建校验、代码质量/单测/Release Lint、[`tools/package_release.py`](../../tools/package_release.py)（16 KiB `zipalign`、证书指纹连续性强制校验、`aapt dump badging` 门禁、`BUILDINFO.json` 与 `SHA256SUMS.txt` 生成）以及 `actions/attest-build-provenance` 溯源签发。`mapping.txt` 仅保存为私有 Actions 工件；公开资产仅上传至 **Draft Release**（并拒绝覆盖已发布的正式 Release），待真机验收与双语说明核对完成后由维护者手动发布。
-- **用户校验构建溯源**：对通过该工作流构建的公开 APK（以及 `BUILDINFO.json` / `SHA256SUMS.txt`），可使用 GitHub CLI 校验其确实由公开源码在干净 GitHub Actions runner 中编译：
-
-```sh
-gh attestation verify ts3-mobile-<version>-release.apk --owner monet4070
-```
-
-Maintainers can configure a protected `release` GitHub Environment with the four signing secrets above (`TS3_SIGNING_KEYSTORE_BASE64`, `TS3_SIGNING_KEY_ALIAS`, `TS3_SIGNING_STORE_PASSWORD`, `TS3_SIGNING_KEY_PASSWORD`) and dispatch `.github/workflows/release.yml` to build, verify, sign, attest, and upload release assets to a **Draft** GitHub Release prior to physical-device verification and publication. For lightweight manual builds without the emulator suite or release signing secrets, use `.github/workflows/build-apk.yml` (`workflow_dispatch`).
+Follow the [publishing guide](PUBLISHING.md) to set up the protected release tag, signing secrets and mapping recipient. [Verify the exact draft assets](PUBLISHING.md#verify-release) against the release workflow, tag, reviewed commit and APK certificate before physical-device acceptance and publication.
 
 ---
 

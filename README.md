@@ -338,7 +338,9 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 
 Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
-If you want to build an APK from source without installing the Android SDK/NDK locally, use the manual **Build APK (Manual)** GitHub Actions workflow ([`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml), `workflow_dispatch` only). It skips the emulator test suite, rebuilds and verifies `ts3j` from pinned source by default, uploads a 16 KiB-aligned unsigned release APK or a Debug APK with `SHA256SUMS.txt`, and emits GitHub build provenance on public repositories. Manual/Debug artifacts are for testing or source verification only and cannot replace official signed releases in place. For attested release APKs, you can verify GitHub build provenance with `gh attestation verify ts3-mobile-<version>-release.apk --owner monet4070`.
+With repository write access, run [Build APK (Manual)](.github/workflows/build-apk.yml) to build from source without a local Android SDK. Other users can enable Actions and run it in their own fork. The workflow skips emulator tests, verifies the pinned `ts3j` source by default, and produces an aligned unsigned Release or a Debug APK with checksums. Public builds can also have provenance attestations. These APKs are for testing and cannot upgrade an official installation.
+
+For official releases with attestations, [verify the release workflow, tag, reviewed commit and APK signing certificate](docs/release/PUBLISHING.md#verify-release).
 
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 

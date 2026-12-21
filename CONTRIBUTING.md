@@ -75,23 +75,22 @@ See [TS3j patch maintenance](tools/ts3j-patches/README.md) for QA overrides and 
 
 ### Manual cloud APK builds and attested releases
 
-- **Manual source APK builds (`.github/workflows/build-apk.yml`):** Triggered only via
-  `workflow_dispatch`, without downloading or booting an Android emulator. It rebuilds and
-  verifies `ts3j` from pinned source by default, assembles either a 16 KiB-aligned
-  `release-unsigned` APK or a `debug` APK, generates `SHA256SUMS.txt`, uploads the artifact,
-  and creates a GitHub build provenance attestation on public repositories.
-- **Release packaging (`tools/package_release.py`):** Provides one audited packaging path for
-  both local and CI releases—running 16 KiB `zipalign`, signing with `apksigner` via
-  environment-variable passwords (`TS3_SIGNING_STORE_PASSWORD`, `TS3_SIGNING_KEY_PASSWORD`),
-  verifying alignment, certificate continuity, and `aapt dump badging` gates, and writing
-  `BUILDINFO.json` (schemaVersion 1) and `SHA256SUMS.txt`.
-- **Protected attested releases (`.github/workflows/release.yml`):** Uses the protected
-  `release` GitHub Environment, runs quality/JVM/Release lint checks, rebuilds `ts3j` from
-  pinned source, packages via `tools/package_release.py`, attests the public release assets
-  with `actions/attest-build-provenance`, retains `mapping.txt` only as a private workflow
-  artifact, and uploads the public assets to a **Draft** GitHub Release for physical-device
-  acceptance prior to publication. See the [Release & Attested Publishing Guide](docs/release/PUBLISHING.md)
-  and [Releases](docs/release/README.md#github-actions-受保护发布与构建溯源--protected-ci-release--build-provenance).
+[Build APK (Manual)](.github/workflows/build-apk.yml) requires write access. You can
+enable Actions on your own fork. The workflow skips emulator tests and verifies the
+pinned `ts3j` source by default. It produces an aligned unsigned Release or a Debug APK
+and checksums. Public manual builds can carry their own provenance attestations.
+
+[Release APK (Attested Draft)](.github/workflows/release.yml) accepts protected version
+tags only. Configure the `release` environment with the four signing secrets and the
+maintainer's `TS3_MAPPING_AGE_RECIPIENT` public key. CI verifies the remote tag against
+the checkout before signing and again before upload. Only the encrypted R8 mapping
+is retained as a workflow artifact. Existing drafts must match the requested channel.
+
+Local builds and CI use [the same packager](tools/package_release.py). It requires a
+matching local tag at HEAD, checks the aligned APK before signing and verifies the
+signed package and certificate before delivering the APK, `BUILDINFO.json` and
+`SHA256SUMS.txt`. Follow the [publishing guide](docs/release/PUBLISHING.md) for setup
+and [release verification](docs/release/PUBLISHING.md#verify-release) before publication.
 
 The repository quality gate also checks Kotlin formatting across all modules:
 

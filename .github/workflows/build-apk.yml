@@ -17,6 +17,9 @@ on:
         type: boolean
         default: true
 
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
 permissions:
   contents: read
   id-token: write
@@ -100,9 +103,11 @@ jobs:
 
           (cd "$out_dir" && sha256sum "$apk_name" > SHA256SUMS.txt)
           cat "$out_dir/SHA256SUMS.txt"
-          echo "apk_path=$apk_path" >> "$GITHUB_OUTPUT"
-          echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "apk_path=$apk_path"
+            echo "out_dir=$out_dir"
+            echo "short_sha=$short_sha"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance
         if: ${{ github.event.repository.private == false }}

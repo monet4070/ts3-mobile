@@ -335,7 +335,9 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 
 默认构建使用 `libs/ts3j` 中带语音接收修复的依赖。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
 
-如果不方便在本机配置 Android SDK / NDK，可直接通过仓库自带的手动云编译工作流 **Build APK (Manual)**（[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)，仅手动 `workflow_dispatch` 触发）从源码构建 APK：它跳过耗时的模拟器回归套件，默认从固定提交重建并校验 `ts3j`，输出 16 KiB 对齐的未签名 Release APK 或 Debug APK 及 `SHA256SUMS.txt`，并在公开仓库上自动签发 GitHub 构建溯源证明。手动/Debug 构建工件仅用于测试或源码验证，不可替代正式签名的 GitHub Release 覆盖升级。对附带溯源证明的正式包，可用 `gh attestation verify ts3-mobile-<version>-release.apk --owner monet4070` 校验构建来源。
+有仓库写权限的贡献者可通过 [Build APK (Manual)](.github/workflows/build-apk.yml) 在线编译，其他用户可在自己的 fork 中启用 Actions 后运行。该工作流跳过模拟器测试，默认从固定提交重建并校验 `ts3j`，生成 16 KiB 对齐的未签名 Release 包或 Debug 包及校验表。公开仓库的手动构建也可带溯源证明。这些包仅供测试，无法覆盖升级正式版。
+
+对带溯源证明的正式包，请按[验收手册](docs/release/PUBLISHING.md#verify-release)核对发布工作流、标签、经审查的提交和 APK 签名证书。
 
 Windows 使用 `gradlew.bat`。更多工程资料见[开发约定](CONTRIBUTING.md)、[系统架构](ARCHITECTURE.md)、[发布资料](docs/release/README.md)与[支持说明](SUPPORT.md)。Release 构建与正式签名发布是独立步骤。
 

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag matching v<versionName> (defaults to tag name when dispatched from a tag)"
+        description: "Optional confirmation of the protected v<versionName> tag selected for this run"
         required: false
         type: string
         default: ""
@@ -14,17 +14,41 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+permissions: {}
 
 concurrency:
-  group: release-apk-${{ inputs.release_tag || github.ref_name }}
+  group: release-apk-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  validate-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the selected protected version tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" != v[0-9]* || "$REF_PROTECTED" != true ]]; then
+            echo "::error::Dispatch from a protected v<versionName> tag."
+            exit 1
+          fi
+          if [[ -n "$INPUT_TAG" && "$INPUT_TAG" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::release_tag must match the selected tag."
+            exit 1
+          fi
+
   release:
+    needs: validate-ref
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release
@@ -32,33 +56,28 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Resolve release tag and verify required environment secrets
-        id: meta
+      - name: Verify required environment settings
         shell: bash
         env:
-          INPUT_TAG: ${{ inputs.release_tag }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
+          MAPPING_RECIPIENT: ${{ vars.TS3_MAPPING_AGE_RECIPIENT }}
           HAS_KEYSTORE: ${{ secrets.TS3_SIGNING_KEYSTORE_BASE64 != '' }}
           HAS_ALIAS: ${{ secrets.TS3_SIGNING_KEY_ALIAS != '' }}
           HAS_STORE_PASS: ${{ secrets.TS3_SIGNING_STORE_PASSWORD != '' }}
           HAS_KEY_PASS: ${{ secrets.TS3_SIGNING_KEY_PASSWORD != '' }}
         run: |
           set -euo pipefail
-          tag="$INPUT_TAG"
-          if [[ -z "$tag" && "$REF_TYPE" == "tag" ]]; then
-            tag="$REF_NAME"
-          fi
-          if [[ -z "$tag" ]]; then
-            echo "::error::Provide release_tag (for example v1.6.0) or dispatch this workflow from a release tag."
+          if [[ ! "$MAPPING_RECIPIENT" =~ ^age1[a-z0-9]{58}$ ]]; then
+            echo "::error::Configure TS3_MAPPING_AGE_RECIPIENT with the maintainer age public key."
             exit 1
           fi
           if [[ "$HAS_KEYSTORE" != "true" || "$HAS_ALIAS" != "true" || "$HAS_STORE_PASS" != "true" || "$HAS_KEY_PASS" != "true" ]]; then
             echo "::error::Missing required signing secrets in the 'release' GitHub Environment (TS3_SIGNING_KEYSTORE_BASE64, TS3_SIGNING_KEY_ALIAS, TS3_SIGNING_STORE_PASSWORD, TS3_SIGNING_KEY_PASSWORD)."
             exit 1
           fi
-          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Check repository privacy
         shell: pwsh
@@ -111,16 +130,33 @@ jobs:
           --stacktrace
           -Pts3jSourceRepository="${{ runner.temp }}/ts3j-maven"
 
+      - name: Encrypt the R8 mapping for the maintainer
+        shell: bash
+        env:
+          MAPPING_RECIPIENT: ${{ vars.TS3_MAPPING_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+          mapping=app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping"
+          age -r "$MAPPING_RECIPIENT" -o "$RUNNER_TEMP/mapping.txt.age" "$mapping"
+
+      - name: Verify the remote tag immediately before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release_workflow.py verify-source
+
       - name: Align, sign, verify, and package release assets
         shell: bash
         env:
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           TS3_SIGNING_KEYSTORE_BASE64: ${{ secrets.TS3_SIGNING_KEYSTORE_BASE64 }}
           TS3_SIGNING_KEY_ALIAS: ${{ secrets.TS3_SIGNING_KEY_ALIAS }}
           TS3_SIGNING_STORE_PASSWORD: ${{ secrets.TS3_SIGNING_STORE_PASSWORD }}
           TS3_SIGNING_KEY_PASSWORD: ${{ secrets.TS3_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          umask 077
           keystore_path="$RUNNER_TEMP/ts3-release-signing.keystore"
           cleanup() {
             rm -f "$keystore_path"
@@ -128,7 +164,7 @@ jobs:
           trap cleanup EXIT
 
           printf '%s' "$TS3_SIGNING_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$keystore_path"
-          chmod 600 "$keystore_path"
+          unset TS3_SIGNING_KEYSTORE_BASE64
 
           out_dir="$RUNNER_TEMP/release-assets"
           python3 tools/package_release.py \
@@ -138,7 +174,7 @@ jobs:
             --unsigned-apk app/build/outputs/apk/release/app-release-unsigned.apk \
             --keystore "$keystore_path" \
             --key-alias "$TS3_SIGNING_KEY_ALIAS" \
-            --release-tag "$RELEASE_TAG" \
+            --release-tag "$GITHUB_REF_NAME" \
             --out-dir "$out_dir"
 
           cat "$out_dir/SHA256SUMS.txt"
@@ -152,11 +188,11 @@ jobs:
             ${{ runner.temp }}/release-assets/BUILDINFO.json
             ${{ runner.temp }}/release-assets/SHA256SUMS.txt
 
-      - name: Retain private R8 mapping file as workflow artifact
+      - name: Retain only the encrypted R8 mapping
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-mapping-${{ steps.meta.outputs.release_tag }}
-          path: app/build/outputs/mapping/release/mapping.txt
+          name: release-mapping-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mapping.txt.age
           retention-days: 90
           if-no-files-found: error
 
@@ -164,34 +200,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           IS_PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          set -euo pipefail
-          out_dir="$RUNNER_TEMP/release-assets"
-          assets=(
-            "$out_dir"/ts3-mobile-*-release.apk
-            "$out_dir/BUILDINFO.json"
-            "$out_dir/SHA256SUMS.txt"
-          )
-
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
-            if [[ "$is_draft" != "true" ]]; then
-              echo "::error::Release $RELEASE_TAG is already published. Refusing to overwrite published release assets."
-              exit 1
-            fi
-            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
-          else
-            flags=(--draft --title "TS3 Mobile ${RELEASE_TAG#v}" --target "$GITHUB_SHA")
-            if [[ "$IS_PRERELEASE" == "true" ]]; then
-              flags+=(--prerelease)
-            fi
-            notes_file="docs/release/${RELEASE_TAG#v}/RELEASE_NOTES.md"
-            if [[ -f "$notes_file" ]]; then
-              flags+=(--notes-file "$notes_file")
-            else
-              flags+=(--notes "Draft release built and attested by GitHub Actions. Complete physical-device verification and update bilingual release notes before publishing.")
-            fi
-            gh release create "$RELEASE_TAG" "${assets[@]}" "${flags[@]}"
-          fi
+        run: python3 tools/release_workflow.py upload-draft
