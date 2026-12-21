@@ -1,0 +1,119 @@
+name: Build APK (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK variant to assemble (release-unsigned is 16 KiB aligned; debug is for testing only)"
+        required: true
+        type: choice
+        default: release-unsigned
+        options:
+          - release-unsigned
+          - debug
+      verify_ts3j_from_source:
+        description: "Rebuild and verify the bundled TS3j library from pinned source before assembling"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}-${{ inputs.build_type }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools (no emulator)
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-read-only: false
+
+      - name: Rebuild and verify TS3j from pinned source
+        if: ${{ inputs.verify_ts3j_from_source }}
+        shell: bash
+        run: |
+          fork="$RUNNER_TEMP/ts3j-source"
+          git init "$fork"
+          git -C "$fork" fetch --depth=1 https://github.com/monet4070/ts3j.git db57d60c989e399626aa16d921390f5033e6cdeb
+          python3 tools/build-ts3j-from-source.py --fork "$fork" --out "$RUNNER_TEMP/ts3j-maven" --verify-bundled
+
+      - name: Assemble requested APK
+        id: assemble
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          VERIFY_TS3J: ${{ inputs.verify_ts3j_from_source }}
+        run: |
+          set -euo pipefail
+          short_sha="$(git rev-parse --short=12 HEAD)"
+          out_dir="$RUNNER_TEMP/manual-apk"
+          mkdir -p "$out_dir"
+
+          gradle_args=(--max-workers=2 --no-build-cache)
+          if [[ "$VERIFY_TS3J" == "true" ]]; then
+            gradle_args+=("-Pts3jSourceRepository=$RUNNER_TEMP/ts3j-maven")
+          fi
+
+          if [[ "$BUILD_TYPE" == "release-unsigned" ]]; then
+            ./gradlew :app:assembleRelease "${gradle_args[@]}"
+            apk_name="ts3-mobile-${short_sha}-release-unsigned.apk"
+            apk_path="$out_dir/$apk_name"
+            "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -f 4 \
+              app/build/outputs/apk/release/app-release-unsigned.apk \
+              "$apk_path"
+            "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk_path"
+          elif [[ "$BUILD_TYPE" == "debug" ]]; then
+            ./gradlew :app:assembleDebug "${gradle_args[@]}"
+            apk_name="ts3-mobile-${short_sha}-debug.apk"
+            apk_path="$out_dir/$apk_name"
+            cp app/build/outputs/apk/debug/app-debug.apk "$apk_path"
+          else
+            echo "::error::Unsupported build_type: $BUILD_TYPE"
+            exit 1
+          fi
+
+          (cd "$out_dir" && sha256sum "$apk_name" > SHA256SUMS.txt)
+          cat "$out_dir/SHA256SUMS.txt"
+          echo "apk_path=$apk_path" >> "$GITHUB_OUTPUT"
+          echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        if: ${{ github.event.repository.private == false }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.assemble.outputs.apk_path }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ts3-mobile-${{ inputs.build_type }}-${{ steps.assemble.outputs.short_sha }}
+          path: ${{ steps.assemble.outputs.out_dir }}
+          retention-days: 7
+          if-no-files-found: error

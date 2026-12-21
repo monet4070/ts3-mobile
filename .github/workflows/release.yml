@@ -1,0 +1,197 @@
+name: Release APK (Attested Draft)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag matching v<versionName> (defaults to tag name when dispatched from a tag)"
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: "Mark the Draft GitHub Release as a prerelease"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-apk-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve release tag and verify required environment secrets
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          HAS_KEYSTORE: ${{ secrets.TS3_SIGNING_KEYSTORE_BASE64 != '' }}
+          HAS_ALIAS: ${{ secrets.TS3_SIGNING_KEY_ALIAS != '' }}
+          HAS_STORE_PASS: ${{ secrets.TS3_SIGNING_STORE_PASSWORD != '' }}
+          HAS_KEY_PASS: ${{ secrets.TS3_SIGNING_KEY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_TAG"
+          if [[ -z "$tag" && "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+          fi
+          if [[ -z "$tag" ]]; then
+            echo "::error::Provide release_tag (for example v1.6.0) or dispatch this workflow from a release tag."
+            exit 1
+          fi
+          if [[ "$HAS_KEYSTORE" != "true" || "$HAS_ALIAS" != "true" || "$HAS_STORE_PASS" != "true" || "$HAS_KEY_PASS" != "true" ]]; then
+            echo "::error::Missing required signing secrets in the 'release' GitHub Environment (TS3_SIGNING_KEYSTORE_BASE64, TS3_SIGNING_KEY_ALIAS, TS3_SIGNING_STORE_PASSWORD, TS3_SIGNING_KEY_PASSWORD)."
+            exit 1
+          fi
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Check repository privacy
+        shell: pwsh
+        run: ./tools/check-repository-privacy.ps1
+
+      - name: Test Python release tools
+        run: python3 -m unittest discover -s tools/tests -p 'test_*.py'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-read-only: false
+
+      - name: Verify Opus source compatibility
+        run: python3 tools/check-opus-compat.py --sdk "$ANDROID_HOME"
+
+      - name: Rebuild and verify TS3j from pinned source
+        shell: bash
+        run: |
+          fork="$RUNNER_TEMP/ts3j-source"
+          git init "$fork"
+          git -C "$fork" fetch --depth=1 https://github.com/monet4070/ts3j.git db57d60c989e399626aa16d921390f5033e6cdeb
+          python3 tools/build-ts3j-from-source.py --fork "$fork" --out "$RUNNER_TEMP/ts3j-maven" --verify-bundled
+
+      - name: Run quality, unit tests, Release lint, and assemble Release APK
+        run: >-
+          ./gradlew
+          quality
+          :ts3-protocol:test --rerun
+          :audio-opus:testDebugUnitTest --rerun
+          :app:testDebugUnitTest --rerun
+          :app:lintRelease
+          :app:assembleRelease
+          --max-workers=2
+          --no-build-cache
+          --stacktrace
+          -Pts3jSourceRepository="${{ runner.temp }}/ts3j-maven"
+
+      - name: Align, sign, verify, and package release assets
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          TS3_SIGNING_KEYSTORE_BASE64: ${{ secrets.TS3_SIGNING_KEYSTORE_BASE64 }}
+          TS3_SIGNING_KEY_ALIAS: ${{ secrets.TS3_SIGNING_KEY_ALIAS }}
+          TS3_SIGNING_STORE_PASSWORD: ${{ secrets.TS3_SIGNING_STORE_PASSWORD }}
+          TS3_SIGNING_KEY_PASSWORD: ${{ secrets.TS3_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore_path="$RUNNER_TEMP/ts3-release-signing.keystore"
+          cleanup() {
+            rm -f "$keystore_path"
+          }
+          trap cleanup EXIT
+
+          printf '%s' "$TS3_SIGNING_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+          out_dir="$RUNNER_TEMP/release-assets"
+          python3 tools/package_release.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --sdk "$ANDROID_HOME" \
+            --build-tools-version 35.0.0 \
+            --unsigned-apk app/build/outputs/apk/release/app-release-unsigned.apk \
+            --keystore "$keystore_path" \
+            --key-alias "$TS3_SIGNING_KEY_ALIAS" \
+            --release-tag "$RELEASE_TAG" \
+            --out-dir "$out_dir"
+
+          cat "$out_dir/SHA256SUMS.txt"
+
+      - name: Attest build provenance for public release assets
+        if: ${{ github.event.repository.private == false }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release-assets/*.apk
+            ${{ runner.temp }}/release-assets/BUILDINFO.json
+            ${{ runner.temp }}/release-assets/SHA256SUMS.txt
+
+      - name: Retain private R8 mapping file as workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-mapping-${{ steps.meta.outputs.release_tag }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Upload assets to Draft GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/release-assets"
+          assets=(
+            "$out_dir"/ts3-mobile-*-release.apk
+            "$out_dir/BUILDINFO.json"
+            "$out_dir/SHA256SUMS.txt"
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Release $RELEASE_TAG is already published. Refusing to overwrite published release assets."
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            flags=(--draft --title "TS3 Mobile ${RELEASE_TAG#v}" --target "$GITHUB_SHA")
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            fi
+            notes_file="docs/release/${RELEASE_TAG#v}/RELEASE_NOTES.md"
+            if [[ -f "$notes_file" ]]; then
+              flags+=(--notes-file "$notes_file")
+            else
+              flags+=(--notes "Draft release built and attested by GitHub Actions. Complete physical-device verification and update bilingual release notes before publishing.")
+            fi
+            gh release create "$RELEASE_TAG" "${assets[@]}" "${flags[@]}"
+          fi

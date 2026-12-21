@@ -338,6 +338,8 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 
 Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
+If you want to build an APK from source without installing the Android SDK/NDK locally, use the manual **Build APK (Manual)** GitHub Actions workflow ([`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml), `workflow_dispatch` only). It skips the emulator test suite, rebuilds and verifies `ts3j` from pinned source by default, uploads a 16 KiB-aligned unsigned release APK or a Debug APK with `SHA256SUMS.txt`, and emits GitHub build provenance on public repositories. Manual/Debug artifacts are for testing or source verification only and cannot replace official signed releases in place. For attested release APKs, you can verify GitHub build provenance with `gh attestation verify ts3-mobile-<version>-release.apk --owner monet4070`.
+
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 
 Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
