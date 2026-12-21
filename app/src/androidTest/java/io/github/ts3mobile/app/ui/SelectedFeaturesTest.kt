@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -143,16 +144,12 @@ class SelectedFeaturesTest {
         openMenu("Find channels and users")
         rule.onNodeWithText("Channel, topic or nickname").performTextInput("MORGAN")
         rule.onNodeWithText("Channel, topic or nickname").performImeAction()
-        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-            .performScrollToNode(hasTestTag("discovery_user_4"))
-        rule.onNodeWithContentDescription("Join this user’s channel").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        clickDiscoveryResult("discovery_user_4") { rule.onNodeWithContentDescription("Join this user’s channel") }
         rule.runOnIdle { assertEquals(listOf(2 to ""), fixture.joins) }
         openMenu("Find channels and users")
         rule.onNodeWithText("Channel, topic or nickname").performTextInput("Private")
         rule.onNodeWithText("Channel, topic or nickname").performImeAction()
-        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-            .performScrollToNode(hasTestTag("discovery_channel_3"))
-        rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        clickDiscoveryResult("discovery_channel_3") { rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())) }
         rule.onNodeWithText("Channel password").performTextInput("fixture-password")
         rule.onNode(hasText("Join") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.runOnIdle { assertEquals(3 to "fixture-password", fixture.joins.last()) }
@@ -178,6 +175,22 @@ class SelectedFeaturesTest {
         rule.onNodeWithText("保存").assertIsDisplayed()
         rule.onNodeWithText("取消").assertIsDisplayed()
         saveDialog("bookmark-editor-zh-large")
+    }
+
+    private fun clickDiscoveryResult(
+        targetTag: String,
+        action: () -> SemanticsNodeInteraction,
+    ) {
+        val list = rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+        list.performScrollToNode(hasTestTag(targetTag))
+        // On narrow 320x640 CI displays, async IME insets from performTextInput can briefly
+        // resize the dialog LazyColumn between performScrollToNode and action lookup.
+        repeat(2) {
+            if (runCatching { action().fetchSemanticsNode() }.isSuccess) return@repeat
+            rule.waitForIdle()
+            list.performScrollToNode(hasTestTag(targetTag))
+        }
+        action().performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 
     private fun openMenu(item: String) {
