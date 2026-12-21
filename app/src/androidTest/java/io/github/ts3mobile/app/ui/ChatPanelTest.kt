@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -138,10 +139,12 @@ class ChatPanelTest {
         rule.onNodeWithText("Chat").performClick()
         rule.runOnIdle { assertEquals(false, fixture.transmission.last()) }
         rule.runOnIdle { fixture.state.value = fixture.state.value.copy(microphoneMode = MicrophoneMode.CONTINUOUS) }
-        rule.onNodeWithTag("chat_draft").performClick()
+        rule.onNodeWithTag("chat_draft").performClick().assertIsFocused()
         rule.onNodeWithText("Starting microphone").assertIsDisplayed()
         rule.runOnIdle { assertEquals(MicrophoneMode.CONTINUOUS, fixture.state.value.microphoneMode) }
-        rule.onNodeWithContentDescription("Stop microphone").performClick()
+        // The IME can move the voice bar between locating the button and dispatching a touch.
+        rule.onNodeWithContentDescription("Stop microphone").assertIsDisplayed().assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         rule.runOnIdle { assertEquals(MicrophoneMode.OFF, fixture.state.value.microphoneMode) }
     }
 

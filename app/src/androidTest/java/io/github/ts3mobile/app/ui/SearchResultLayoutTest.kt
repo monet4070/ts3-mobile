@@ -58,6 +58,8 @@ class SearchResultLayoutTest {
             )
         }
         saveDialog("search-user")
+        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToNode(hasTestTag("discovery_user_4"))
         rule.onNodeWithContentDescription("Join this user’s channel").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(2 to ""), fixture.joins) }
     }

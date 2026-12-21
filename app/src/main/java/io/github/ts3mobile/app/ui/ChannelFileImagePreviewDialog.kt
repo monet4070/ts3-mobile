@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -60,8 +61,11 @@ internal fun ChannelFileImagePreviewDialog(
         failure = null
         decodeFailed = false
         val cacheDir = File(context.cacheDir, "channel_image_preview").apply { mkdirs() }.toPath()
+        var nextBitmap: Bitmap? = null
+        var nextFailure: ChannelFileFailure? = null
+        var nextDecodeFailed = false
         when (val result = files.stageDownload(remotePath, cacheDir)) {
-            is ChannelFileResult.Failed -> failure = result.reason
+            is ChannelFileResult.Failed -> nextFailure = result.reason
             is ChannelFileResult.Success -> {
                 val decoded =
                     try {
@@ -70,13 +74,20 @@ internal fun ChannelFileImagePreviewDialog(
                         withContext(NonCancellable + Dispatchers.IO) { removeVerifiedStaging(result.value) }
                     }
                 if (decoded != null) {
-                    bitmap = decoded
+                    nextBitmap = decoded
                 } else {
-                    decodeFailed = true
+                    nextDecodeFailed = true
                 }
             }
         }
-        loading = false
+        withContext(Dispatchers.Main.immediate) {
+            Snapshot.withMutableSnapshot {
+                bitmap = nextBitmap
+                failure = nextFailure
+                decodeFailed = nextDecodeFailed
+                loading = false
+            }
+        }
     }
 
     InputDialog(

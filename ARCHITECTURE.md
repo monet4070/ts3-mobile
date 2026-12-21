@@ -271,7 +271,12 @@ When Android exposes a classic Bluetooth communication device, `BluetoothCallRou
 `BluetoothPlaybackGuard` checks the actual `AudioTrack` route across output lifetimes (and waits for SCO confirmation when Bluetooth call is selected). While a
 required Bluetooth route is unconfirmed, the track stays silent and stale PCM is discarded.
 Device removal, unexpected Bluetooth fallback, and output route timeout latch a safety mute.
-Only manual unmute clears it; reconnecting a headset cannot resume playback.
+Reconnecting a headset cannot resume playback. The app passes the displayed session and routing snapshot
+to the service for explicit acknowledgement. Under the device lock, `AudioDeviceRouter.resumePlayback`
+checks the current outputs before unmuting, keeps Bluetooth retries muted until accepted, and rejects stale
+snapshots. Shortcut actions can only resume ordinary mutes. The original no-argument acknowledgement
+remains available for callers that deliberately confirm the current route. Actual output checks still belong
+to `BluetoothPlaybackGuard`.
 See [ADR 0039](docs/decisions/0039-media-friendly-voice.md) for the trade-offs and device checks.
 
 `ChannelRestorePolicy` keeps the last channel target, including its password,
@@ -873,9 +878,18 @@ effective buffer size before triggering output recovery. When both are known, th
 minimum is the effective threshold. Android 8–11 use a smaller
 effective buffer until the head starts moving. The system route can promote a low-latency track after detecting
 Bluetooth. The route controller mutes the old track immediately and the worker
-recreates it without invalidating capture. Bluetooth and system-route writes
-reuse an approval for up to 8 ms, with an immediate check on a route callback
-or generation change. `-PbluetoothStandardOutputExperiment=false` restores the
+recreates it without invalidating capture. Bluetooth and automatic system routes
+check the current output before each write, including retries and startup fill.
+An explicit Bluetooth selection also requires the live output port ID to match
+the selected ID. Type and ID come from the same routed device observation. An
+unconfirmed track waits silently for the selected port. Once confirmed, a different
+port triggers safety mute even if both devices use the same Bluetooth profile.
+System routing does not pin a port. IDs are transient and never persisted.
+Only readiness probes on these routes may reuse an approval for up to 8 ms.
+Callbacks and generation changes still force a fresh check. If the route becomes
+unknown during a write sequence, that track stays muted until the worker discards
+its pending samples. Initial Bluetooth confirmation can still wait up to five seconds.
+`-PbluetoothStandardOutputExperiment=false` restores the
 original Bluetooth track profile for device comparison.
 
 On Android 8–11, the legacy SCO request flag and sticky connection state gate

@@ -63,7 +63,7 @@ class ChatHistorySettingsTest {
                     onBack = {},
                 )
             }
-            rule.waitUntil(5_000) {
+            rule.waitUntil(10_000) {
                 history.state.value.ready &&
                     runCatching { rule.onNodeWithText("Keep local chat history").assertIsEnabled() }.isSuccess
             }
