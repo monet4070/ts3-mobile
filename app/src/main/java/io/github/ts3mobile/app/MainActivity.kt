@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
         DiagnosticReportActions(this, { documentSaves.diagnostics }) { serviceBinder?.redactedDiagnosticsJson() }
     private val bookmarkBackupDocuments = BookmarkBackupDocumentBridge(this) { viewModel.bookmarkBackup }
     private var isBound = false
+    private var awaitingInitialBinding by mutableStateOf(true)
     private var pushToTalkPressed = false
     private var activityVisible = false
     private var permissionRefreshTick by mutableIntStateOf(0)
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
                 binder: IBinder?,
             ) {
                 serviceBinder = binder as? TeamSpeakService.SessionBinder
+                awaitingInitialBinding = false
                 serviceBinder?.setAppVisible(activityVisible)
                 resolveChatNotification()
                 launchPendingConnectionIfVisible()
@@ -150,7 +152,12 @@ class MainActivity : ComponentActivity() {
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 serviceBinder = null
+                awaitingInitialBinding = false
             }
+
+            override fun onNullBinding(name: ComponentName?) = onServiceDisconnected(name)
+
+            override fun onBindingDied(name: ComponentName?) = onServiceDisconnected(name)
         }
 
     override fun attachBaseContext(newBase: Context) {
@@ -241,6 +248,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(viewModel.pendingConnection) { launchPendingConnectionIfVisible() }
+                // Start and restore the same UI tree. An offline placeholder can consume saved car controls.
+                if (awaitingInitialBinding) return@ApplicationDocumentTheme
                 val boundService = serviceBinder
                 val fallbackState = remember { MutableStateFlow(TeamSpeakServiceState()) }
                 val serviceState by key(boundService) { (boundService?.state ?: fallbackState).collectAsStateWithLifecycle() }
@@ -626,6 +635,7 @@ class MainActivity : ComponentActivity() {
                 serviceConnection,
                 Context.BIND_AUTO_CREATE,
             )
+        if (!isBound) awaitingInitialBinding = false
     }
 
     override fun onNewIntent(intent: Intent) {

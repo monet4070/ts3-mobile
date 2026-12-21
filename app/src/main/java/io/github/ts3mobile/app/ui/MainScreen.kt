@@ -49,6 +49,7 @@ import io.github.ts3mobile.app.history.ServerHistoryEntry
 import io.github.ts3mobile.app.service.MicrophoneMode
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.app.service.UserMessage
+import io.github.ts3mobile.app.service.allowsOfflineActions
 import io.github.ts3mobile.app.service.hasPlaybackFailure
 import io.github.ts3mobile.app.service.needsTalkPowerToSpeak
 import io.github.ts3mobile.app.settings.FeedbackEvent
@@ -170,6 +171,7 @@ fun MainScreen(
     var directSettingsDestination by rememberSaveable { mutableStateOf<SettingsDestination?>(null) }
     var viewChannel by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showCarMode by rememberSaveable { mutableStateOf(false) }
     var detailsChannelId by rememberSaveable { mutableStateOf<Int?>(null) }
     var showTalkPower by rememberSaveable { mutableStateOf(false) }
     var welcomeDismissed by rememberSaveable(serviceState.bookmarkConnection?.token) { mutableStateOf(false) }
@@ -177,6 +179,7 @@ fun MainScreen(
     LaunchedEffect(chatNotification) {
         if (chatNotification != null) {
             showSettings = false
+            showCarMode = false
             guideVisit = null
         }
     }
@@ -185,6 +188,11 @@ fun MainScreen(
         if (!connected) {
             detailsChannelId = null
             showTalkPower = false
+        }
+    }
+    LaunchedEffect(serviceState.status.phase) {
+        if (serviceState.status.phase.allowsOfflineActions) {
+            showCarMode = false
         }
     }
     val currentChannel = serviceState.snapshot.channels.firstOrNull { it.id == serviceState.snapshot.currentChannelId }
@@ -348,7 +356,8 @@ fun MainScreen(
     pages.SaveableStateProvider("main") {
         val anchors = remember { GuideAnchors() }
         val canShowHelp =
-            featureHelpAvailable && !showBookmarks && !showPresence && !showSearch && !showInviteShare && joinTarget == null &&
+            featureHelpAvailable && !showBookmarks && !showPresence && !showSearch && !showInviteShare && !showCarMode &&
+                joinTarget == null &&
                 filesEntry?.showing != true && ownAvatarEntry?.showing != true && chatState.pokeNotice == null &&
                 serviceState.status.phase in setOf(ConnectionPhase.CONNECTED, ConnectionPhase.DISCONNECTED, ConnectionPhase.ERROR)
         CompositionLocalProvider(
@@ -373,7 +382,8 @@ fun MainScreen(
                     showBookmarks = true
                 }
                 val showRecoveringChat = chatState.established && chatState.scope != null && !chatState.connected
-                val inSession = serviceState.status.phase == ConnectionPhase.CONNECTED || showRecoveringChat
+                val inCarMode = showCarMode && !serviceState.status.phase.allowsOfflineActions
+                val inSession = serviceState.status.phase == ConnectionPhase.CONNECTED || showRecoveringChat || inCarMode
                 val arrival = Modifier.sessionArrival(inSession)
                 val view = LocalView.current
                 val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -417,6 +427,7 @@ fun MainScreen(
                         },
                         if (connected) MainMenuAction(R.string.presence_title, UiIcon.Away) { showPresence = true } else null,
                         if (connected) MainMenuAction(R.string.discovery_title, UiIcon.Search) { showSearch = true } else null,
+                        if (connected) MainMenuAction(R.string.car_mode_title, UiIcon.Car) { showCarMode = true } else null,
                         if (connected && currentChannel != null && onLoadChannelDetails != null) {
                             MainMenuAction(R.string.channel_details_title, UiIcon.Info) { detailsChannelId = currentChannel.id }
                         } else {
@@ -480,85 +491,105 @@ fun MainScreen(
                                 serviceState.microphoneError?.resolve(context),
                                 if (serviceState.hasPlaybackFailure) stringResource(R.string.playback_failed) else null,
                                 serviceState.channelError?.resolve(context),
-                                serviceState.audioRouting.error?.let { UserMessage.AudioRouting(it).resolve(context) },
+                                serviceState.audioRouting.error
+                                    ?.takeUnless { inCarMode && serviceState.audioRouting.showsCarSafetyNotice }
+                                    ?.let { UserMessage.AudioRouting(it).resolve(context) },
                             )
 
                         if (inSession) {
+                            val speakerTelemetry = rememberSpeakerTelemetryState(serviceState)
                             if (serviceState.status.phase == ConnectionPhase.CONNECTED) {
                                 statusText?.let { detail -> StatusMessage(serviceState.status.phase, detail) }
                             }
                             alertMessages.forEach { detail -> StatusMessage(ConnectionPhase.ERROR, detail) }
-                            ConnectedContent(
-                                modifier = arrival,
-                                viewChannel = viewChannel,
-                                onChannelViewed = { viewChannel = false },
-                                onOpenMicrophoneSettings = {
-                                    dispatchPtt(false)
-                                    directSettingsDestination = SettingsDestination.MICROPHONE
-                                    showSettings = true
-                                },
-                                state = serviceState,
-                                onDisconnect = onDisconnect,
-                                onPlaybackMutedChange = onPlaybackMutedChange,
-                                onParticipantMutedChange = onParticipantMutedChange,
-                                onParticipantVolumeChange = onParticipantVolumeChange,
-                                onAudioRouteSelected = onAudioRouteSelected,
-                                onMicrophoneModeChanged = onMicrophoneModeChanged,
-                                onPushToTalkChanged = dispatchPtt,
-                                onJoinChannel = onJoinChannel,
-                                chat = chatState,
-                                onChatDraft = onChatDraft,
-                                onChatSend = onChatSend,
-                                onChatVisible = onChatVisible,
-                                onOpenPrivateChat = onOpenPrivateChat,
-                                onChatConversationSelected = onChatConversationSelected,
-                                onChatConversationClosed = onChatConversationClosed,
-                                onPoke = onPoke,
-                                onOpenSearch = { showSearch = true },
-                                onOpenPresence = { showPresence = true },
-                                chatNotification = chatNotification,
-                                onChatNotificationConsumed = onChatNotificationConsumed,
-                                onUserNavigation = onUserNavigation,
-                                openServerImages = openServerImages,
-                                serverImages = serverImages,
-                                openChatAttachment = openChatAttachment,
-                                onSendChannelMessage = onSendChannelMessage,
-                                openChatImageFiles = openChatImageFiles,
-                                guideNavigation = navigation,
-                                onOpenChannelDetails =
-                                    onLoadChannelDetails?.let { { channel -> detailsChannelId = channel.id } },
-                                onLoadClientDetails = onLoadClientDetails,
-                                onOpenTalkPower = onSetTalkPowerRequest?.let { { showTalkPower = true } },
-                                moderationActionsFor = moderationHost.participantActions,
-                                onMoveParticipantToChannel = moderationHost.moveParticipantToChannel,
-                                onOpenMoveChannelPicker = moderationHost.openMoveChannelPicker,
-                                onToggleParticipantTalker = moderationHost.toggleParticipantTalker,
-                                welcomeDismissed = welcomeDismissed,
-                                onDismissWelcome = { welcomeDismissed = true },
-                                moreMenu = {
-                                    MainScreenMoreMenu(
-                                        openMenuCallback,
-                                        menuActions,
-                                        expectedRoute?.menuLabel,
-                                        onDarkStage = true,
-                                    )
-                                },
-                                microphoneVolumeShortcut = {
-                                    MicrophoneVolumeShortcut(
-                                        volumePercent = serviceState.microphoneSettings.volumePercent,
-                                        preferenceStatus = microphonePreferenceStatus,
-                                        onVolumeChanged = {
-                                            onMicrophonePreferenceEdit(
-                                                MicrophonePreferenceField.VOLUME,
-                                                serviceState.microphoneSettings.copy(volumePercent = it),
+                            if (inCarMode) {
+                                CarModeScreen(
+                                    state = serviceState,
+                                    telemetry = speakerTelemetry,
+                                    onBack = { showCarMode = false },
+                                    onPlaybackMutedChange = onPlaybackMutedChange,
+                                    onAudioRouteSelected = onAudioRouteSelected,
+                                    onMicrophoneModeChanged = onMicrophoneModeChanged,
+                                    onPushToTalkChanged = dispatchPtt,
+                                    onJoinChannel = onJoinChannel,
+                                    onOpenTalkPower = onSetTalkPowerRequest?.let { { showTalkPower = true } },
+                                    modifier = arrival,
+                                )
+                            } else {
+                                pages.SaveableStateProvider("connected") {
+                                    ConnectedContent(
+                                        modifier = arrival,
+                                        viewChannel = viewChannel,
+                                        onChannelViewed = { viewChannel = false },
+                                        onOpenMicrophoneSettings = {
+                                            dispatchPtt(false)
+                                            directSettingsDestination = SettingsDestination.MICROPHONE
+                                            showSettings = true
+                                        },
+                                        state = serviceState,
+                                        onDisconnect = onDisconnect,
+                                        onPlaybackMutedChange = onPlaybackMutedChange,
+                                        onParticipantMutedChange = onParticipantMutedChange,
+                                        onParticipantVolumeChange = onParticipantVolumeChange,
+                                        onAudioRouteSelected = onAudioRouteSelected,
+                                        onMicrophoneModeChanged = onMicrophoneModeChanged,
+                                        onPushToTalkChanged = dispatchPtt,
+                                        onJoinChannel = onJoinChannel,
+                                        chat = chatState,
+                                        onChatDraft = onChatDraft,
+                                        onChatSend = onChatSend,
+                                        onChatVisible = onChatVisible,
+                                        onOpenPrivateChat = onOpenPrivateChat,
+                                        onChatConversationSelected = onChatConversationSelected,
+                                        onChatConversationClosed = onChatConversationClosed,
+                                        onPoke = onPoke,
+                                        onOpenSearch = { showSearch = true },
+                                        onOpenPresence = { showPresence = true },
+                                        chatNotification = chatNotification,
+                                        onChatNotificationConsumed = onChatNotificationConsumed,
+                                        onUserNavigation = onUserNavigation,
+                                        openServerImages = openServerImages,
+                                        serverImages = serverImages,
+                                        openChatAttachment = openChatAttachment,
+                                        onSendChannelMessage = onSendChannelMessage,
+                                        openChatImageFiles = openChatImageFiles,
+                                        guideNavigation = navigation,
+                                        onOpenChannelDetails =
+                                            onLoadChannelDetails?.let { { channel -> detailsChannelId = channel.id } },
+                                        onLoadClientDetails = onLoadClientDetails,
+                                        onOpenTalkPower = onSetTalkPowerRequest?.let { { showTalkPower = true } },
+                                        moderationActionsFor = moderationHost.participantActions,
+                                        onMoveParticipantToChannel = moderationHost.moveParticipantToChannel,
+                                        onOpenMoveChannelPicker = moderationHost.openMoveChannelPicker,
+                                        onToggleParticipantTalker = moderationHost.toggleParticipantTalker,
+                                        welcomeDismissed = welcomeDismissed,
+                                        onDismissWelcome = { welcomeDismissed = true },
+                                        moreMenu = {
+                                            MainScreenMoreMenu(
+                                                openMenuCallback,
+                                                menuActions,
+                                                expectedRoute?.menuLabel,
+                                                onDarkStage = true,
                                             )
                                         },
-                                        onCommit = onMicrophonePreferenceCommit,
-                                        onRetry = onMicrophonePreferenceRetry,
-                                        onOpen = { dispatchPtt(false) },
+                                        microphoneVolumeShortcut = {
+                                            MicrophoneVolumeShortcut(
+                                                volumePercent = serviceState.microphoneSettings.volumePercent,
+                                                preferenceStatus = microphonePreferenceStatus,
+                                                onVolumeChanged = {
+                                                    onMicrophonePreferenceEdit(
+                                                        MicrophonePreferenceField.VOLUME,
+                                                        serviceState.microphoneSettings.copy(volumePercent = it),
+                                                    )
+                                                },
+                                                onCommit = onMicrophonePreferenceCommit,
+                                                onRetry = onMicrophonePreferenceRetry,
+                                                onOpen = { dispatchPtt(false) },
+                                            )
+                                        },
                                     )
-                                },
-                            )
+                                }
+                            }
                         } else {
                             ConnectionForm(
                                 form = form,

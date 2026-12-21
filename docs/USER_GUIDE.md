@@ -6,7 +6,7 @@ This guide covers **TS3 Mobile 1.4.0 (versionCode 19)**. See the [interface tour
 
 ## Contents
 
-[Connect and invites](#connect-and-invites) · [Channels and members](#channels-and-members) · [Microphone and listening](#microphone-and-listening) · [Floating PTT](#floating-ptt) · [Messages, private chats and pokes](#messages-private-chats-and-pokes) · [Files and server images](#files-and-server-images) · [Server bookmarks](#server-bookmarks) · [Away, background and network handoff](#away-background-and-network-handoff) · [Appearance and feature help](#appearance-and-feature-help) · [Updates and identity backups](#updates-and-identity-backups) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and feedback](#privacy-and-feedback)
+[Connect and invites](#connect-and-invites) · [Channels and members](#channels-and-members) · [Microphone and listening](#microphone-and-listening) · [Car mode](#car-mode) · [Floating PTT](#floating-ptt) · [Messages, private chats and pokes](#messages-private-chats-and-pokes) · [Files and server images](#files-and-server-images) · [Server bookmarks](#server-bookmarks) · [Away, background and network handoff](#away-background-and-network-handoff) · [Appearance and feature help](#appearance-and-feature-help) · [Updates and identity backups](#updates-and-identity-backups) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and feedback](#privacy-and-feedback)
 
 ---
 
@@ -81,6 +81,14 @@ Under **Settings → Sound cues and haptics**, choose sound with haptics, haptic
 <img src="images/1.4.0/en/sound-cues.png" alt="1.4.0 Sound cues and haptics screen in English showing Classic English voice, Compact short tones, and event previews" width="360">
 
 ---
+
+## Car mode
+
+**Development builds only.** While parked, connect to a server and open **More options → Car mode**. The screen stays awake while in the foreground. In landscape, choose **Swap** to move the talk pad closer to you. The pad stays at the bottom in portrait and returns to your chosen side in landscape.
+
+- Tap once to start and again to stop. Use the trigger control in the top bar to switch to hold-to-talk. You can cancel while the microphone is starting. A red pad means transmission is confirmed. Use one finger to tap to start. When holding to talk, lifting the original finger or sliding it off the pad ends the press even if another finger remains on the pad.
+- Tap the channel name to switch channels. Swapping sides, opening a picker, leaving the page or putting the app in the background ends a car-mode press. If the channel changes during a tap, lifting your finger won’t start transmission in the new channel. Check the channel and press again. A new press is also required after talk power is granted.
+- Playback mute is independent of the microphone. If playback pauses after an output disconnects, select a device, check its name and choose **Resume playback**. Select again if the route changes.
 
 ## Floating PTT
 

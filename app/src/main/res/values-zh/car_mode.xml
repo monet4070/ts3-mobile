@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_mode_title">车载模式</string>
+    <string name="car_mode_exit">退出车载模式</string>
+    <string name="car_mode_voice_status_content_desc">语音活动状态</string>
+    <string name="car_mode_live_tx">正在发送</string>
+    <string name="car_mode_talking">正在说话</string>
+    <string name="car_mode_standby">待命</string>
+    <string name="car_mode_channel_clear">频道空闲</string>
+    <string name="car_mode_self_label">%1$s（我）</string>
+    <string name="car_mode_last_tx">上次</string>
+    <string name="car_mode_just_now">刚刚</string>
+    <string name="car_mode_seconds_ago">%1$d 秒前</string>
+    <string name="car_mode_minutes_ago">%1$d 分钟前</string>
+    <string name="car_mode_ptt_mode">发言模式</string>
+    <string name="car_mode_tap_to_toggle">点按开始，再点结束</string>
+    <string name="car_mode_hold_to_talk">按住说话，松开结束</string>
+    <string name="car_mode_tap">点按</string>
+    <string name="car_mode_hold">按住</string>
+    <string name="car_mode_ptt_tap_title">点按说话</string>
+    <string name="car_mode_ptt_hold_title">按住说话</string>
+    <string name="car_mode_ptt_tap_stop_subtitle">点按结束</string>
+    <string name="car_mode_ptt_hold_stop_subtitle">松开结束</string>
+    <string name="car_mode_ptt_preparing_subtitle">正在开麦</string>
+    <string name="car_mode_ptt_blocked_subtitle">请申请发言权或切换频道</string>
+    <string name="car_mode_ptt_reconnecting_subtitle">连接恢复后可发言</string>
+    <string name="car_mode_ptt_waiting_channel_subtitle">正在等待确认频道</string>
+    <string name="car_mode_tap_cancel">点按取消</string>
+    <string name="car_mode_release_cancel">松开取消</string>
+    <string name="car_mode_switch_channel">切换频道</string>
+    <string name="car_mode_no_channels">暂无可加入的频道</string>
+    <string name="car_mode_channel_switching">切换中…</string>
+    <plurals name="car_mode_channel_online">
+        <item quantity="other">%1$d 人在线</item>
+    </plurals>
+    <string name="car_mode_bluetooth_label">蓝牙</string>
+    <string name="car_mode_swap">换边</string>
+    <string name="car_mode_move_left">将对讲键移至左侧</string>
+    <string name="car_mode_move_right">将对讲键移至右侧</string>
+    <string name="car_mode_muted">收听已静音</string>
+    <string name="car_mode_mute">收听静音</string>
+    <string name="car_mode_resume">恢复收听</string>
+    <string name="car_mode_confirm_resume">确认恢复收听</string>
+    <string name="car_mode_confirm_output">声音将从「%1$s」播放。</string>
+    <string name="car_mode_keep_muted">保持静音</string>
+    <string name="car_mode_output_paused">收听已暂停。请选择设备并确认恢复收听。</string>
+    <string name="car_mode_safety">收听已暂停</string>
+    <string name="car_mode_lost">蓝牙已断开</string>
+    <string name="car_mode_check_output">请检查设备</string>
+    <string name="car_mode_choose_output">选择收听设备</string>
+    <string name="car_mode_waiting">等待网络</string>
+    <plurals name="car_mode_more_speakers">
+        <item quantity="other">另有 %1$d 人发言</item>
+    </plurals>
+</resources>
