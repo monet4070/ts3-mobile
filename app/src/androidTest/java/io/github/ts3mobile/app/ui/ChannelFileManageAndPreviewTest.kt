@@ -56,7 +56,7 @@ class ChannelFileManageAndPreviewTest {
             fixture.lastStaged?.let { Files.notExists(it) } == true
         }
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithContentDescription("map.png").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("map.png").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         compose.onNodeWithContentDescription("map.png").assertIsDisplayed()
         compose.onAllNodesWithText(resources.getString(R.string.action_close)).onLast().performClick()
