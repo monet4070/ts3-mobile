@@ -2,7 +2,17 @@
 
 **Status:** Implemented (Steps 1–4 complete; release acceptance recorded separately)
 **Date:** 2026-08-26
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-22
+
+## 2026-12-22 maintained voice release
+
+The [maintained fork release](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3) includes the voice reader from 0008
+and QA-v6 segment dispatch. The [source lock](../../tools/ts3j-source.lock.json)
+pins its commit and version for the builder, Gradle verification and CI.
+Android keeps the exclusive local repository, the locked dependencies and
+offline builds. The Kotlin listener now receives one callback per segment.
+Reapplying 0008 or unpacking the body in Kotlin would duplicate the library's work.
+The earlier dependency choices below describe their respective baselines.
 
 ## 2026-12-16 voice receive dependency
 

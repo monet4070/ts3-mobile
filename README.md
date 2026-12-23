@@ -336,7 +336,7 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
-Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
+Default builds use [ts3mobile-1-voice.3](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3) from `libs/ts3j`. The library delivers each recognized legacy Opus segment to the voice listener. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
 With repository write access, run [Build APK (Manual)](.github/workflows/build-apk.yml) to build from source without a local Android SDK. Other users can enable Actions and run it in their own fork. The workflow skips emulator tests, verifies the pinned `ts3j` source by default, and produces an aligned unsigned Release or a Debug APK with checksums. Public builds can also have provenance attestations. These APKs are for testing and cannot upgrade an official installation.
 
@@ -344,6 +344,11 @@ For official releases with attestations, [verify the release workflow, tag, revi
 
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 
-Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
+Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
+
+### Acknowledgments
+
+- Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization.
+- Thanks to [@kadon-dev](https://github.com/kadon-dev) for the [original Car Mode implementation](https://github.com/monet4070/ts3-mobile/pull/38), including push-to-talk controls and the live speaker display, and for helping diagnose [voice issues with older TeamSpeak clients](https://github.com/monet4070/ts3-mobile/issues/36).
 
 Thanks to the [LINUX DO](https://linux.do/) community for its open-source sharing spirit and for providing developers with a platform for technical exchange and open-source project showcases. / 感谢 [LINUX DO](https://linux.do/) 社区的开源分享精神，以及为开发者提供的技术交流与开源项目展示平台。

@@ -117,3 +117,15 @@ index 8618669..b38ac01 100644
      }
 
 
+diff --git a/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java b/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java
+--- a/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java
++++ b/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java
+@@ -46,6 +46,8 @@
+             segment.setCodecType(voice.getCodecType());
+             segment.setServerFlag0(voice.getServerFlag0());
+             segment.setCodecData(Arrays.copyOfRange(payload, start, start + width));
++            // QA records one UDP timestamp per original datagram.
++            if (index == 0) segment.setUdpReceivedNanoTime(voice.getUdpReceivedNanoTime());
+             handler.accept(segment);
+         }
+     }

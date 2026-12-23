@@ -75,7 +75,8 @@ jobs:
         run: |
           fork="$RUNNER_TEMP/ts3j-source"
           git init "$fork"
-          git -C "$fork" fetch --depth=1 https://github.com/monet4070/ts3j.git db57d60c989e399626aa16d921390f5033e6cdeb
+          revision=$(jq -er .sourceCommit tools/ts3j-source.lock.json)
+          git -C "$fork" fetch --depth=1 https://github.com/monet4070/ts3j.git "$revision"
           python3 tools/build-ts3j-from-source.py --fork "$fork" --out "$RUNNER_TEMP/ts3j-maven" --verify-bundled
           ./gradlew :ts3-protocol:test --rerun :app:assembleRelease --max-workers=2 --no-build-cache -Pts3jSourceRepository="$RUNNER_TEMP/ts3j-maven"
           fallback="$RUNNER_TEMP/ts3j-source-release.apk"

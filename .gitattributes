@@ -8,6 +8,6 @@ audio-opus/src/test/cpp/opus-compat/legacy-build.patch whitespace=-blank-at-eol
 tools/ts3j-patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
 # Existing timer source uses tabs after the unified-diff context prefix.
 tools/ts3j-patches/0007-on-demand-voice-sender.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
-# These inputs have byte-level hashes in the bundled TS3j manifest.
+# Preserve the historical voice patch and bundled Maven metadata verbatim.
 tools/ts3j-patches/0008-voice-packet-compat.patch text eol=lf
 libs/ts3j/**/*.pom text eol=lf

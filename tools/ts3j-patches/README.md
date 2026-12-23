@@ -2,10 +2,12 @@
 
 ## Production voice compatibility
 
-Default Debug and Release builds resolve `com.github.monet4070:ts3j:ts3mobile-1-voice.2`
-from [the bundled Maven repository](../../libs/ts3j). The source builder checks the four
-compile dependencies by SHA-256, extracts commit `db57d60c989e399626aa16d921390f5033e6cdeb`
-and applies [0008](0008-voice-packet-compat.patch) once in every variant.
+Default Debug and Release builds resolve [`com.github.monet4070:ts3j:ts3mobile-1-voice.3`](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3)
+from [the bundled Maven repository](../../libs/ts3j). The source builder checks
+four compile dependencies by SHA-256, extracts the [pinned commit](../ts3j-source.lock.json)
+and verifies its POM coordinates. The fork includes the former [0008](0008-voice-packet-compat.patch)
+reader changes and the QA-v6 legacy Opus dispatch rules. Keep 0008 as historical
+evidence. Applying it to this revision would duplicate changes.
 It then runs `VoicePacketCompatProbe` over loopback. The probe stays outside the JAR.
 Use JDK 17 and a fresh output directory for the independent production check.
 
@@ -16,18 +18,19 @@ python3 tools/check-release-codec.py --device emulator-5554 --check-voice
 ```
 
 `--offline` uses the verified Gradle cache. The verification compares every decompressed
-JAR entry and the POM. Default Gradle builds check the patch, JAR and POM against
-the checked-in SHA-256 manifest before compiling. Verification and QA builds must
+JAR entry and the POM. Default Gradle builds check the source revision and version
+against the lock and validate both artifact hashes before compiling. Verification and QA builds must
 write to a separate output directory. [The receive path](../../ARCHITECTURE.md)
 describes the session marker check, authenticated rollover recovery and retry limits.
-For a future revision, choose a fresh version in the builder and catalog, build with
+For a future revision, update the source lock and catalog to a fresh release, build with
 `--out libs/ts3j` without QA flags, review the three module locks, and update the notices.
 Keep the upstream tag immutable. Never publish local QA builds under the production coordinate.
 
 ## Voice timing QA
 
 The optional `0001` modification timestamps voice and whisper after UDP receive
-and normal voice after UDP send. It does not measure arrival at the peer or acoustic
+and normal voice after UDP send. Only the first segment of each bundle inherits
+the receive timestamp, keeping the histogram at one sample per datagram. It does not measure arrival at the peer or acoustic
 latency. To build the timing variant in a separate directory with cached dependencies,
 run the following commands from the repository root.
 
@@ -77,8 +80,8 @@ applies the listed changes on top of production voice compatibility, and runs th
 | `statistics-queue` | 0003 + 0005 | Same packet and byte window probe. Compare with `statistics-minute` for write-path performance. |
 | `monotonic-deadlines` | 0004 + 0006 | Connection wait across the signed monotonic clock boundary. Compare with `packet-logging` for the deadline change. |
 | `voice-on-demand` | 0007 | Idle parking, first encoded frame, empty reads, one end marker and pacing after a stall |
-| `voice-packet-compat` | 0008 | Production voice compatibility alone, including empty frames, flags and authenticated generation changes |
-| `ts3mobile-2-candidate` | 0002 + 0003 + 0004 + 0005 + 0006 + 0007 + 0008 | Combined local QA candidate running all five standalone Java probes (unsigned width, statistics window, monotonic deadlines/keepalive, on-demand voice sender, and voice packet compatibility). |
+| `voice-packet-compat` | Built into the fork | Production voice compatibility alone, including empty frames, flags and authenticated generation changes |
+| `ts3mobile-2-candidate` | 0002 + 0003 + 0004 + 0005 + 0006 + 0007 | Combined local QA candidate running all five standalone Java probes (unsigned width, statistics window, monotonic deadlines/keepalive, on-demand voice sender, and voice packet compatibility). |
 
 ```sh
 python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j \

@@ -7,13 +7,15 @@ component remains subject to its own license.
 
 - Project: [Manevolent/ts3j](https://github.com/Manevolent/ts3j)
 - Maintainer fork: [monet4070/ts3j](https://github.com/monet4070/ts3j)
-- Bundled artifact: `com.github.monet4070:ts3j:ts3mobile-1-voice.2` ([manifest](libs/ts3j/ts3j-source-build.json))
-- Pinned revision: `db57d60c989e399626aa16d921390f5033e6cdeb`
+- Bundled artifact: [`com.github.monet4070:ts3j:ts3mobile-1-voice.3`](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3) ([manifest](libs/ts3j/ts3j-source-build.json))
+- Pinned revision: `10a8696ffa8907395bb62c3977ef60ebf5f7b837`
 - License: Apache License 2.0
 
-TS3 Mobile applies [patch 0008](tools/ts3j-patches/0008-voice-packet-compat.patch)
-to the pinned source for voice and whisper flags, body bounds, plaintext
-session markers and bounded recovery of authenticated packet generations. The upstream `ts3mobile-1` tag is unchanged.
+The maintained fork includes the changes previously distributed as
+[patch 0008](tools/ts3j-patches/0008-voice-packet-compat.patch) for voice
+and whisper flags, body bounds, session markers and authenticated generation
+recovery. It also normalizes legacy Opus prefixes and dispatches bundled
+voice segments. The `ts3mobile-1` base tag remains unchanged.
 See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
 The Apache License 2.0 text is included in this repository as [LICENSE](LICENSE).

@@ -333,7 +333,7 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
-默认构建使用 `libs/ts3j` 中带语音接收修复的依赖。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
+默认构建使用 `libs/ts3j` 中的 [ts3mobile-1-voice.3](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3)。TS3j 负责识别旧版 Opus 合包并按段回调。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
 
 有仓库写权限的贡献者可通过 [Build APK (Manual)](.github/workflows/build-apk.yml) 在线编译，其他用户可在自己的 fork 中启用 Actions 后运行。该工作流跳过模拟器测试，默认从固定提交重建并校验 `ts3j`，生成 16 KiB 对齐的未签名 Release 包或 Debug 包及校验表。公开仓库的手动构建也可带溯源证明。这些包仅供测试，无法覆盖升级正式版。
 
@@ -341,6 +341,11 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 
 Windows 使用 `gradlew.bat`。更多工程资料见[开发约定](CONTRIBUTING.md)、[系统架构](ARCHITECTURE.md)、[发布资料](docs/release/README.md)与[支持说明](SUPPORT.md)。Release 构建与正式签名发布是独立步骤。
 
-本项目基于 [ts3j](https://github.com/Manevolent/ts3j)，采用 [Apache-2.0](LICENSE) 许可证，第三方组件遵循[各自许可证](THIRD_PARTY_NOTICES.md)。本项目与 TeamSpeak Systems GmbH 无隶属、认可或赞助关系。感谢 [@polleyr](https://github.com/polleyr) 贡献的[服务器密码认证修复](https://github.com/monet4070/ts3-mobile/pull/1)与英文本地化支持。参与协作请遵守[行为准则](CODE_OF_CONDUCT.md)。
+本项目基于 [ts3j](https://github.com/Manevolent/ts3j)，采用 [Apache-2.0](LICENSE) 许可证，第三方组件遵循[各自许可证](THIRD_PARTY_NOTICES.md)。本项目与 TeamSpeak Systems GmbH 无隶属、认可或赞助关系。参与协作请遵守[行为准则](CODE_OF_CONDUCT.md)。
+
+### 致谢
+
+- 感谢 [@polleyr](https://github.com/polleyr) 贡献的[服务器密码认证修复](https://github.com/monet4070/ts3-mobile/pull/1)与英文本地化支持。
+- 感谢 [@kadon-dev](https://github.com/kadon-dev) 实现了[初版车载模式](https://github.com/monet4070/ts3-mobile/pull/38)，包括按键发言（PTT）和实时发言状态显示，并协助排查[旧版 TeamSpeak 客户端的语音兼容性问题](https://github.com/monet4070/ts3-mobile/issues/36)。
 
 感谢 [LINUX DO](https://linux.do/) 社区的开源分享精神，以及为开发者提供的技术交流与开源项目展示平台。

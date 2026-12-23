@@ -22,9 +22,11 @@ public final class OpusRoundTripProbe {
             Method destroyEncoder = method(encoder, "nativeDestroy", long.class);
             Method destroyDecoder = method(decoder, "nativeDestroy", long.class);
             for (int lifetime = 0; lifetime < 20; lifetime++) {
-                long encoderHandle = (Long) createEncoder.invoke(null, 48000, 1, 64000);
+                // Keep four bundled frames within the existing 500-byte TS3j datagram limit.
+                boolean checkVoice = arguments.length == 3 && lifetime == 0;
+                long encoderHandle = (Long) createEncoder.invoke(null, 48000, 1, checkVoice ? 20000 : 64000);
                 long decoderHandle = 0;
-                try (VoiceDatagramProbe voice = arguments.length == 3 && lifetime == 0 ? new VoiceDatagramProbe(loader) : null) {
+                try (VoiceDatagramProbe voice = checkVoice ? new VoiceDatagramProbe(loader) : null) {
                     decoderHandle = (Long) createDecoder.invoke(null, 48000, 1);
                     for (int frame = 0; frame < 10; frame++) {
                         short[] pcm = new short[960];
@@ -33,6 +35,7 @@ public final class OpusRoundTripProbe {
                         }
                         byte[] packet = (byte[]) encode.invoke(null, encoderHandle, pcm);
                         if (voice != null) {
+                            if (frame == 0) voice.verifyBundles(packet);
                             if (frame == 5) voice.receive(new byte[0]);
                             packet = voice.receive(packet);
                         }

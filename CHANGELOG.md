@@ -9,6 +9,8 @@ each distributed update.
 
 - Car mode keeps channel details and the talk pad visible on smaller screens. The pad turns red when transmission starts.
 - 车载模式优化了小屏显示，频道信息与对讲键可同时查看。服务确认开始发言后，对讲键才会变红。
+- Unpack legacy `0x10` equal-width Opus Voice bundles (`N = 2..4`, first-segment sequence anchoring) with atomic fallback to single-frame prefix correction to address both PTT start rattle and choppy continuous speech from legacy clients ([#36](https://github.com/monet4070/ts3-mobile/issues/36)). Reporter confirmed quiet PTT starts with QA-v4.1; QA-v6 bundle field verification is pending.
+- 拆解旧客户端带 `0x10` 标志的等长 Opus Voice 合包（支持 `N = 2..4` 与首段编号），不命中时整包回退至单帧前缀修正，兼顾起讲杂音与持续讲话断续（[#36](https://github.com/monet4070/ts3-mobile/issues/36)）。反馈者已确认 QA-v4.1 消除起讲杂音，QA-v6 合包现场复测待进行。
 - Check the connection, playback and microphone from the voice controls during a network change. After reconnecting, the app flags a different channel before you speak.
 - 切网时可从语音栏查看连接、收听和麦克风状态。重连后如所在频道有变，应用会显示当前频道，方便发言前核对。
 - After a safety mute, choose an output and confirm playback directly from Channels, Users or Chat. Automatic output warns that Android may use the phone speaker. Resuming playback does not start the microphone.

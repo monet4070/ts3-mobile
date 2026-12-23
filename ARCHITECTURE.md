@@ -256,6 +256,24 @@ voice before parsing or updating its sequence estimate. This marker cannot prove
 payload integrity. Only a parsed packet authenticated by EAX advances the encrypted
 generation. Authentication uses the original flags.
 
+The maintained TS3j client dispatches each checked VOICE packet through
+[`LegacyOpusVoice`](https://github.com/monet4070/ts3j/blob/10a8696ffa8907395bb62c3977ef60ebf5f7b837/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java) while the header and body are still paired.
+`readPacket()` returns the original body once per datagram. Server Opus Voice
+with `0x10` and only optional `0x40` and `0x80` flags can carry 2–4 equal-width
+mono 20 ms segments. Each must have the same code-0 TOC and contain 3–1,276
+bytes. The existing UDP reader limits the entire datagram to 500 bytes.
+The bundle check precedes the single-frame rule so count 4 is recognized.
+Each callback receives its own segment with sequence `(S + i) & 0xffff`.
+The timing QA build copies the UDP timestamp to the first callback only.
+The Kotlin adapter forwards callbacks directly to `Ts3jVoiceReceiver`.
+Any non-matching layout
+falls back atomically to the single-frame compatibility heuristic (skipping one byte
+only when the original packing code is nonzero, the next header indicates one mono
+20 ms frame, and a CELT code 2 pair does not fit). Regular libopus inspection and
+decode isolation still run per segment. Whisper, music, empty markers and outgoing
+packets are unchanged. See [issue 36](docs/testing/ISSUE_36_LEGACY_OPUS_ZH.md) and
+[the bundle unpacking plan](docs/plans/ISSUE_36_OPUS_BUNDLE_PLAN_ZH.md).
+
 On a failed authentication, the reader can try the previous generation for a late
 packet within the 100-packet rollover window and the next generation. A plaintext
 sequence estimate can be off by a wrap when the gap reaches 32,768. Bounded
