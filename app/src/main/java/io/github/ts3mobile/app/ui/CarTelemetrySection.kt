@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.audio.opus.AudioRoutingErrorKind
-import io.github.ts3mobile.audio.opus.AudioRoutingState
 import io.github.ts3mobile.protocol.ConnectionPhase
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
@@ -83,14 +82,6 @@ internal fun rememberCarTelemetryClockMs(
     }
     return nowMs
 }
-
-internal val AudioRoutingState.showsCarSafetyNotice: Boolean
-    get() =
-        safetyMuted &&
-            when (error?.kind) {
-                AudioRoutingErrorKind.BLUETOOTH_ROUTE_LOST, AudioRoutingErrorKind.DEVICE_DISCONNECTED -> true
-                else -> false
-            }
 
 @Composable
 internal fun CarTelemetrySection(

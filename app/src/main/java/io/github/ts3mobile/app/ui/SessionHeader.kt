@@ -58,6 +58,7 @@ internal fun SessionHeader(
     onDisconnect: () -> Unit,
     onPlaybackMutedChange: (Boolean) -> Unit,
     onAudioRouteSelected: (Int) -> Unit,
+    onReviewOutput: () -> Unit,
     compact: Boolean = false,
     showSpeakers: Boolean = false,
     onParticipantMutedChange: (String, Boolean) -> Unit = { _, _ -> },
@@ -174,7 +175,7 @@ internal fun SessionHeader(
                 }
             }
             if (!compact) {
-                SessionAudioActions(state, onPlaybackMutedChange, onAudioRouteSelected, onOpenSearch, onOpenPresence, onDarkStage = true)
+                SessionAudioActions(state, onPlaybackMutedChange, onAudioRouteSelected, onReviewOutput, onOpenSearch, onOpenPresence)
             }
             if (!compact && showSpeakers && currentPeers.isNotEmpty() && fontScale <= 1.3f) {
                 SessionLiveSpeakerRail(

@@ -31,6 +31,7 @@ internal fun ChannelVoiceNotice(
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             when {
+                waiting && state.restoringChannelAfterReconnect -> stringResource(R.string.recovery_restoring)
                 waiting && state.microphoneMode == MicrophoneMode.OFF -> stringResource(R.string.stage_wait_off)
                 waiting -> stringResource(R.string.voice_channel_waiting)
                 state.microphonePausedByServerMove && channelName != null ->

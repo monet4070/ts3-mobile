@@ -76,7 +76,12 @@ internal class ReconnectEngine(
             host.mutableState.update { current ->
                 current
                     .withStatus(ConnectionStatus(ConnectionPhase.RECONNECTING, cause.detail, retryable = true), message)
-                    .copy(snapshot = SessionSnapshot.Empty, isTransmitting = false, switchingChannelId = null)
+                    .copy(
+                        snapshot = SessionSnapshot.Empty,
+                        isTransmitting = false,
+                        switchingChannelId = null,
+                        channelBeforeReconnect = current.channelAtLoss(),
+                    )
             }
         }
         return scheduled?.job

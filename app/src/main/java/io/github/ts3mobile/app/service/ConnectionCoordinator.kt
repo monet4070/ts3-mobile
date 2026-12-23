@@ -506,7 +506,13 @@ internal class ConnectionCoordinator(
         host.refreshDiagnostics()
         withChannelSession(listener, captured) {
             host.mutableState.update {
-                it.copy(switchingChannelId = channelId, channelError = null, voiceChannelVisit = it.voiceChannelVisit + 1)
+                it.copy(
+                    switchingChannelId = channelId,
+                    channelError = null,
+                    voiceChannelVisit = it.voiceChannelVisit + 1,
+                    channelBeforeReconnect = null,
+                    networkCheck = it.networkCheck?.takeIf { check -> check == NetworkCheck.CHECKING },
+                )
             }
             host.stopMicrophoneImmediately()
             host.invalidateFloatingPtt()
@@ -564,11 +570,13 @@ internal class ConnectionCoordinator(
                 if (state.isBlocked) {
                     endSessionForNetworkLoss(listener) { monitor.networkState == state }
                 } else if (networkLossJob?.isActive != true) {
+                    val checking = markNetworkCheckPending(listener, state)
                     networkLossJob =
                         launchIdentityWork(epoch) {
                             delay(ConnectionLivenessPolicy.DEFAULT_NETWORK_LOSS_GRACE_MS)
                             endSessionForNetworkLoss(listener) { isActive && !monitor.networkState.isAvailable }
                         }
+                    if (checking) host.updateNotification()
                 }
             }
         }
@@ -588,6 +596,20 @@ internal class ConnectionCoordinator(
                 }
             if (updated) host.updateNotification()
         }
+    }
+
+    private fun markNetworkCheckPending(
+        listener: SessionListener,
+        network: DefaultNetworkState,
+    ): Boolean {
+        var changed = false
+        host.sessionGeneration.withActive(listener.epoch) {
+            if (activeListener !== listener || !listener.connected || monitor.networkState != network) return@withActive
+            if (host.mutableState.value.networkCheck == NetworkCheck.CHECKING) return@withActive
+            host.mutableState.update { it.copy(networkCheck = NetworkCheck.CHECKING) }
+            changed = true
+        }
+        return changed
     }
 
     private fun endSessionForNetworkLoss(
@@ -610,7 +632,9 @@ internal class ConnectionCoordinator(
         if (host.mutableState.value.status.phase != ConnectionPhase.CONNECTED) return
         val probeSession = session ?: return
         val binding = MonitoredSession(listener.epoch, probeSession, listener)
+        val network = monitor.networkState.takeIf { it.generation == generation && it.isAvailable } ?: return
         livenessJob?.cancel()
+        val checking = markNetworkCheckPending(listener, network)
         livenessJob =
             launchIdentityWork(listener.epoch) {
                 val observation = monitor.probe(binding, generation)
@@ -628,13 +652,18 @@ internal class ConnectionCoordinator(
                 )
                 // The local watchdog remains responsible for a transport that never
                 // got a chance to probe this network.
-                if (observation.result == LivenessProbeResult.NOT_SUBMITTED) return@launchIdentityWork
-                if (observation.result == LivenessProbeResult.SERVER_REPLIED) {
+                if (observation.result == LivenessProbeResult.NOT_SUBMITTED || observation.result == LivenessProbeResult.SERVER_REPLIED) {
+                    val replied = observation.result == LivenessProbeResult.SERVER_REPLIED
+                    val check = if (replied) NetworkCheck.SERVER_REPLIED else NetworkCheck.NOT_SUBMITTED
+                    var updated = false
                     host.sessionGeneration.withActive(listener.epoch) {
                         if (isActive && activeListener === listener && monitor.isCurrentNetwork(observation.networkGeneration)) {
-                            listener.establishedNetworkGeneration = generation
+                            if (replied) listener.establishedNetworkGeneration = generation
+                            host.mutableState.update { it.copy(networkCheck = check) }
+                            updated = true
                         }
                     }
+                    if (updated) host.updateNotification()
                 } else {
                     onEstablishedSessionEnded(
                         listener,
@@ -647,6 +676,7 @@ internal class ConnectionCoordinator(
                     )
                 }
             }
+        if (checking) host.updateNotification()
     }
 
     fun close() {

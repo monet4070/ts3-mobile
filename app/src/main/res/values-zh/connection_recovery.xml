@@ -1,0 +1,19 @@
+<resources>
+    <string name="recovery_title">通话状态</string>
+    <string name="recovery_checking">正在确认连接…</string>
+    <string name="recovery_kept">网络已切换，原连接仍在</string>
+    <string name="recovery_unverified">连接尚未确认</string>
+    <string name="recovery_wait_network">正在等待网络恢复</string>
+    <string name="recovery_restoring">已重连，正在确认所在频道…</string>
+    <string name="recovery_returned">已回到原频道「%1$s」</string>
+    <string name="recovery_different">频道已变更，当前在「%1$s」</string>
+    <string name="recovery_notification_different">已重连，所在频道已变更</string>
+    <string name="recovery_review_channel">发言前请核对所在频道</string>
+    <string name="recovery_check_detail">本次连接检查未能发出，当前会话仍保留。</string>
+    <string name="recovery_audio_paused">收听已暂停，等待重连</string>
+    <string name="recovery_audio_pending">尚未确认语音播放</string>
+    <string name="recovery_playing">正在播放语音</string>
+    <string name="recovery_wait_voice">正在等待收到语音</string>
+    <string name="recovery_ptt">按住说话键发言</string>
+    <string name="recovery_channel_unknown">所在频道尚未确认</string>
+</resources>

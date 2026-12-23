@@ -131,7 +131,7 @@ internal fun CarModeHeader(
                 modifier = Modifier.testTag("car_bluetooth_toggle"),
                 onClick = onOutput,
             ) { tint ->
-                AppIcon(if (routing.safetyMuted) UiIcon.VolumeOff else route.carIcon(), null, Modifier.size(18.dp), tint)
+                AppIcon(if (routing.safetyMuted) UiIcon.VolumeOff else route.outputIcon(), null, Modifier.size(18.dp), tint)
             }
             CarHeaderButton(
                 label = mode,
@@ -200,10 +200,3 @@ private fun CarHeaderButton(
         }
     }
 }
-
-internal fun AudioRouteKind.carIcon(): UiIcon =
-    when (this) {
-        AudioRouteKind.BLUETOOTH -> UiIcon.Bluetooth
-        AudioRouteKind.SPEAKER -> UiIcon.Volume
-        else -> UiIcon.Headphones
-    }

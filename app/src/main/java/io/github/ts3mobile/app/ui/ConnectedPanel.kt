@@ -141,6 +141,21 @@ internal fun ConnectedContent(
         val hideHeaderForIme = selectedTab == SessionTab.CHAT && (screenHeightDp < 540 || fontScale > 1.3f) && imeVisible
         val showBottomTabs = selectedTab != SessionTab.CHAT || !imeVisible
         val recovering = state.status.phase != ConnectionPhase.CONNECTED
+        var reviewingOutput by remember(state.bookmarkConnection?.token, recovering, state.audioRouting.safetyMuted) {
+            mutableStateOf(false)
+        }
+        val reviewOutput = {
+            onPushToTalkChanged(false)
+            reviewingOutput = true
+        }
+        if (reviewingOutput) {
+            PlaybackOutputPicker(
+                routing = state.audioRouting,
+                select = onAudioRouteSelected,
+                resume = { onPlaybackMutedChange(false) },
+                dismiss = { reviewingOutput = false },
+            )
+        }
         val chatAttachments =
             if (!recovering) {
                 rememberChatAttachmentActions(
@@ -252,6 +267,7 @@ internal fun ConnectedContent(
                     onDisconnect = onDisconnect,
                     onPlaybackMutedChange = onPlaybackMutedChange,
                     onAudioRouteSelected = onAudioRouteSelected,
+                    onReviewOutput = reviewOutput,
                     compact = compactHeader || selectedTab == SessionTab.CHAT,
                     showSpeakers = selectedTab == SessionTab.CHANNELS && !recovering,
                     onParticipantMutedChange = onParticipantMutedChange,
@@ -343,6 +359,21 @@ internal fun ConnectedContent(
                                     )
                                 }
                         }
+                    }
+                    ConnectionRecoveryNotice(
+                        state = state,
+                        releasePtt = { onPushToTalkChanged(false) },
+                        stopMic = { onMicrophoneModeChanged(MicrophoneMode.OFF) },
+                        viewChannel = {
+                            onUserNavigation()
+                            notificationPicker = false
+                            notificationSelection = null
+                            selectedTab = SessionTab.CHANNELS
+                        },
+                        reviewOutput = reviewOutput,
+                    )
+                    if (selectedTab == SessionTab.CHAT && !recovering && state.audioRouting.safetyMuted) {
+                        PlaybackRecoveryAction(reviewOutput, Modifier.padding(horizontal = 12.dp))
                     }
                     val paused = state.microphonePausedForChannel && state.microphoneMode.requiresContinuousCapture
                     val talkPowerBlocked = state.needsTalkPowerToSpeak

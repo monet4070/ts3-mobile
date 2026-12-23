@@ -5,6 +5,13 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
+## Unreleased
+
+- Check the connection, playback and microphone from the voice controls during a network change. After reconnecting, the app flags a different channel before you speak.
+- 切网时可从语音栏查看连接、收听和麦克风状态。重连后如所在频道有变，应用会显示当前频道，方便发言前核对。
+- After a safety mute, choose an output and confirm playback directly from Channels, Users or Chat. Automatic output warns that Android may use the phone speaker. Resuming playback does not start the microphone.
+- 触发安全静音后，可直接在频道、用户或聊天页选择设备并确认恢复收听。选择“系统自动”时会提示可能外放。恢复收听不会开启麦克风。
+
 ## 1.5.0 (versionCode 20)
 
 [English Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md) ·

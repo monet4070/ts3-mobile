@@ -209,6 +209,18 @@ takes precedence. Whether the server accepts continuation across source IP
 changes still depends on server and network behavior. See
 [ADR-0034](docs/decisions/0034-session-bound-connection-monitoring.md).
 
+`ConnectionRecovery` maps the coordinator’s network check and the last
+observed channel before loss to a display state. A queued probe proves neither
+loss nor a server reply. A reconnect preserves the channel ID across retries,
+including another loss during an automatic move. The UI compares it with the
+local participant’s confirmed channel only after the move has settled. Manual
+joins, later server moves and new sessions retire the comparison. No password
+or channel name is copied into the recovery state. The session notice releases
+PTT before opening details. Checking the channel only navigates to the channel
+list. The notification reports a mismatch without adding the channel name.
+These signals never authorize a microphone, acknowledge a safety mute, schedule
+a retry or start another network probe.
+
 `SessionSnapshotStore` is the protocol adapter's synchronized mutable boundary.
 It converts ts3j events into immutable `SessionSnapshot` values before crossing
 the module boundary.
@@ -365,16 +377,29 @@ The overflow menu (`MainScreenMoreMenu`) opens `CarModeScreen`. Only the resumed
 screen holds the host view awake, restoring its previous value on pause or disposal.
 `CarModePanel` stacks the channel picker, speaker card and talk pad in portrait.
 Landscape swaps the two columns without changing reading order within a column.
-The side and trigger survive recreation, while `CarPress` belongs to one live
+On both launch and recreation, `MainActivity` waits for the first local service
+binding result before composing the session UI. This keeps a temporary offline
+screen from consuming saved navigation and control state. A rejected or failed
+binding falls back to the offline UI. A real disconnect clears car mode.
+The side and trigger survive recreation. Pending output confirmations are
+discarded, and `CarPress` belongs to one live
 channel visit and is released on focus loss, cancellation, rotation, opening a
 sheet or exit. A pending tap is cancelled if the channel visit, input context
 or intended action changes before release. Confirmation preserves a physical
 hold and the keyboard focus needed to stop. The pad waits for service
 confirmation before showing transmission.
 `SpeakerTelemetry` tracks the leading speaker, additional count and last turn
-with a clock scoped to the open screen. `CarOutputPicker` reuses service routes
-and requests explicit confirmation of a still-available selection before
-resuming after safety mute. Car mode does not select an audio profile.
+with a clock scoped to the open screen. Car mode does not select an audio profile.
+
+During a safety mute, Channels and Users replace the output controls with
+`PlaybackRecoveryAction`. Chat places the same action above the voice bar so
+it remains available when the keyboard hides the header. Opening it releases
+PTT. These views and car mode share `PlaybackOutputPicker`, which lists the
+service routes and omits the earpiece in car mode. Confirmation requires a
+successful selection that is still present. Automatic output warns that Android
+may use the phone speaker. The pending choice is local to the open sheet and
+is discarded on reconnect, session change or recreation. Only playback is
+resumed. An ordinary mute still toggles directly.
 At the bottom of the sheet, `MicrophoneControl` and `CompactChatVoiceBar`
 render as a floating pill voice island (inline mode dropdown, hero PTT/status
 pill, and vertical `MicrophoneVolumeShortcut`) above minimalist bottom

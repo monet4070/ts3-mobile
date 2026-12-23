@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
@@ -97,6 +99,36 @@ internal fun SessionSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 content = content,
             )
+        }
+    }
+}
+
+@Composable
+internal fun SheetChoice(
+    label: String,
+    icon: UiIcon,
+    modifier: Modifier = Modifier,
+    chosen: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().semantics { selected = chosen },
+        shape = RoundedCornerShape(16.dp),
+        color = if (chosen) colors.primaryContainer else colors.surface,
+        contentColor = if (chosen) colors.onPrimaryContainer else colors.onSurface,
+    ) {
+        Row(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AppIcon(icon, null)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (chosen) AppIcon(UiIcon.Check, null)
         }
     }
 }

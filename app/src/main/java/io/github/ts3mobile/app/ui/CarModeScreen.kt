@@ -123,7 +123,8 @@ internal fun CarModeScreen(
                 trigger = it
                 dismiss()
             }
-        CarSheet.OUTPUT -> CarOutputPicker(state.audioRouting, onAudioRouteSelected, { onPlaybackMutedChange(false) }, dismiss)
+        CarSheet.OUTPUT ->
+            PlaybackOutputPicker(state.audioRouting, onAudioRouteSelected, { onPlaybackMutedChange(false) }, dismiss, carMode = true)
         null -> Unit
     }
 }
