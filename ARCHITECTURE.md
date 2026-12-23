@@ -377,6 +377,10 @@ The overflow menu (`MainScreenMoreMenu`) opens `CarModeScreen`. Only the resumed
 screen holds the host view awake, restoring its previous value on pause or disposal.
 `CarModePanel` stacks the channel picker, speaker card and talk pad in portrait.
 Landscape swaps the two columns without changing reading order within a column.
+The channel and speaker area uses 48% of the available row and the talk pad
+uses 52%. The pad follows the session palette. Red is reserved for confirmed
+transmission. During a network check the speaker display keeps active speech
+visible and shows the check while idle. Reconnecting disables the pad.
 On both launch and recreation, `MainActivity` waits for the first local service
 binding result before composing the session UI. This keeps a temporary offline
 screen from consuming saved navigation and control state. A rejected or failed

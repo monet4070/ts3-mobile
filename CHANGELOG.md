@@ -7,6 +7,8 @@ each distributed update.
 
 ## Unreleased
 
+- Car mode keeps channel details and the talk pad visible on smaller screens. The pad turns red when transmission starts.
+- 车载模式优化了小屏显示，频道信息与对讲键可同时查看。服务确认开始发言后，对讲键才会变红。
 - Check the connection, playback and microphone from the voice controls during a network change. After reconnecting, the app flags a different channel before you speak.
 - 切网时可从语音栏查看连接、收听和麦克风状态。重连后如所在频道有变，应用会显示当前频道，方便发言前核对。
 - After a safety mute, choose an output and confirm playback directly from Channels, Users or Chat. Automatic output warns that Android may use the phone speaker. Resuming playback does not start the microphone.
