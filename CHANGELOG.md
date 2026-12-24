@@ -5,16 +5,29 @@ used milestone naming. After 1.0.0, patch versions are intended for compatible f
 and minor versions for compatible features; Android versionCode increases for
 each distributed update.
 
-## Unreleased
+## 1.6.0 (versionCode 21)
 
-- Car mode keeps channel details and the talk pad visible on smaller screens. The pad turns red when transmission starts.
-- 车载模式优化了小屏显示，频道信息与对讲键可同时查看。服务确认开始发言后，对讲键才会变红。
-- Unpack legacy `0x10` equal-width Opus Voice bundles (`N = 2..4`, first-segment sequence anchoring) with atomic fallback to single-frame prefix correction to address both PTT start rattle and choppy continuous speech from legacy clients ([#36](https://github.com/monet4070/ts3-mobile/issues/36)). Reporter confirmed quiet PTT starts with QA-v4.1; QA-v6 bundle field verification is pending.
-- 拆解旧客户端带 `0x10` 标志的等长 Opus Voice 合包（支持 `N = 2..4` 与首段编号），不命中时整包回退至单帧前缀修正，兼顾起讲杂音与持续讲话断续（[#36](https://github.com/monet4070/ts3-mobile/issues/36)）。反馈者已确认 QA-v4.1 消除起讲杂音，QA-v6 合包现场复测待进行。
-- Check the connection, playback and microphone from the voice controls during a network change. After reconnecting, the app flags a different channel before you speak.
-- 切网时可从语音栏查看连接、收听和麦克风状态。重连后如所在频道有变，应用会显示当前频道，方便发言前核对。
-- After a safety mute, choose an output and confirm playback directly from Channels, Users or Chat. Automatic output warns that Android may use the phone speaker. Resuming playback does not start the microphone.
-- 触发安全静音后，可直接在频道、用户或聊天页选择设备并确认恢复收听。选择“系统自动”时会提示可能外放。恢复收听不会开启麦克风。
+[English Release Notes](docs/release/1.6.0/RELEASE_NOTES.md) · [中文更新说明](docs/release/1.6.0/RELEASE_NOTES_ZH.md) ·
+[Publishing & Attestation](docs/release/PUBLISHING.md) ·
+[Legacy Opus Analysis (ZH)](docs/testing/ISSUE_36_LEGACY_OPUS_ZH.md)
+
+### Added
+
+- **Dedicated Car Mode (C+) ([#40](https://github.com/monet4070/ts3-mobile/pull/40)):** Adds an immersive in-car voice screen with a large high-contrast PTT pad (explicit **Tap to toggle** / **Hold to talk** selector, turning red only once the service confirms transmission), active and last speaker telemetry, quick channel switching with a landscape-friendly password dialog, 48:52 landscape dual-column layout with left/right swap, compact-screen visibility for channel info + talk pad, multi-touch and primary-finger-lift guards, and service-binding readiness across rotation and recreation.
+- **In-session playback recovery & network-handoff controls:** After a safety mute, choose an output and confirm playback directly from Channels, Users, Chat, or Car Mode (with a speaker warning on **System automatic**; resuming playback never starts the microphone). During network changes, inspect live connection, playback, and microphone status from the voice bar, and flag channel changes after reconnect before speaking.
+- **Attested GitHub Actions release pipeline & manual cloud APK workflow ([#41](https://github.com/monet4070/ts3-mobile/pull/41)):** Adds a protected-tag `Release APK (Attested Draft)` workflow with SLSA build provenance attestation (`actions/attest-build-provenance`), encrypted R8 mapping archival, audited `tools/package_release.py` packaging, a `Build APK (Manual)` workflow, and the bilingual [Publishing Guide](docs/release/PUBLISHING.md).
+
+### Fixed
+
+- **Legacy client Opus voice compatibility & bundle unpacking ([#36](https://github.com/monet4070/ts3-mobile/issues/36)):** Pins `ts3j` `ts3mobile-1-voice.3` (rebuilt and hash-verified via `tools/ts3j-source.lock.json`) to handle `0x10`/`0x40` legacy voice/whisper packets and unpack legacy `0x10` equal-width Opus Voice bundles (`N = 2..4`, first-segment sequence anchoring) with atomic fallback to single-frame prefix correction. Isolates single `VOICE`/`VOICE_WHISPER` read errors without tearing down the session, excludes legal empty end-of-stream markers from error counters, recovers single corrupt Opus frames, and surfaces privacy-safe voice reception diagnostics in **Settings → Diagnostics**. Reporter confirmed quiet PTT starts with QA-v4.1; `voice.3` bundle field verification on legacy clients remains tracked.
+- **Bluetooth output checks & playback resume safety ([#39](https://github.com/monet4070/ts3-mobile/pull/39)):** Verifies the rendered session snapshot and active route under lock before lifting safety mute, checks exact Bluetooth port IDs for manually selected outputs, re-verifies protected output routes before every write so stale confirmations after disconnect/reconnect cannot leak audio, keeps notifications/Quick Settings/floating PTT unable to bypass safety mute, and publishes chat image preview state on the main Compose snapshot.
+
+### 中文摘要（1.6.0 对比 1.5.0）
+
+- **独立车载模式（C+）**：新增高对比度车载对讲页面，支持「点按开关 / 按住说话」显式切换（服务确认开始发言后对讲键才变红）、横屏 48:52 双栏与左右换边、小屏同时展示频道信息与对讲键、发言人遥测、横屏加密频道密码弹窗适配、多指误触与主指抬手防呆，以及旋转/重建等待服务绑定完成后再渲染。
+- **蓝牙防外放加固、会话内恢复收听与切网提示**：恢复收听前在路由锁内校验会话快照与实时输出路由，手动选择蓝牙核对精确端口 ID，每次写入受保护输出前复核路由防止旧确认误解除静音漏音；触发安全静音后可直接从频道、用户、聊天或车载页选设备并确认恢复收听（选「系统自动」时提示可能外放，且绝不开麦）；切网时可在语音栏查看连接/收听/麦克风状态，重连后频道变化会在发言前提示。
+- **旧客户端语音包兼容与 Opus 合包拆解（#36，`ts3mobile-1-voice.3`）**：支持 `0x10`/`0x40` 语音与私语包及 `0x10` 等长 Opus 合包拆解（`N = 2..4` 与首段编号对齐，未命中整包回退单帧前缀修正），单包读错隔离不断线，合法空尾包不计错误，单帧损坏局部恢复，并在 **设置 → 诊断** 展示收音告警与计数。
+- **受保护云端签名发布与构建溯源**：新增绑定受保护标签的 GitHub Actions Draft Release 发布流、构建溯源证明（Artifact Attestation）、加密 R8 mapping 留档与维护者发布手册；修复聊天图片预览主线程快照发布时序。
 
 ## 1.5.0 (versionCode 20)
 
