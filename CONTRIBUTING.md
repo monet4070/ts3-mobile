@@ -143,7 +143,10 @@ commands select their own classes without the exclusion; for example the
 identity crash harness still runs separately in CI.
 
 Notification tests that publish a card clear and wait for their own ID before
-and after execution. Restore any changed global state (DND, IME, overlay or
+and after execution. Join background observers before another test reuses the
+ID. Pass `awaitServiceShutdown = true` to `withOfflineConnectedSession` when
+the fixture owns the last service binding. Leave it off when an activity
+remains bound. Restore any changed global state (DND, IME, overlay or
 accessibility settings) even on failure. Tests that write through the real
 connection settings vault restore the original value or absence through the
 same DataStore; do not delete open DataStore files. Run tests that revoke runtime

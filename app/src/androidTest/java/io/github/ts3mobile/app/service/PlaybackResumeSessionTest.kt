@@ -12,7 +12,7 @@ class PlaybackResumeSessionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test fun staleUiCannotClearALaterSafetyMuteOrResumeAnUnrelatedSession() {
-        instrumentation.withOfflineConnectedSession(publishNotification = false) { service, binder ->
+        instrumentation.withOfflineConnectedSession(publishNotification = false, awaitServiceShutdown = true) { service, binder ->
             instrumentation.runOnMainSync {
                 // Deliver the same loss callback as the playback guard, without actual microphone or track I/O.
                 val field = TeamSpeakService::class.java.getDeclaredField("audioRouter").apply { isAccessible = true }
