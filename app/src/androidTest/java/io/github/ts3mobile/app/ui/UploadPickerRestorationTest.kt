@@ -125,7 +125,7 @@ class UploadPickerRestorationTest {
                 rule.onNodeWithText("/Folder").assertDoesNotExist()
                 rule.runOnIdle { assertNull(uploadedPath) }
             } else {
-                rule.onNodeWithText("File uploaded").assertIsDisplayed()
+                rule.awaitUploadText("File uploaded")
                 rule.onNodeWithText("/Folder").assertIsDisplayed()
                 rule.runOnIdle { assertEquals("/Folder/fixture-video.mp4", uploadedPath) }
             }
@@ -219,12 +219,12 @@ class UploadPickerRestorationTest {
             rule.onNodeWithText("Channel files").performClick()
             rule.onNodeWithText("Upload file").performClick()
             rule.runOnIdle { picker.returnResult(uri) }
-            rule.onNodeWithText("Uploading · 50%").assertIsDisplayed()
+            rule.awaitUploadText("Uploading · 50%")
 
             restore.emulateSavedInstanceStateRestore()
-            rule.onNodeWithText("Uploading · 50%").assertIsDisplayed()
+            rule.awaitUploadText("Uploading · 50%")
             finishUpload.complete(Unit)
-            rule.onNodeWithText("File uploaded").assertIsDisplayed()
+            rule.awaitUploadText("File uploaded")
             rule.runOnIdle { assertEquals("/fixture-video.mp4", uploadedPath) }
         } finally {
             finishUpload.complete(Unit)

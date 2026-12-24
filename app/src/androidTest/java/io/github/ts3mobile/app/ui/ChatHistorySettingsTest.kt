@@ -27,8 +27,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,6 +55,8 @@ class ChatHistorySettingsTest {
                 )
             val store = vault()
             val history = ChatHistoryController(worker, store)
+            val initial = runBlocking { withTimeout(10_000) { history.state.first { it.ready || it.failed } } }
+            assertFalse("Could not initialize the chat history fixture", initial.failed)
             val active = mutableStateOf("fixture-first")
             val version = mutableStateOf(IdentityReadVersion())
             rule.setContent {
@@ -63,11 +67,7 @@ class ChatHistorySettingsTest {
                     onBack = {},
                 )
             }
-            rule.waitUntil(10_000) {
-                history.state.value.ready &&
-                    runCatching { rule.onNodeWithText("Keep local chat history").assertIsEnabled() }.isSuccess
-            }
-            rule.onNodeWithText("Keep local chat history").assertIsOff()
+            rule.onNodeWithText("Keep local chat history").assertIsEnabled().assertIsOff()
             rule.onNodeWithText("Browse saved messages").assertDoesNotExist()
             rule.onNodeWithText("Keep local chat history").performClick()
             rule.waitUntil(10_000) { history.state.value.enabled }

@@ -153,6 +153,10 @@ same DataStore; do not delete open DataStore files. Run tests that revoke runtim
 permissions or modify persistent channel policy on a dedicated, freshly
 prepared emulator: revocation can terminate the app and instrumentation.
 
+Compose can become idle before background storage work completes. Wait for the
+history fixture to finish loading before testing opt-in, and use `awaitUploadText`
+for upload feedback that depends on document metadata or file staging.
+
 The preview tests write PNGs into the app's external `ui-previews` directory.
 CI also runs the main-tab chat navigation, channel/private chat, bookmark
 editor/list and microphone preference workflows alongside microphone/playback
