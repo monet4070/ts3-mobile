@@ -10,12 +10,16 @@ import android.os.IBinder
 import io.github.ts3mobile.app.bookmarks.BookmarkConnection
 import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.ConnectionStatus
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 internal fun Instrumentation.withOfflineConnectedSession(
     publishNotification: Boolean = true,
+    awaitServiceShutdown: Boolean = false,
     test: (TeamSpeakService, TeamSpeakService.SessionBinder) -> Unit,
 ) {
     val ready = CountDownLatch(1)
@@ -66,6 +70,12 @@ internal fun Instrumentation.withOfflineConnectedSession(
             context.stopService(intent)
             waitForIdleSync()
             notifications.cancelFixtureNotification(SessionNotifications.NOTIFICATION_ID)
+            // An activity can keep the service bound. Only the last owner can wait for its
+            // background observers to finish cancelling notifications in their finally blocks.
+            if (awaitServiceShutdown) {
+                val serviceJob = fixtureService?.serviceScope?.coroutineContext?.job
+                if (serviceJob != null) runBlocking { withTimeout(5_000) { serviceJob.join() } }
+            }
         }
     }
 }

@@ -143,12 +143,19 @@ commands select their own classes without the exclusion; for example the
 identity crash harness still runs separately in CI.
 
 Notification tests that publish a card clear and wait for their own ID before
-and after execution. Restore any changed global state (DND, IME, overlay or
+and after execution. Join background observers before another test reuses the
+ID. Pass `awaitServiceShutdown = true` to `withOfflineConnectedSession` when
+the fixture owns the last service binding. Leave it off when an activity
+remains bound. Restore any changed global state (DND, IME, overlay or
 accessibility settings) even on failure. Tests that write through the real
 connection settings vault restore the original value or absence through the
 same DataStore; do not delete open DataStore files. Run tests that revoke runtime
 permissions or modify persistent channel policy on a dedicated, freshly
 prepared emulator: revocation can terminate the app and instrumentation.
+
+Compose can become idle before background storage work completes. Wait for the
+history fixture to finish loading before testing opt-in, and use `awaitUploadText`
+for upload feedback that depends on document metadata or file staging.
 
 The preview tests write PNGs into the app's external `ui-previews` directory.
 CI also runs the main-tab chat navigation, channel/private chat, bookmark
@@ -171,6 +178,9 @@ Appearance regressions use `AppearanceScreenTest` and `AppearanceActivityTest`.
 `GateControlLayoutTest`, `ChatBubbleLayoutTest` and `SearchResultLayoutTest`
 check the shared gate scale (including RTL), message alignment and search-row
 hierarchy with synthetic inputs. CI includes all three; screenshots remain local.
+`SearchResultLayoutTest` sets the query without focusing the field so the
+keyboard cannot resize the list during measurement. `SelectedFeaturesTest`
+covers typing the query, submitting it from the keyboard and joining the channel.
 `InputDialogImeTest` enables the emulator software keyboard temporarily, waits
 for stable insets and checks actions against the actual visible window frame;
 it restores the prior keyboard preference. It records no audio and uses no server.

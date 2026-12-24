@@ -14,6 +14,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -50,11 +52,11 @@ class ChannelFileUploadTest {
         try {
             show(fixture, document)
             selectFile()
-            rule.onNodeWithText("Replace existing file?").assertIsDisplayed()
+            rule.awaitUploadText("Replace existing file?")
             rule.runOnIdle { assertEquals(listOf(false), fixture.overwrites) }
             rule.onNodeWithText("Replace").performClick()
-            rule.onNodeWithText("File uploaded").assertIsDisplayed()
-            rule.onNodeWithText("sample.txt").assertIsDisplayed()
+            rule.awaitUploadText("File uploaded")
+            rule.awaitUploadText("sample.txt")
             rule.runOnIdle {
                 assertEquals(listOf(false, true), fixture.overwrites)
                 assertEquals(2, fixture.listings)
@@ -78,10 +80,10 @@ class ChannelFileUploadTest {
         try {
             show(fixture, document)
             selectFile()
-            rule.onNodeWithText("Uploading · 50%").assertIsDisplayed()
+            rule.awaitUploadText("Uploading · 50%")
             rule.onNodeWithText("Subfolder").assertIsNotEnabled()
             finish.complete(Unit)
-            rule.onNodeWithText("The server did not grant permission", substring = true).assertIsDisplayed()
+            rule.awaitUploadText("The server did not grant permission", substring = true)
             rule.onNodeWithText("File uploaded").assertDoesNotExist()
             rule.runOnIdle { assertFalse(Files.exists(checkNotNull(fixture.staged))) }
         } finally {
@@ -108,7 +110,7 @@ class ChannelFileUploadTest {
         try {
             show(fixture, uri)
             rule.onNodeWithText("Upload file").performClick()
-            rule.onNodeWithText("The file exceeds the 20 MiB limit", substring = true).assertIsDisplayed()
+            rule.awaitUploadText("The file exceeds the 20 MiB limit", substring = true)
             rule.runOnIdle { assertTrue(fixture.overwrites.isEmpty()) }
         } finally {
             resolver.delete(uri, null, null)
@@ -137,6 +139,7 @@ class ChannelFileUploadTest {
 
     private fun selectFile() {
         rule.onNodeWithText("Upload file").performClick()
+        rule.awaitUploadText("upload")
         rule.onNodeWithText("upload").performTextReplacement("sample.txt")
         rule.onNodeWithText("Upload file").performClick()
     }
@@ -180,6 +183,16 @@ class ChannelFileUploadTest {
             onProgress(5, 10)
             return result(overwrite).also { completed = it is ChannelFileResult.Success }
         }
+    }
+}
+
+// Compose can be idle while the document provider or staging worker is still doing IO.
+internal fun ComposeTestRule.awaitUploadText(
+    text: String,
+    substring: Boolean = false,
+) {
+    waitUntil("Upload UI displays '$text'", timeoutMillis = 5_000) {
+        onNodeWithText(text, substring = substring).isDisplayed()
     }
 }
 

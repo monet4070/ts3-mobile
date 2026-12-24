@@ -19,7 +19,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,8 +78,8 @@ class PokeNotificationsTest {
             await { manager.activeNotifications.none { it.id == PokeNotifications.NOTIFICATION_ID } }
         } finally {
             observer.close()
-            scope.cancel()
-            notifications.clear()
+            // The observer's final clear must complete before another test can reuse the ID.
+            runBlocking { withTimeout(5_000) { scope.coroutineContext.job.cancelAndJoin() } }
         }
     }
 
