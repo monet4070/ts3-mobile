@@ -96,7 +96,7 @@ internal fun CarModeScreen(
             )
             Surface(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 CarModePanel(
@@ -123,7 +123,8 @@ internal fun CarModeScreen(
                 trigger = it
                 dismiss()
             }
-        CarSheet.OUTPUT -> CarOutputPicker(state.audioRouting, onAudioRouteSelected, { onPlaybackMutedChange(false) }, dismiss)
+        CarSheet.OUTPUT ->
+            PlaybackOutputPicker(state.audioRouting, onAudioRouteSelected, { onPlaybackMutedChange(false) }, dismiss, carMode = true)
         null -> Unit
     }
 }

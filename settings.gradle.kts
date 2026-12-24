@@ -9,14 +9,17 @@ pluginManagement {
     }
 }
 
-// Fail before compilation if a local patch edit left the bundled reader out of date.
+// Fail before compilation if the bundled fork differs from the pinned release.
 fun verifyBundledVoiceReader(repository: File) {
     val manifest = JsonSlurper().parse(repository.resolve("ts3j-source-build.json")) as Map<*, *>
-    val version = manifest["version"] as String
+    val source = JsonSlurper().parse(file("tools/ts3j-source.lock.json")) as Map<*, *>
+    require(manifest["sourceCommit"] == source["sourceCommit"] && manifest["version"] == source["version"]) {
+        "Bundled TS3j does not match tools/ts3j-source.lock.json"
+    }
+    val version = source["version"] as String
     val module = repository.resolve("com/github/monet4070/ts3j/$version")
     val files =
         mapOf(
-            "voicePatchSha256" to file("tools/ts3j-patches/0008-voice-packet-compat.patch"),
             "jarSha256" to module.resolve("ts3j-$version.jar"),
             "pomSha256" to module.resolve("ts3j-$version.pom"),
         )

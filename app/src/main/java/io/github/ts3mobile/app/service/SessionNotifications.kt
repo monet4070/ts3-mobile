@@ -180,8 +180,10 @@ internal class SessionNotifications(
         val strings = wrapAppLocaleContext(service)
         val host = state.serverLabel.orEmpty()
         val onlineCount = state.snapshot.participants.size
+        val recovery = state.recoveryStep
         val text =
             when {
+                recovery == RecoveryStep.RESTORING -> strings.getString(R.string.recovery_restoring)
                 state.waitingForVoiceChannel -> strings.getString(R.string.voice_channel_waiting)
                 state.microphonePausedForChannel && state.status.phase == ConnectionPhase.CONNECTED -> {
                     val currentId = state.snapshot.currentChannelId
@@ -203,6 +205,8 @@ internal class SessionNotifications(
                 state.isTransmitting && state.needsTalkPowerToSpeak ->
                     strings.getString(R.string.microphone_talk_power_required)
                 state.isTransmitting -> strings.getString(R.string.notification_microphone_active, host, onlineCount)
+                recovery == RecoveryStep.CHECKING -> strings.getString(R.string.recovery_checking)
+                recovery == RecoveryStep.DIFFERENT -> strings.getString(R.string.recovery_notification_different)
                 else ->
                     when (state.status.phase) {
                         ConnectionPhase.CONNECTING -> strings.getString(R.string.notification_connecting, host)

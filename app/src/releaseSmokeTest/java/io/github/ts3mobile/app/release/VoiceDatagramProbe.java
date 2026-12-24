@@ -6,7 +6,9 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 
 /** Load only the minified APK's transport. No TS3j dependency is packaged in the probe. */
@@ -19,6 +21,10 @@ final class VoiceDatagramProbe implements AutoCloseable {
     private final Method readPacket;
     private final Method getBody;
     private final Method getCodecData;
+    private final Method getPacketId;
+    private final Object handler;
+    private final Method dispatch;
+    private final List<Object> delivered = new ArrayList<>();
     private int sequence;
     private boolean invalidMarkerRejected;
 
@@ -48,8 +54,15 @@ final class VoiceDatagramProbe implements AutoCloseable {
         };
         base.getMethod("setExceptionHandler", Consumer.class).invoke(client, reject);
         readPacket = base.getMethod("readPacket");
-        getBody = loader.loadClass(PROTOCOL + "Packet").getMethod("getBody");
-        getCodecData = loader.loadClass(PROTOCOL + "packet.PacketBody0Voice").getMethod("getCodecData");
+        Class<?> packet = loader.loadClass(PROTOCOL + "Packet");
+        Class<?> body = loader.loadClass(PROTOCOL + "packet.PacketBody0Voice");
+        getBody = packet.getMethod("getBody");
+        getCodecData = body.getMethod("getCodecData");
+        getPacketId = body.getMethod("getPacketId");
+        Class<?> connected = loader.loadClass(PROTOCOL + "packet.handler.client.LocalClientHandlerConnected");
+        handler = connected.getConstructor(socket).newInstance(client);
+        dispatch = connected.getMethod("handlePacket", packet);
+        base.getMethod("setVoiceHandler", Consumer.class).invoke(client, (Consumer<Object>) delivered::add);
     }
 
     private void set(Class<?> owner, String name, Object value) throws Exception {
@@ -59,10 +72,42 @@ final class VoiceDatagramProbe implements AutoCloseable {
     }
 
     byte[] receive(byte[] encoded) throws Exception {
+        Object packet = read(encoded, sequence);
+        byte[] parsed = (byte[]) getCodecData.invoke(getBody.invoke(packet));
+        if (!Arrays.equals(encoded, parsed)) throw new AssertionError("Voice payload changed in transport");
+        return parsed;
+    }
+
+    void verifyBundles(byte[] frame) throws Exception {
+        for (int count = 2; count <= 4; count++) {
+            ByteBuffer bundle = ByteBuffer.allocate(1 + count * frame.length);
+            bundle.put((byte) count);
+            for (int i = 0; i < count; i++) bundle.put(frame);
+            if (bundle.capacity() + 17 > 500) throw new AssertionError("Oversized TS3j test datagram");
+            Object packet = read(bundle.array(), 65535);
+            delivered.clear();
+            dispatch.invoke(handler, packet);
+            if (delivered.size() != count) {
+                byte[] raw = (byte[]) getCodecData.invoke(getBody.invoke(packet));
+                throw new AssertionError("Expected " + count + " callbacks, received " + delivered.size()
+                        + ", payload bytes sent=" + bundle.capacity() + ", read=" + raw.length + ", TOC=" + (frame[0] & 255));
+            }
+            for (int i = 0; i < count; i++) {
+                Object segment = delivered.get(i);
+                if ((Integer) getPacketId.invoke(segment) != ((65535 + i) & 0xffff) ||
+                        !Arrays.equals(frame, (byte[]) getCodecData.invoke(segment))) {
+                    throw new AssertionError("Bundled voice sequence or bytes changed");
+                }
+            }
+        }
+    }
+
+    private Object read(byte[] encoded, int voiceId) throws Exception {
         // Plain server VOICE, flagged 0x10 and 0x40, with a trailer only on nonempty frames.
         ByteBuffer wire = ByteBuffer.allocate(17 + encoded.length);
         wire.put(MARKER).putShort((short) sequence).put((byte) 0xd0);
-        wire.putShort((short) sequence++).putShort((short) 42).put((byte) 4).put(encoded);
+        sequence++;
+        wire.putShort((short) voiceId).putShort((short) 42).put((byte) 4).put(encoded);
         if (encoded.length > 0) wire.put((byte) 5);
         if (sequence == 1) {
             byte[] wrongSession = wire.array().clone();
@@ -70,11 +115,9 @@ final class VoiceDatagramProbe implements AutoCloseable {
             sender.send(new DatagramPacket(wrongSession, wire.position(), receiver.getLocalSocketAddress()));
         }
         sender.send(new DatagramPacket(wire.array(), wire.position(), receiver.getLocalSocketAddress()));
-        Object body = getBody.invoke(readPacket.invoke(client));
+        Object packet = readPacket.invoke(client);
         if (!invalidMarkerRejected) throw new AssertionError("Unexpected plaintext session accepted");
-        byte[] parsed = (byte[]) getCodecData.invoke(body);
-        if (!Arrays.equals(encoded, parsed)) throw new AssertionError("Voice payload changed in transport");
-        return parsed;
+        return packet;
     }
 
     @Override public void close() {

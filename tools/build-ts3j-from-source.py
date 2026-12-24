@@ -14,10 +14,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-BASE = "db57d60c989e399626aa16d921390f5033e6cdeb"
+SOURCE = json.loads(Path(__file__).with_name("ts3j-source.lock.json").read_text())
+BASE = SOURCE["sourceCommit"]
 GROUP = "com.github.monet4070"
-VERSION = "ts3mobile-1-voice.2"
-VOICE_PATCH = "0008-voice-packet-compat.patch"
+VERSION = SOURCE["version"]
 VOICE_PROBE = ("VoicePacketCompatProbe.java", "VoicePacketCompatProbe")
 MAVEN = "https://repo.maven.apache.org/maven2/"
 DEPS = {
@@ -34,7 +34,7 @@ PERFORMANCE_CANDIDATES = {
     "statistics-queue": ("0003-statistics-minute-window.patch", "0005-statistics-queue.patch"),
     "monotonic-deadlines": ("0004-disabled-packet-logging.patch", "0006-monotonic-session-deadlines.patch"),
     "voice-on-demand": ("0007-on-demand-voice-sender.patch",),
-    "voice-packet-compat": (VOICE_PATCH,),
+    "voice-packet-compat": (),
     "ts3mobile-2-candidate": (
         "0002-handshake-unsigned-width.patch",
         "0003-statistics-minute-window.patch",
@@ -42,7 +42,6 @@ PERFORMANCE_CANDIDATES = {
         "0005-statistics-queue.patch",
         "0006-monotonic-session-deadlines.patch",
         "0007-on-demand-voice-sender.patch",
-        VOICE_PATCH,
     ),
 }
 
@@ -107,12 +106,11 @@ def write_artifact(root, classes, output):
         for path in sorted(classes.rglob("*.class")):
             name = path.relative_to(classes).as_posix()
             jar.writestr(zipfile.ZipInfo(name), path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
-    namespace = "http://maven.apache.org/POM/4.0.0"
-    ET.register_namespace("", namespace)
     pom = ET.parse(root / "pom.xml")
-    pom.find(f"{{{namespace}}}groupId").text = GROUP
-    pom.find(f"{{{namespace}}}version").text = VERSION
-    pom.write(module / f"ts3j-{VERSION}.pom", encoding="utf-8", xml_declaration=True)
+    for name, expected in (("groupId", GROUP), ("artifactId", "ts3j"), ("version", VERSION)):
+        if pom.findtext("{http://maven.apache.org/POM/4.0.0}" + name) != expected:
+            raise RuntimeError(f"Pinned TS3j POM has unexpected {name}")
+    artifact.with_suffix(".pom").write_bytes((root / "pom.xml").read_bytes())
     return artifact
 
 
@@ -155,7 +153,6 @@ def main():
     patch = patch_dir / "0001-voice-udp-timing.patch"
     width_patch = patch_dir / "0002-handshake-unsigned-width.patch"
     performance_patches = [patch_dir / name for name in PERFORMANCE_CANDIDATES.get(args.performance_candidate, ())]
-    voice_patch = patch_dir / VOICE_PATCH
     with tempfile.TemporaryDirectory(prefix="ts3j-source-") as temporary:
         root = Path(temporary)
         extract_sources(args.fork.resolve(), root)
@@ -163,7 +160,7 @@ def main():
             subprocess.run(["git", "apply", "--whitespace=error", patch], cwd=root, check=True)
         if args.handshake_width_fix:
             subprocess.run(["git", "apply", "--whitespace=error", width_patch], cwd=root, check=True)
-        for source_patch in dict.fromkeys([*performance_patches, voice_patch]):
+        for source_patch in performance_patches:
             subprocess.run(["git", "apply", "--whitespace=error", source_patch], cwd=root, check=True)
         dependencies = [dependency(coords, expected, cache, root, args.offline) for coords, expected in DEPS.items()]
         classes = root / "classes"
@@ -193,13 +190,13 @@ def main():
     if args.verify_bundled:
         verify_bundled(artifact, bundled_repo / artifact.relative_to(output))
     evidence = {"sourceCommit": BASE, "version": VERSION, "javaSources": len(sources),
-                "voicePatchSha256": sha(voice_patch.read_bytes()), "jarSha256": sha(artifact.read_bytes()),
+                "jarSha256": sha(artifact.read_bytes()),
                 "pomSha256": sha(artifact.with_suffix(".pom").read_bytes())}
     if args.voice_timing:
         evidence["voiceTimingPatchSha256"] = sha(patch.read_bytes())
     if args.handshake_width_fix:
         evidence["handshakeWidthPatchSha256"] = sha(width_patch.read_bytes())
-    if performance_patches:
+    if args.performance_candidate:
         evidence["performanceCandidate"] = args.performance_candidate
         evidence["performancePatchSha256"] = {item.name: sha(item.read_bytes()) for item in performance_patches}
         if len(performance_probes) == 1:

@@ -55,11 +55,12 @@ reflective constructors; see the [issue #3 report](docs/testing/ISSUE_3_RELEASE_
 
 ### Verify the bundled TS3j dependency
 
-Normal builds check the SHA-256 hashes of patch 0008, the JAR and the POM in
-the `libs/ts3j` manifest. After changing the patch, rebuild the bundled library and
-refresh its manifest before running the normal Gradle build. To verify it independently,
-use JDK 17, a fresh output directory and a local checkout containing the commit pinned
-in [the source builder](tools/build-ts3j-from-source.py). Add `--offline` when all four
+Gradle checks the bundled release against the [source lock](tools/ts3j-source.lock.json)
+and verifies the JAR and POM hashes in the `libs/ts3j` manifest. The maintained
+fork includes voice compatibility. Keep patch 0008 for historical rebuilds only.
+For independent verification, use JDK 17, a fresh output directory and a checkout
+of [the maintained fork](https://github.com/monet4070/ts3j) containing the pinned commit.
+Add `--offline` when all four
 verified dependencies are in the Gradle cache.
 
 ```sh
@@ -68,8 +69,8 @@ python3 tools/build-ts3j-from-source.py --fork /path/to/ts3j --out build/ts3j-ve
 python3 tools/check-release-codec.py --device emulator-5554 --check-voice
 ```
 
-The last command sends synthetic Opus through the minified APK's UDP reader on loopback
-and decodes it through the packaged JNI library. CI runs this and the identity smoke
+The last command sends synthetic Opus through the minified APK's UDP reader,
+checks 2–4 segment voice callbacks across sequence wrap and exercises the packaged JNI codec. CI runs this and the identity smoke
 on both Release builds. Save the first APK before the next build overwrites the output.
 See [TS3j patch maintenance](tools/ts3j-patches/README.md) for QA overrides and updates.
 

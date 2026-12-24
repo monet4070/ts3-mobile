@@ -6,15 +6,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,7 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -154,69 +154,53 @@ internal fun CarPttPad(
                 tap.clickable(role = Role.Button, onClick = onToggle)
             }
         }
-    val background =
-        when {
-            confirmed -> carTxContainerColor()
-            preparing -> colors.primaryContainer
-            !enabled -> colors.surfaceContainerHigh
-            else -> colors.surfaceContainerLowest
-        }
-    val ink =
-        when {
-            confirmed -> carTxContentColor()
-            preparing -> colors.onPrimaryContainer
-            !enabled -> colors.onSurfaceVariant
-            else -> colors.onSurface
-        }
-    val border =
-        when {
-            confirmed -> background
-            !enabled -> colors.outlineVariant
-            else -> colors.primary
-        }
-    val shape = RoundedCornerShape(26.dp)
+    val pad = colors.carPadColors(enabled, confirmed, preparing)
+    val border = if (enabled && !confirmed) colors.primary.copy(alpha = 0.23f) else colors.outlineVariant.copy(alpha = 0.3f)
     Surface(
-        modifier = modifier.fillMaxSize().testTag("car_ptt_pad").clip(shape).then(input),
-        shape = shape,
-        color = background,
-        contentColor = ink,
-        border = BorderStroke(2.dp, border),
+        modifier = modifier.fillMaxSize().testTag("car_ptt_pad").clip(CarPanelShape).then(input),
+        shape = CarPanelShape,
+        color = pad.edge,
+        contentColor = pad.ink,
+        border = BorderStroke(1.dp, border),
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+        val face =
+            Modifier.drawWithCache {
+                val glow =
+                    Brush.radialGradient(
+                        listOf(pad.highlight, pad.edge),
+                        center = Offset(size.width / 2, size.height * 0.34f),
+                        radius = size.maxDimension * 0.72f,
+                    )
+                onDrawBehind { drawRect(glow) }
+            }
+        BoxWithConstraints(Modifier.fillMaxSize().then(face).padding(8.dp), contentAlignment = Alignment.Center) {
             if (paused && !blocked) {
                 ChannelVoiceNotice(state, onMicrophoneModeChanged)
                 return@BoxWithConstraints
             }
             val compact = maxHeight < 205.dp || maxWidth < 270.dp || LocalDensity.current.fontScale > 1.25f
-            val size = minOf(maxWidth * 0.4f, maxHeight * (if (blocked || hint != null) 0.32f else 0.46f), 142.dp)
-            val gap = if (compact) 6.dp else 14.dp
+            val size =
+                when {
+                    !enabled -> minOf(maxHeight * 0.25f, 68.dp)
+                    preparing && compact -> minOf(maxHeight * 0.28f, 78.dp)
+                    preparing -> minOf(maxWidth * 0.55f, maxHeight * 0.46f, 164.dp)
+                    compact -> minOf(maxWidth * 0.45f, maxHeight * 0.52f, 156.dp)
+                    else -> minOf(maxWidth * 0.58f, maxHeight * 0.61f, 232.dp)
+                }
+            val gap = if (compact || hint != null) 6.dp else 8.dp
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
             ) {
                 if (this@BoxWithConstraints.maxHeight >= (if (compact && blocked) 210.dp else 140.dp)) {
-                    Surface(
+                    CarPttSymbol(
                         modifier = Modifier.size(if (held) size * 0.96f else size),
-                        shape = CircleShape,
-                        color =
-                            when {
-                                confirmed -> ink.copy(alpha = 0.15f)
-                                preparing -> colors.surface
-                                enabled -> colors.primary
-                                else -> colors.surfaceVariant
-                            },
-                        contentColor = if (enabled && !preparing && !confirmed) colors.onPrimary else ink,
-                        border = if (confirmed) BorderStroke(2.dp, ink) else null,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val glyph = Modifier.size(size * 0.46f)
-                            when {
-                                confirmed -> SpeakingWaveIcon(null, ink, glyph)
-                                preparing -> AppIcon(UiIcon.Refresh, null, glyph)
-                                else -> AppIcon(if (enabled) UiIcon.Mic else UiIcon.MicOff, null, glyph)
-                            }
-                        }
-                    }
+                        enabled = enabled,
+                        confirmed = confirmed,
+                        preparing = preparing,
+                        ink = pad.ink,
+                        compact = compact,
+                    )
                 }
                 val font =
                     if (compact) {

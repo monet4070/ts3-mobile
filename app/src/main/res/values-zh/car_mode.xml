@@ -41,9 +41,10 @@
     <string name="car_mode_mute">收听静音</string>
     <string name="car_mode_resume">恢复收听</string>
     <string name="car_mode_confirm_resume">确认恢复收听</string>
-    <string name="car_mode_confirm_output">声音将从「%1$s」播放。</string>
+    <string name="car_mode_confirm_output">已选择「%1$s」。</string>
+    <string name="playback_confirm_automatic">系统将选择播放设备，声音可能从手机扬声器播放。</string>
     <string name="car_mode_keep_muted">保持静音</string>
-    <string name="car_mode_output_paused">收听已暂停。请选择设备并确认恢复收听。</string>
+    <string name="car_mode_output_paused">为避免意外外放，收听已暂停。请选择播放设备。</string>
     <string name="car_mode_safety">收听已暂停</string>
     <string name="car_mode_lost">蓝牙已断开</string>
     <string name="car_mode_check_output">请检查设备</string>

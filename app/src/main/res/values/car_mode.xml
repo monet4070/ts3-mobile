@@ -42,9 +42,10 @@
     <string name="car_mode_mute">Mute playback</string>
     <string name="car_mode_resume">Resume playback</string>
     <string name="car_mode_confirm_resume">Resume playback</string>
-    <string name="car_mode_confirm_output">Sound will play through %1$s.</string>
+    <string name="car_mode_confirm_output">Selected output: %1$s.</string>
+    <string name="playback_confirm_automatic">Android will choose the output. Sound may play through the phone speaker.</string>
     <string name="car_mode_keep_muted">Keep muted</string>
-    <string name="car_mode_output_paused">Playback paused. Confirm your output before listening again.</string>
+    <string name="car_mode_output_paused">Playback paused to prevent unexpected speaker output. Choose a device to continue.</string>
     <string name="car_mode_safety">Playback paused</string>
     <string name="car_mode_lost">Bluetooth lost</string>
     <string name="car_mode_check_output">Check output</string>

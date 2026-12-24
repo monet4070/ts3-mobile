@@ -42,6 +42,7 @@ internal fun SessionAudioActions(
     state: TeamSpeakServiceState,
     onPlaybackMutedChange: (Boolean) -> Unit,
     onAudioRouteSelected: (Int) -> Unit,
+    onReviewOutput: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPresence: () -> Unit,
     onDarkStage: Boolean = true,
@@ -63,18 +64,26 @@ internal fun SessionAudioActions(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, bottom = 4.dp).guideAnchor(GuideAnchor.OUTPUT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f)) { AudioRouteMenu(state.audioRouting, onAudioRouteSelected, onDarkStage) }
+        Box(Modifier.weight(1f)) {
+            if (state.audioRouting.safetyMuted) {
+                PlaybackRecoveryAction(onReviewOutput, enabled = connected)
+            } else {
+                AudioRouteMenu(state.audioRouting, onAudioRouteSelected, onDarkStage)
+            }
+        }
         IconButton(onClick = onOpenSearch, enabled = connected) {
             AppIcon(UiIcon.Search, stringResource(R.string.discovery_title), Modifier.size(20.dp), tint = iconColor)
         }
         AwayStatusButton(state.presence, connected, onOpenPresence, onDarkStage = onDarkStage)
-        IconButton(onClick = { onPlaybackMutedChange(!state.playbackMuted) }) {
-            AppIcon(
-                if (state.playbackMuted) UiIcon.VolumeOff else UiIcon.Volume,
-                stringResource(if (state.playbackMuted) R.string.action_unmute_playback else R.string.action_mute_playback),
-                Modifier.size(20.dp),
-                tint = muteTint,
-            )
+        if (!state.audioRouting.safetyMuted) {
+            IconButton(onClick = { onPlaybackMutedChange(!state.playbackMuted) }) {
+                AppIcon(
+                    if (state.playbackMuted) UiIcon.VolumeOff else UiIcon.Volume,
+                    stringResource(if (state.playbackMuted) R.string.action_unmute_playback else R.string.action_mute_playback),
+                    Modifier.size(20.dp),
+                    tint = muteTint,
+                )
+            }
         }
     }
 }

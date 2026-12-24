@@ -35,12 +35,15 @@ class Ts3jSourceInputTest(unittest.TestCase):
         self.assertEqual(version, evidence["version"])
         module = repo / BUILD["GROUP"].replace(".", "/") / "ts3j" / version
         jar = module / f"ts3j-{version}.jar"
-        voice_patch = SCRIPT.parent / "ts3j-patches" / BUILD["VOICE_PATCH"]
-        for field, path in [("jarSha256", jar), ("pomSha256", jar.with_suffix(".pom")), ("voicePatchSha256", voice_patch)]:
+        self.assertNotIn("voicePatchSha256", evidence)
+        self.assertRegex(BUILD["BASE"], r"^[a-f0-9]{40}$")
+        self.assertIn(f'ts3j = "{version}"', (SCRIPT.parents[1] / "gradle/libs.versions.toml").read_text())
+        for field, path in [("jarSha256", jar), ("pomSha256", jar.with_suffix(".pom"))]:
             self.assertEqual(evidence[field], hashlib.sha256(path.read_bytes()).hexdigest())
         with zipfile.ZipFile(jar) as archive:
             self.assertIn("com/github/manevolent/ts3j/protocol/socket/client/VoicePacketCounter.class", archive.namelist())
-            self.assertFalse(any("VoicePacketCompatProbe" in name for name in archive.namelist()))
+            self.assertIn("com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.class", archive.namelist())
+            self.assertFalse(any("Probe.class" in name or name.endswith("Test.class") for name in archive.namelist()))
 
     def test_verification_checks_class_bytes_and_pom_independently_of_zip_compression(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -102,11 +105,10 @@ class Ts3jSourceInputTest(unittest.TestCase):
                 "0005-statistics-queue.patch",
                 "0006-monotonic-session-deadlines.patch",
                 "0007-on-demand-voice-sender.patch",
-                "0008-voice-packet-compat.patch",
             ),
             candidates["ts3mobile-2-candidate"],
         )
-        self.assertEqual(("0008-voice-packet-compat.patch",), candidates["voice-packet-compat"])
+        self.assertEqual((), candidates["voice-packet-compat"])
         self.assertEqual(1, len(probes["voice-packet-compat"]))
         self.assertEqual(5, len(probes["ts3mobile-2-candidate"]))
         with tempfile.TemporaryDirectory() as temporary:

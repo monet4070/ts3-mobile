@@ -1,0 +1,19 @@
+<resources>
+    <string name="recovery_title">Call status</string>
+    <string name="recovery_checking">Checking connection…</string>
+    <string name="recovery_kept">Still connected after the network change</string>
+    <string name="recovery_unverified">Connection not yet verified</string>
+    <string name="recovery_wait_network">Waiting for a network</string>
+    <string name="recovery_restoring">Reconnected. Checking your channel…</string>
+    <string name="recovery_returned">Back in %1$s</string>
+    <string name="recovery_different">Channel changed to %1$s</string>
+    <string name="recovery_notification_different">Reconnected in a different channel</string>
+    <string name="recovery_review_channel">Check your channel before speaking</string>
+    <string name="recovery_check_detail">The connection check could not be sent. The session is still open.</string>
+    <string name="recovery_audio_paused">Listening paused until reconnection</string>
+    <string name="recovery_audio_pending">Playback not yet confirmed</string>
+    <string name="recovery_playing">Voice playback active</string>
+    <string name="recovery_wait_voice">Waiting for incoming voice</string>
+    <string name="recovery_ptt">Press and hold to speak</string>
+    <string name="recovery_channel_unknown">Channel not yet confirmed</string>
+</resources>

@@ -49,8 +49,12 @@ internal fun TeamSpeakServiceState.observeVoiceChannel(next: SessionSnapshot): T
     if (previous == observed) return withObservedChannel(next)
     val unexpected = (previous ?: 0) > 0 && (switchingChannelId == null || switchingChannelId != observed)
     val pause = status.phase == ConnectionPhase.CONNECTED && unexpected && microphoneMode.requiresContinuousCapture
+    val lateArrival = (channelError as? UserMessage.ChannelMoveUnconfirmed)?.channelId == observed && observed != null
+    val newVisit = unexpected && status.phase == ConnectionPhase.CONNECTED && !restoringChannelAfterReconnect && !lateArrival
     return withObservedChannel(next).copy(
         voiceChannelVisit = voiceChannelVisit + 1,
+        channelBeforeReconnect = if (newVisit) null else channelBeforeReconnect,
+        networkCheck = networkCheck?.takeIf { it == NetworkCheck.CHECKING },
         microphonePausedForChannel = microphonePausedForChannel || pause,
         microphonePausedByServerMove = if (pause) true else microphonePausedByServerMove,
     )

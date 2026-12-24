@@ -492,7 +492,7 @@ fun MainScreen(
                                 if (serviceState.hasPlaybackFailure) stringResource(R.string.playback_failed) else null,
                                 serviceState.channelError?.resolve(context),
                                 serviceState.audioRouting.error
-                                    ?.takeUnless { inCarMode && serviceState.audioRouting.showsCarSafetyNotice }
+                                    ?.takeUnless { (connected || inCarMode) && serviceState.audioRouting.showsPlaybackSafetyNotice }
                                     ?.let { UserMessage.AudioRouting(it).resolve(context) },
                             )
 

@@ -544,7 +544,9 @@ class ConnectionCoordinatorTest {
         advance(ConnectionLivenessPolicy.DEFAULT_NETWORK_LOSS_GRACE_MS - 1L)
         coordinator.onNetworkChanged(false)
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+        assertEquals(RecoveryStep.CHECKING, host.state.value.recoveryStep)
         advance(2L)
+        assertEquals(RecoveryStep.WAITING_FOR_NETWORK, host.state.value.recoveryStep)
 
         assertEquals(ConnectionPhase.RECONNECTING, host.state.value.status.phase)
         assertTrue(host.state.value.status.retryable)
@@ -559,6 +561,7 @@ class ConnectionCoordinatorTest {
     @Test fun floatingPttKeepsTheOverlayInListenOnlyWhenReconnectPublishesTheSameChannelBeforeConnected() {
         val lifecycle = beginFloatingPttReconnect(returningChannelId = 42)
         host.advance()
+        assertEquals(RecoveryStep.RETURNED, host.state.value.recoveryStep)
 
         assertEquals(42, host.state.value.snapshot.currentChannelId)
         assertEquals(FloatingPttDecision.Keep, evaluateFloatingPtt(lifecycle))
@@ -571,12 +574,14 @@ class ConnectionCoordinatorTest {
         var duringRestore: FloatingPttDecision? = null
         var targetDuringRestore: FloatingPttTarget? = null
         host.session.joinAction = { id ->
+            assertEquals(RecoveryStep.RESTORING, host.state.value.recoveryStep)
             duringRestore = evaluateFloatingPtt(lifecycle)
             targetDuringRestore = host.state.value.floatingPttTarget()
             checkNotNull(host.session.listener).onSnapshotChanged(ownChannel(id))
         }
         host.advance()
 
+        assertEquals(RecoveryStep.RETURNED, host.state.value.recoveryStep)
         assertEquals(FloatingPttDecision.Keep, duringRestore)
         assertNull(targetDuringRestore)
         assertEquals(listOf(42 to ""), host.session.joinedChannels)
@@ -590,6 +595,7 @@ class ConnectionCoordinatorTest {
         host.session.joinAction = { throw IOException("fixture refusal") }
         host.advance()
 
+        assertEquals(RecoveryStep.DIFFERENT, host.state.value.recoveryStep)
         assertEquals(1, host.state.value.snapshot.currentChannelId)
         assertEquals(
             FloatingPttDecision.Close(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED),
@@ -953,6 +959,7 @@ class ConnectionCoordinatorTest {
         advance(101L)
         host.advance()
 
+        assertEquals(RecoveryStep.UNVERIFIED, host.state.value.recoveryStep)
         assertEquals(2, host.session.livenessCalls)
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
         assertEquals(1, host.session.connectCalls)
@@ -1096,6 +1103,7 @@ class ConnectionCoordinatorTest {
         gate.complete(Unit)
         host.advance()
 
+        assertNull(host.state.value.recoveryStep)
         assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
         assertTrue(host.sessionGeneration.isDisconnectRequested)
         assertEquals(connectsBeforeRelease, host.session.connectCalls)
@@ -1120,6 +1128,7 @@ class ConnectionCoordinatorTest {
         host.session.livenessGate = { gate.await() }
         coordinator.onNetworkChanged(availableNetwork(generation = 2L))
         host.advance()
+        assertEquals(RecoveryStep.CHECKING, host.state.value.recoveryStep)
         assertEquals(1, host.session.livenessCalls)
 
         // Switch again to C: its probe answers immediately and must survive.
@@ -1131,6 +1140,7 @@ class ConnectionCoordinatorTest {
         gate.complete(Unit)
         host.advance()
 
+        assertEquals(RecoveryStep.STILL_CONNECTED, host.state.value.recoveryStep)
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
         assertEquals(1, host.session.connectCalls)
         assertTrue(host.connectionFailures.isEmpty())

@@ -4,34 +4,33 @@
 [![Latest release](https://img.shields.io/github/v/release/monet4070/ts3-mobile?label=release)](https://github.com/monet4070/ts3-mobile/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
+[简体中文](README_ZH.md) · [Download APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.6.0 Release Notes](docs/release/1.6.0/RELEASE_NOTES.md) · [Documentation](docs/README.md) · [Report a problem](https://github.com/monet4070/ts3-mobile/issues)
 
-**Use TeamSpeak 3 on Android: join voice channels, exchange messages & images, talk over other apps with floating PTT, manage channel files, and save your usual servers.**
+**Use TeamSpeak 3 on Android: join voice channels, exchange messages & images, talk over other apps with floating PTT or Car Mode, manage channel files, and save your usual servers.**
 
-> **Current version: 1.5.0 (versionCode 20, Android 8.0+)**
-> Compared with 1.4.0 (code 19), 1.5.0 adds **channel chat image sending & bounded same-server inline image previews**, **member info cards, desktop-style group icons, channel descriptions, talk power requests & optional admin quick actions**, **up to 9 extra local identities with bookmark binding, offline security level upgrades & encrypted `.ts3mbkm` bookmark backups**, **the refreshed Stage UI with customizable channel headers, in-app language switching, Quick Settings Tile & settings search**, and **faster voice entry & channel voice confirmation**.
-> **Note:** After 1.5.0, regular updates will slow down to focus on stability—GitHub [Issues](https://github.com/monet4070/ts3-mobile/issues) and [Pull Requests](https://github.com/monet4070/ts3-mobile/pulls) are warmly welcome.
-> See the [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), and [Installation & Upgrades](docs/INSTALLATION.md#english) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
+> **Current version: 1.6.0 (versionCode 21, Android 8.0+)**
+> Compared with 1.5.0 (code 20), 1.6.0 adds **dedicated Car Mode (C+) with 48:52 landscape swap & touch guards**, **hardened Bluetooth safety-mute checks & direct in-session playback recovery**, **legacy client Opus voice compatibility & bundle unpacking (`ts3mobile-1-voice.3`, `#36`)**, and **attested GitHub Actions release builds**.
+> See the [1.6.0 Release Notes](docs/release/1.6.0/RELEASE_NOTES.md), [Changelog](CHANGELOG.md), and [Installation & Upgrades](docs/INSTALLATION.md#english) (public APK downloads follow actual assets published on [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases)).
 
 ## Contents
 
-[What's new in 1.5.0](#whats-new-in-150-vs-140) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
+[What's new in 1.6.0](#whats-new-in-160-vs-150) · [Interface tour](#interface-tour) · [Features](#features) · [Installation](#installation) · [First use](#first-use) · [Interface controls](#interface-controls) · [Voice and audio](#voice-and-audio) · [Channels and users](#channels-and-users) · [Chat and pokes](#chat-and-pokes) · [Files and attachments](#files-and-attachments) · [Server bookmarks](#server-bookmarks) · [Away, background and handoff](#away-background-and-handoff) · [Settings and More menu](#settings-and-the-more-menu) · [Identity backup and restore](#identity-backup-and-restore) · [Offline audio diagnostics](#offline-audio-diagnostics) · [Privacy and limits](#data-privacy-and-limits) · [FAQ](#frequently-asked-questions) · [Build and contribute](#build-and-contribute)
 
 ---
 
-## What's new in 1.5.0 (vs 1.4.0)
+## What's new in 1.6.0 (vs 1.5.0)
 
-### Channel chat images, member info, group icons & optional moderation
+### Dedicated Car Mode (C+) & In-Session Playback Recovery
 
-- **Channel chat image sending & inline previews:** Send EXIF-stripped images (<4 MiB) directly in channel chat via desktop-compatible `ts3file://` links (strictly disabled in private chat), and preview same-server image attachments in memory (default **Wi-Fi only**, external links never auto-fetched), plus channel image previews, folder creation, and confirmed file deletion.
-- **Member info, group icons, talk power & optional admin actions:** Long-press any member for a full Member info card, view aligned desktop-style built-in and custom group icons, read channel descriptions, request talk power, and optionally enable drag-to-move, Move to channel, Grant/Revoke talk power, Kick, and Create temporary channel in **Settings → Channels and chat**.
+- **Dedicated Car Mode (C+):** Full-screen high-contrast PTT pad with explicit **Tap to toggle** / **Hold to talk** control (turning red only after the service confirms active transmission), active/last speaker telemetry, 48:52 landscape dual-column with left/right side swap, compact-screen visibility, multi-touch/lift guards, and recreation resilience.
+- **Bluetooth safety-mute & in-session recovery:** Re-verifies session snapshots and exact Bluetooth output routes under lock and before every audio write so stale confirmations never leak audio; lets you pick an output and confirm playback directly from Channels, Users, Chat, or Car Mode (with a speaker warning on **System automatic** and never auto-starting the mic), and surfaces network-handoff and channel-change indicators directly in the voice bar.
 
-### Extra identities, Stage UI, customization & responsiveness
+### Legacy Voice Compatibility (`#36`) & Attested Releases
 
-- **Extra identity profiles, security upgrades & encrypted `.ts3mbkm` backups:** Create up to 9 extra local identities in a separate Keystore-encrypted vault and bind bookmarks to specific identities; upgrade identity security levels offline; export and import passphrase-encrypted `.ts3mbkm` bookmark backups.
-- **Stage UI, language switcher, Quick Settings Tile & voice hardening:** Warm-paper and terracotta palette with 4 panoramic header illustrations and local custom photo cropping, in-app English/Chinese switching, Quick Settings Tile, searchable Settings, faster voice entry via async group loading, channel voice confirmation, lower background wakeups, and a one-time 1.5.0 community notice with feedback links in **Settings → About and updates**.
+- **Legacy client Opus voice & bundle unpacking (`ts3mobile-1-voice.3`):** Handles `0x10`/`0x40` legacy voice/whisper packets and unpacks equal-width `0x10` Opus bundles (`N = 2..4`) with atomic fallback; isolates unreadable voice packets without disconnecting, recovers single corrupt frames, and exposes privacy-safe reception diagnostics in **Settings → Diagnostics**.
+- **Attested GitHub Actions releases:** Signed release APKs, `BUILDINFO.json`, and `SHA256SUMS.txt` are built in a protected workflow with verifiable SLSA build provenance (`gh attestation verify`).
 
-> Full list in [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.4.0 notes remain in [1.4.0 Release Notes](docs/release/1.4.0/RELEASE_NOTES.md).
+> Full list in [1.6.0 Release Notes](docs/release/1.6.0/RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md). Previous 1.5.0 highlights remain in [1.5.0 Release Notes](docs/release/1.5.0/RELEASE_NOTES.md).
 
 ---
 
@@ -336,7 +335,7 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
-Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
+Default builds use [ts3mobile-1-voice.3](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3) from `libs/ts3j`. The library delivers each recognized legacy Opus segment to the voice listener. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
 With repository write access, run [Build APK (Manual)](.github/workflows/build-apk.yml) to build from source without a local Android SDK. Other users can enable Actions and run it in their own fork. The workflow skips emulator tests, verifies the pinned `ts3j` source by default, and produces an aligned unsigned Release or a Debug APK with checksums. Public builds can also have provenance attestations. These APKs are for testing and cannot upgrade an official installation.
 
@@ -344,6 +343,11 @@ For official releases with attestations, [verify the release workflow, tag, revi
 
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 
-Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
+Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
+
+### Acknowledgments
+
+- Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization.
+- Thanks to [@kadon-dev](https://github.com/kadon-dev) for the [original Car Mode implementation](https://github.com/monet4070/ts3-mobile/pull/38), including push-to-talk controls and the live speaker display, and for helping diagnose [voice issues with older TeamSpeak clients](https://github.com/monet4070/ts3-mobile/issues/36).
 
 Thanks to the [LINUX DO](https://linux.do/) community for its open-source sharing spirit and for providing developers with a platform for technical exchange and open-source project showcases. / 感谢 [LINUX DO](https://linux.do/) 社区的开源分享精神，以及为开发者提供的技术交流与开源项目展示平台。

@@ -4,34 +4,33 @@
 [![Latest release](https://img.shields.io/github/v/release/monet4070/ts3-mobile?label=release)](https://github.com/monet4070/ts3-mobile/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[English](README.md) · [下载 APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.5.0 更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md) · [文档中心](docs/README.md) · [反馈问题](https://github.com/monet4070/ts3-mobile/issues)
+[English](README.md) · [下载 APK](https://github.com/monet4070/ts3-mobile/releases/latest) · [1.6.0 更新说明](docs/release/1.6.0/RELEASE_NOTES_ZH.md) · [文档中心](docs/README.md) · [反馈问题](https://github.com/monet4070/ts3-mobile/issues)
 
-**在 Android 手机上使用 TeamSpeak 3：加入语音频道、收发文字与图片消息、使用浮窗发言、管理频道文件，并收藏常用服务器。**
+**在 Android 手机上使用 TeamSpeak 3：加入语音频道、收发文字与图片消息、使用浮窗或车载模式对讲、管理频道文件，并收藏常用服务器。**
 
-> **当前版本说明：1.5.0（versionCode 20，要求 Android 8.0+）**
-> 相比 1.4.0（code 19），1.5.0 新增**频道聊天直发图片与同服受限内联预览**、**成员信息卡片、桌面风格组图标、频道说明、发言权申请与可选管理员快捷操作**、**最多 9 个本机备用身份档案与书签绑定、身份离线安全等级提升与加密 `.ts3mbkm` 书签备份**、**全新暖纸舞台 UI、自定义频道外观、应用内语言切换、快捷设置磁贴与设置搜索**，以及**入房语音提速与频道发言保护加固**。
-> **维护节奏说明：** 1.5.0 发布后将放缓常规更新节奏，把更多精力放在稳定性维护上，欢迎通过 [GitHub Issues](https://github.com/monet4070/ts3-mobile/issues) 和 [Pull Requests](https://github.com/monet4070/ts3-mobile/pulls) 一起改进产品。
-> 详见 [1.5.0 更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md)、[完整更新日志](CHANGELOG.md)与[安装与升级](docs/INSTALLATION.md)（公开 APK 下载以 [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases) 实际发布为准）。
+> **当前版本说明：1.6.0（versionCode 21，要求 Android 8.0+）**
+> 相比 1.5.0（code 20），1.6.0 新增**独立车载模式（C+）与横屏 48:52 换边防误触**、**蓝牙防外放路由核验与会话内直达恢复收听**、**旧客户端 Opus 语音兼容与合包拆解（`ts3mobile-1-voice.3`，`#36`）**，以及**受保护 GitHub Actions 云端签名与构建溯源发布**。
+> 详见 [1.6.0 更新说明](docs/release/1.6.0/RELEASE_NOTES_ZH.md)、[完整更新日志](CHANGELOG.md)与[安装与升级](docs/INSTALLATION.md)（公开 APK 下载以 [GitHub Releases](https://github.com/monet4070/ts3-mobile/releases) 实际发布为准）。
 
 ## 阅读导航
 
-[1.5.0 更新亮点](#150-更新亮点对比-140) · [认识界面](#认识界面) · [功能一览](#功能一览) · [下载与安装](#下载与安装) · [第一次使用](#第一次使用) · [界面操作](#界面操作) · [语音与音频设置](#语音与音频设置) · [频道与用户](#频道与用户) · [聊天与戳一下](#聊天与戳一下) · [文件与附件](#文件与附件) · [服务器收藏](#服务器收藏) · [暂离、后台与切网保护](#暂离后台与切网保护) · [设置与更多菜单](#设置与更多菜单) · [身份备份与恢复](#身份备份与恢复) · [离线音频诊断](#离线音频诊断) · [数据隐私与使用边界](#数据隐私与使用边界) · [常见问题](#常见问题) · [开发与参与](#开发与参与)
+[1.6.0 更新亮点](#160-更新亮点对比-150) · [认识界面](#认识界面) · [功能一览](#功能一览) · [下载与安装](#下载与安装) · [第一次使用](#第一次使用) · [界面操作](#界面操作) · [语音与音频设置](#语音与音频设置) · [频道与用户](#频道与用户) · [聊天与戳一下](#聊天与戳一下) · [文件与附件](#文件与附件) · [服务器收藏](#服务器收藏) · [暂离、后台与切网保护](#暂离后台与切网保护) · [设置与更多菜单](#设置与更多菜单) · [身份备份与恢复](#身份备份与恢复) · [离线音频诊断](#离线音频诊断) · [数据隐私与使用边界](#数据隐私与使用边界) · [常见问题](#常见问题) · [开发与参与](#开发与参与)
 
 ---
 
-## 1.5.0 更新亮点（对比 1.4.0）
+## 1.6.0 更新亮点（对比 1.5.0）
 
-### 频道聊天发图、成员信息、组图标与可选管理操作
+### 独立车载模式（C+）与会话内恢复收听
 
-- **频道聊天直发图片与同服内联预览**：频道聊天支持直接选图去 EXIF 压缩（<4 MiB）上传并以桌面端兼容 `ts3file://` 链接发送（私聊严禁经公共频道发图），同服图片附件支持纯内存自动缩略图预览（默认 **仅 Wi-Fi**，绝不自动拉取外部链接）；同时新增频道图片预览、新建文件夹与确认删除。
-- **成员信息卡片、组图标、发言权与可选管理**：长按成员查看完整资料卡片与本地音量调节，纵列对齐展示桌面端风格内置徽章与自定义组图标，支持查看频道说明与申请发言权；在 **设置 → 频道与聊天** 可按需开启拖动换频、移动成员、授予／撤销发言权、踢出与新建临时频道。
+- **独立车载模式（C+）**：全屏高对比度大对讲板，支持「点按开关 / 按住说话」显式切换（仅在服务确认开始发言后变红）、发言人遥测、横屏 48:52 双栏与左右换边、小屏同时展示频道信息与对讲键、多指误触与主指抬手防呆及重建恢复保护。
+- **蓝牙防外放与会话内恢复收听**：恢复收听前在路由锁内核对当前会话与蓝牙精确端口 ID，每次写入受保护输出前复核路由防漏音；触发安全静音后可直接从频道、用户、聊天或车载页选设备并确认恢复（选「系统自动」时明确提示可能外放，且绝不开麦），切网状态与重连频道变化在语音栏清晰提示。
 
-### 备用身份、暖纸舞台 UI、定制体验与通话加固
+### 旧客户端语音兼容（`#36`）与构建溯源发布
 
-- **备用身份档案、离线提级与加密书签备份**：新增独立 Keystore 加密的最多 9 个本机备用身份并支持书签逐条绑定；支持离线提升身份安全等级；支持口令加密 `.ts3mbkm` 书签备份与恢复。
-- **暖纸舞台 UI、语言切换、快捷磁贴与协议加固**：升级暖纸×陶土橙界面、4 款内置全景频道背景与本地相册自定义背景、应用内中英文切换、系统快捷设置磁贴与设置搜索；优化入房语音响应、频道确认发麦保护与后台降耗，并在首次进入 1.5.0 时展示一次性社区共建提示（**设置 → 关于与更新**常驻反馈入口）。
+- **旧客户端 Opus 语音兼容与合包拆解（`ts3mobile-1-voice.3`）**：支持 `0x10`/`0x40` 旧版语音/私语包与等长 `0x10` Opus 合包拆解（`N = 2..4`）并原子回退单帧修正；单包读取异常隔离不断线，单帧损坏可局部恢复，并在 **设置 → 诊断** 提供收音告警与计数。
+- **云端签名与构建溯源**：正式 APK、`BUILDINFO.json` 与 `SHA256SUMS.txt` 由受保护 GitHub Actions 环境构建并签发 SLSA 构建溯源证明（可用 `gh attestation verify` 校验）。
 
-> 完整条目见 [1.5.0 更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md) 与 [CHANGELOG.md](CHANGELOG.md)。1.4.0 更新总览仍保留在 [1.4.0 更新说明](docs/release/1.4.0/RELEASE_NOTES_ZH.md)。
+> 完整条目见 [1.6.0 更新说明](docs/release/1.6.0/RELEASE_NOTES_ZH.md) 与 [CHANGELOG.md](CHANGELOG.md)。1.5.0 更新总览仍保留在 [1.5.0 更新说明](docs/release/1.5.0/RELEASE_NOTES_ZH.md)。
 
 ---
 
@@ -333,7 +332,7 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 ./gradlew quality :ts3-protocol:test :audio-opus:testDebugUnitTest :audio-opus:lintDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
-默认构建使用 `libs/ts3j` 中带语音接收修复的依赖。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
+默认构建使用 `libs/ts3j` 中的 [ts3mobile-1-voice.3](https://github.com/monet4070/ts3j/releases/tag/ts3mobile-1-voice.3)。TS3j 负责识别旧版 Opus 合包并按段回调。详见[源码重建与校验](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency)。
 
 有仓库写权限的贡献者可通过 [Build APK (Manual)](.github/workflows/build-apk.yml) 在线编译，其他用户可在自己的 fork 中启用 Actions 后运行。该工作流跳过模拟器测试，默认从固定提交重建并校验 `ts3j`，生成 16 KiB 对齐的未签名 Release 包或 Debug 包及校验表。公开仓库的手动构建也可带溯源证明。这些包仅供测试，无法覆盖升级正式版。
 
@@ -341,6 +340,11 @@ TS3 默认与视频、音乐和游戏混播，不主动抢占音频焦点，也�
 
 Windows 使用 `gradlew.bat`。更多工程资料见[开发约定](CONTRIBUTING.md)、[系统架构](ARCHITECTURE.md)、[发布资料](docs/release/README.md)与[支持说明](SUPPORT.md)。Release 构建与正式签名发布是独立步骤。
 
-本项目基于 [ts3j](https://github.com/Manevolent/ts3j)，采用 [Apache-2.0](LICENSE) 许可证，第三方组件遵循[各自许可证](THIRD_PARTY_NOTICES.md)。本项目与 TeamSpeak Systems GmbH 无隶属、认可或赞助关系。感谢 [@polleyr](https://github.com/polleyr) 贡献的[服务器密码认证修复](https://github.com/monet4070/ts3-mobile/pull/1)与英文本地化支持。参与协作请遵守[行为准则](CODE_OF_CONDUCT.md)。
+本项目基于 [ts3j](https://github.com/Manevolent/ts3j)，采用 [Apache-2.0](LICENSE) 许可证，第三方组件遵循[各自许可证](THIRD_PARTY_NOTICES.md)。本项目与 TeamSpeak Systems GmbH 无隶属、认可或赞助关系。参与协作请遵守[行为准则](CODE_OF_CONDUCT.md)。
+
+### 致谢
+
+- 感谢 [@polleyr](https://github.com/polleyr) 贡献的[服务器密码认证修复](https://github.com/monet4070/ts3-mobile/pull/1)与英文本地化支持。
+- 感谢 [@kadon-dev](https://github.com/kadon-dev) 实现了[初版车载模式](https://github.com/monet4070/ts3-mobile/pull/38)，包括按键发言（PTT）和实时发言状态显示，并协助排查[旧版 TeamSpeak 客户端的语音兼容性问题](https://github.com/monet4070/ts3-mobile/issues/36)。
 
 感谢 [LINUX DO](https://linux.do/) 社区的开源分享精神，以及为开发者提供的技术交流与开源项目展示平台。

@@ -45,6 +45,8 @@ data class TeamSpeakServiceState(
     internal val voiceChannelVisit: Long = 0L,
     internal val microphonePausedForChannel: Boolean = false,
     internal val microphonePausedByServerMove: Boolean = false,
+    internal val networkCheck: NetworkCheck? = null,
+    internal val channelBeforeReconnect: Int? = null,
 )
 
 val TeamSpeakServiceState.hasPlaybackFailure: Boolean
@@ -65,7 +67,7 @@ internal val ConnectionPhase.allowsOfflineActions: Boolean
 fun TeamSpeakServiceState.withStatus(
     status: ConnectionStatus,
     message: UserMessage? = null,
-): TeamSpeakServiceState = copy(status = status, statusMessage = message)
+): TeamSpeakServiceState = copy(status = status, statusMessage = message, networkCheck = null)
 
 /**
  * Resets session-scoped fields after disconnect while preserving persistent user settings

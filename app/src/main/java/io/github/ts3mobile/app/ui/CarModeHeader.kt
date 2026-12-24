@@ -1,6 +1,5 @@
 package io.github.ts3mobile.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -69,7 +67,7 @@ internal fun CarModeHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 4.dp),
         ) {
-            IconButton(onBack, Modifier.testTag("car_mode_back")) {
+            IconButton(onBack, Modifier.size(48.dp).testTag("car_mode_back")) {
                 AppIcon(
                     UiIcon.ArrowRight,
                     stringResource(R.string.car_mode_exit),
@@ -81,7 +79,7 @@ internal fun CarModeHeader(
                 val connected = state.status.phase == ConnectionPhase.CONNECTED
                 val server = state.serverLabel.orEmpty()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(8.dp).background(if (connected) Color(0xFF86D697) else Color(0xFFEDBE6B), CircleShape))
+                    Box(Modifier.size(8.dp).background(if (connected) StageAccent else Color(0xFFEDBE6B), CircleShape))
                     Text(
                         stringResource(if (connected) R.string.car_mode_title else R.string.status_reconnecting),
                         Modifier.semantics { heading() },
@@ -92,8 +90,9 @@ internal fun CarModeHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (landscape && server.isNotBlank() && this@BoxWithConstraints.maxWidth > 580.dp) {
+                        Box(Modifier.padding(horizontal = 4.dp).size(1.dp, 14.dp).background(StageInk.copy(alpha = 0.28f)))
                         Text(
-                            "·  $server",
+                            server,
                             color = StageInk.copy(alpha = 0.8f),
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -102,47 +101,53 @@ internal fun CarModeHeader(
                     }
                 }
                 if (!landscape && server.isNotBlank() && LocalDensity.current.fontScale <= 1.25f) {
-                    Text(server, color = StageInk.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        server,
+                        Modifier.padding(start = 14.dp),
+                        color = StageInk.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             if (landscape) {
                 val swap = stringResource(if (onLeft) R.string.car_mode_move_right else R.string.car_mode_move_left)
-                Row(
-                    Modifier.height(48.dp).widthIn(min = 48.dp).testTag("car_swap").clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onSwap).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_car_swap), swap, Modifier.size(18.dp), StageInk)
-                    if (!narrow) {
-                        Text(
-                            stringResource(R.string.car_mode_swap),
-                            color = StageInk,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                CarHeaderButton(
+                    label = if (narrow) null else stringResource(R.string.car_mode_swap),
+                    description = swap,
+                    accent = null,
+                    modifier = Modifier.testTag("car_swap"),
+                    onClick = onSwap,
+                ) { tint ->
+                    Icon(painterResource(R.drawable.ic_car_swap), null, Modifier.size(19.dp), tint)
                 }
             }
             CarHeaderButton(
                 label = if (compact) null else device,
                 description = stringResource(R.string.action_select_audio_device, device),
-                highlighted = bluetooth || routing.safetyMuted,
+                accent =
+                    when {
+                        routing.safetyMuted -> Color(0xFFFFC476)
+                        bluetooth -> StageDisconnectInk
+                        else -> null
+                    },
                 modifier = Modifier.testTag("car_bluetooth_toggle"),
                 onClick = onOutput,
             ) { tint ->
-                AppIcon(if (routing.safetyMuted) UiIcon.VolumeOff else route.carIcon(), null, Modifier.size(18.dp), tint)
+                AppIcon(if (routing.safetyMuted) UiIcon.VolumeOff else route.outputIcon(), null, Modifier.size(18.dp), tint)
             }
             CarHeaderButton(
                 label = mode,
                 description = stringResource(R.string.car_mode_ptt_mode) + ", " + mode,
-                highlighted = false,
+                accent = null,
                 modifier = Modifier.testTag("car_trigger"),
                 onClick = onMode,
             ) { tint ->
                 if (!narrow) Icon(painterResource(R.drawable.ic_car_touch), null, Modifier.size(17.dp), tint)
             }
-            IconButton(onMute, Modifier.testTag("car_playback_mute")) {
+            IconButton(onMute, Modifier.size(48.dp).testTag("car_playback_mute")) {
                 val action =
                     when {
                         routing.safetyMuted -> R.string.notification_check_route
@@ -164,46 +169,37 @@ internal fun CarModeHeader(
 private fun CarHeaderButton(
     label: String?,
     description: String,
-    highlighted: Boolean,
+    accent: Color?,
     modifier: Modifier,
     onClick: () -> Unit,
     icon: @Composable (Color) -> Unit,
 ) {
-    val tint = if (highlighted) Color(0xFFFFCFB5) else StageInk
+    val tint = accent ?: StageInk
+    val shape = CircleShape
     Box(
-        modifier.height(48.dp).widthIn(min = 48.dp, max = 112.dp).clip(CircleShape)
+        modifier.height(48.dp).widthIn(min = 48.dp, max = 112.dp).clip(shape)
             .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = if (highlighted) Color(0x42F19B74) else Color(0x1AFFFDF7),
-            border = BorderStroke(1.dp, tint.copy(alpha = if (highlighted) 0.48f else 0.22f)),
+        Row(
+            Modifier.height(38.dp).widthIn(min = 46.dp)
+                .background(if (accent == null) StageInk.copy(alpha = 0.09f) else StageAccent.copy(alpha = 0.19f), shape)
+                .padding(horizontal = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.height(36.dp).widthIn(min = 46.dp).padding(horizontal = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                icon(tint)
-                if (label != null) {
-                    Text(
-                        label,
-                        color = tint,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            icon(tint)
+            if (label != null) {
+                Text(
+                    label,
+                    color = tint,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
-
-internal fun AudioRouteKind.carIcon(): UiIcon =
-    when (this) {
-        AudioRouteKind.BLUETOOTH -> UiIcon.Bluetooth
-        AudioRouteKind.SPEAKER -> UiIcon.Volume
-        else -> UiIcon.Headphones
-    }

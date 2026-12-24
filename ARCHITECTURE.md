@@ -209,6 +209,18 @@ takes precedence. Whether the server accepts continuation across source IP
 changes still depends on server and network behavior. See
 [ADR-0034](docs/decisions/0034-session-bound-connection-monitoring.md).
 
+`ConnectionRecovery` maps the coordinator’s network check and the last
+observed channel before loss to a display state. A queued probe proves neither
+loss nor a server reply. A reconnect preserves the channel ID across retries,
+including another loss during an automatic move. The UI compares it with the
+local participant’s confirmed channel only after the move has settled. Manual
+joins, later server moves and new sessions retire the comparison. No password
+or channel name is copied into the recovery state. The session notice releases
+PTT before opening details. Checking the channel only navigates to the channel
+list. The notification reports a mismatch without adding the channel name.
+These signals never authorize a microphone, acknowledge a safety mute, schedule
+a retry or start another network probe.
+
 `SessionSnapshotStore` is the protocol adapter's synchronized mutable boundary.
 It converts ts3j events into immutable `SessionSnapshot` values before crossing
 the module boundary.
@@ -243,6 +255,24 @@ only when bytes remain. The reader checks the eight-byte session marker on plain
 voice before parsing or updating its sequence estimate. This marker cannot prove
 payload integrity. Only a parsed packet authenticated by EAX advances the encrypted
 generation. Authentication uses the original flags.
+
+The maintained TS3j client dispatches each checked VOICE packet through
+[`LegacyOpusVoice`](https://github.com/monet4070/ts3j/blob/10a8696ffa8907395bb62c3977ef60ebf5f7b837/src/main/java/com/github/manevolent/ts3j/protocol/packet/handler/client/LegacyOpusVoice.java) while the header and body are still paired.
+`readPacket()` returns the original body once per datagram. Server Opus Voice
+with `0x10` and only optional `0x40` and `0x80` flags can carry 2–4 equal-width
+mono 20 ms segments. Each must have the same code-0 TOC and contain 3–1,276
+bytes. The existing UDP reader limits the entire datagram to 500 bytes.
+The bundle check precedes the single-frame rule so count 4 is recognized.
+Each callback receives its own segment with sequence `(S + i) & 0xffff`.
+The timing QA build copies the UDP timestamp to the first callback only.
+The Kotlin adapter forwards callbacks directly to `Ts3jVoiceReceiver`.
+Any non-matching layout
+falls back atomically to the single-frame compatibility heuristic (skipping one byte
+only when the original packing code is nonzero, the next header indicates one mono
+20 ms frame, and a CELT code 2 pair does not fit). Regular libopus inspection and
+decode isolation still run per segment. Whisper, music, empty markers and outgoing
+packets are unchanged. See [issue 36](docs/testing/ISSUE_36_LEGACY_OPUS_ZH.md) and
+[the bundle unpacking plan](docs/plans/ISSUE_36_OPUS_BUNDLE_PLAN_ZH.md).
 
 On a failed authentication, the reader can try the previous generation for a late
 packet within the 100-packet rollover window and the next generation. A plaintext
@@ -365,16 +395,33 @@ The overflow menu (`MainScreenMoreMenu`) opens `CarModeScreen`. Only the resumed
 screen holds the host view awake, restoring its previous value on pause or disposal.
 `CarModePanel` stacks the channel picker, speaker card and talk pad in portrait.
 Landscape swaps the two columns without changing reading order within a column.
-The side and trigger survive recreation, while `CarPress` belongs to one live
+The channel and speaker area uses 48% of the available row and the talk pad
+uses 52%. The pad follows the session palette. Red is reserved for confirmed
+transmission. During a network check the speaker display keeps active speech
+visible and shows the check while idle. Reconnecting disables the pad.
+On both launch and recreation, `MainActivity` waits for the first local service
+binding result before composing the session UI. This keeps a temporary offline
+screen from consuming saved navigation and control state. A rejected or failed
+binding falls back to the offline UI. A real disconnect clears car mode.
+The side and trigger survive recreation. Pending output confirmations are
+discarded, and `CarPress` belongs to one live
 channel visit and is released on focus loss, cancellation, rotation, opening a
 sheet or exit. A pending tap is cancelled if the channel visit, input context
 or intended action changes before release. Confirmation preserves a physical
 hold and the keyboard focus needed to stop. The pad waits for service
 confirmation before showing transmission.
 `SpeakerTelemetry` tracks the leading speaker, additional count and last turn
-with a clock scoped to the open screen. `CarOutputPicker` reuses service routes
-and requests explicit confirmation of a still-available selection before
-resuming after safety mute. Car mode does not select an audio profile.
+with a clock scoped to the open screen. Car mode does not select an audio profile.
+
+During a safety mute, Channels and Users replace the output controls with
+`PlaybackRecoveryAction`. Chat places the same action above the voice bar so
+it remains available when the keyboard hides the header. Opening it releases
+PTT. These views and car mode share `PlaybackOutputPicker`, which lists the
+service routes and omits the earpiece in car mode. Confirmation requires a
+successful selection that is still present. Automatic output warns that Android
+may use the phone speaker. The pending choice is local to the open sheet and
+is discarded on reconnect, session change or recreation. Only playback is
+resumed. An ordinary mute still toggles directly.
 At the bottom of the sheet, `MicrophoneControl` and `CompactChatVoiceBar`
 render as a floating pill voice island (inline mode dropdown, hero PTT/status
 pill, and vertical `MicrophoneVolumeShortcut`) above minimalist bottom

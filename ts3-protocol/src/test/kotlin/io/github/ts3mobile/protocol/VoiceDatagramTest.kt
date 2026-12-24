@@ -246,7 +246,8 @@ class VoiceDatagramTest {
                 incoming += wire(index, plain = true, whisper = index % 2 == 0).copyOf(11 + index % 5)
             }
             incoming += wire(20, codec = 99)
-            incoming += wire(21, flagged = true, audio = payload + 1.toByte())
+            // The legacy prefix precedes the Opus payload, independently of the 0x40 trailer.
+            incoming += wire(21, flagged = true, audio = byteArrayOf(2) + payload + 1.toByte())
             LocalClientHandlerConnected(socket).handlePacket(socket.readPacket())
             assertEquals(listOf(ConnectionPhase.CONNECTING, ConnectionPhase.CONNECTED), phases)
             assertEquals(20, drops.count { it == VoicePacketReadFailureReason.INVALID_LENGTH })

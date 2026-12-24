@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.service.NetworkCheck
+import io.github.ts3mobile.app.service.UserMessage
 import io.github.ts3mobile.audio.opus.AudioRouteKind
 import io.github.ts3mobile.audio.opus.AudioRouteOption
 import io.github.ts3mobile.audio.opus.AudioRoutingError
@@ -204,6 +207,23 @@ class CarModeSafetyTest {
         restoration.emulateSavedInstanceStateRestore()
         rule.onNodeWithText(rule.activity.getString(R.string.car_mode_ptt_hold_title)).assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(true, false), events) }
+    }
+
+    @Test fun aNetworkCheckDoesNotDisableTalkOrReportAnOfflineWait() {
+        state = connected.copy(networkCheck = NetworkCheck.CHECKING)
+        render()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_talking)).assertIsDisplayed()
+        rule.runOnIdle {
+            val quiet = connected.snapshot.participants.map { it.copy(isTalking = false) }
+            state = state.copy(snapshot = state.snapshot.copy(participants = quiet))
+        }
+        rule.onNodeWithText(rule.activity.getString(R.string.recovery_checking)).assertIsDisplayed()
+        pad.assertIsEnabled()
+        rule.runOnIdle { state = connected.copy(status = ConnectionStatus(ConnectionPhase.RECONNECTING)) }
+        pad.assertIsNotEnabled()
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_waiting)).assertDoesNotExist()
+        rule.runOnIdle { state = state.copy(statusMessage = UserMessage.WaitingForNetwork) }
+        rule.onNodeWithText(rule.activity.getString(R.string.car_mode_waiting)).assertIsDisplayed()
     }
 
     @Test fun reconnectDuringTransmissionAndServerMoveClearPressAndHistory() {
