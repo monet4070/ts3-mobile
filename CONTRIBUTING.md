@@ -73,6 +73,25 @@ and decodes it through the packaged JNI library. CI runs this and the identity s
 on both Release builds. Save the first APK before the next build overwrites the output.
 See [TS3j patch maintenance](tools/ts3j-patches/README.md) for QA overrides and updates.
 
+### Manual cloud APK builds and attested releases
+
+[Build APK (Manual)](.github/workflows/build-apk.yml) requires write access. You can
+enable Actions on your own fork. The workflow skips emulator tests and verifies the
+pinned `ts3j` source by default. It produces an aligned unsigned Release or a Debug APK
+and checksums. Public manual builds can carry their own provenance attestations.
+
+[Release APK (Attested Draft)](.github/workflows/release.yml) accepts protected version
+tags only. Configure the `release` environment with the four signing secrets and the
+maintainer's `TS3_MAPPING_AGE_RECIPIENT` public key. CI verifies the remote tag against
+the checkout before signing and again before upload. Only the encrypted R8 mapping
+is retained as a workflow artifact. Existing drafts must match the requested channel.
+
+Local builds and CI use [the same packager](tools/package_release.py). It requires a
+matching local tag at HEAD, checks the aligned APK before signing and verifies the
+signed package and certificate before delivering the APK, `BUILDINFO.json` and
+`SHA256SUMS.txt`. Follow the [publishing guide](docs/release/PUBLISHING.md) for setup
+and [release verification](docs/release/PUBLISHING.md#verify-release) before publication.
+
 The repository quality gate also checks Kotlin formatting across all modules:
 
 ```powershell

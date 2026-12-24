@@ -32,6 +32,16 @@ Every public release attaches the signed APK (`io.github.ts3mobile.app`), `SHA25
 
 ---
 
+## GitHub Actions 受保护发布与构建溯源 / Protected CI Release & Build Provenance
+
+维护者请按[发布手册](PUBLISHING.md)配置受保护的 `v*` 标签、`release` 环境、四个签名 Secrets 和映射加密公钥 `TS3_MAPPING_AGE_RECIPIENT`。从已审查的标签手动运行 [Release APK (Attested Draft)](../../.github/workflows/release.yml)。工作流签名前和上传前都会复核远端标签，只向同一发布渠道的草稿上传三项发布资产。R8 映射仅以 `mapping.txt.age` 密文保留在 Actions 工件中。
+
+手动测试构建也可带溯源证明。请按[正式包验收步骤](PUBLISHING.md#verify-release)核对仓库、发布工作流、标签、已审查提交及 APK 证书，完成映射解密和真机验收后再公开。
+
+Follow the [publishing guide](PUBLISHING.md) to set up the protected release tag, signing secrets and mapping recipient. [Verify the exact draft assets](PUBLISHING.md#verify-release) against the release workflow, tag, reviewed commit and APK certificate before physical-device acceptance and publication.
+
+---
+
 ## 历史发布归档 / Historical Release Archive
 
 旧版本的发布流程、决策和验收记录按日期保留，不代表新版本的实测结果：

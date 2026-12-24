@@ -338,6 +338,10 @@ Use **JDK 17**, **Android SDK Platform 35**, **Build Tools 35.0.0**, **NDK 27.0.
 
 Default builds include the patched TS3j voice receiver from `libs/ts3j`. See [source verification](CONTRIBUTING.md#verify-the-bundled-ts3j-dependency).
 
+With repository write access, run [Build APK (Manual)](.github/workflows/build-apk.yml) to build from source without a local Android SDK. Other users can enable Actions and run it in their own fork. The workflow skips emulator tests, verifies the pinned `ts3j` source by default, and produces an aligned unsigned Release or a Debug APK with checksums. Public builds can also have provenance attestations. These APKs are for testing and cannot upgrade an official installation.
+
+For official releases with attestations, [verify the release workflow, tag, reviewed commit and APK signing certificate](docs/release/PUBLISHING.md#verify-release).
+
 Use `gradlew.bat` on Windows. See [Contributing](CONTRIBUTING.md), [Architecture](ARCHITECTURE.md), [Releases](docs/release/README.md), and [Support](SUPPORT.md#english). Release assembly and production signing/publication are separate steps.
 
 Built on [ts3j](https://github.com/Manevolent/ts3j), licensed under [Apache-2.0](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md). Not affiliated with, endorsed by, or sponsored by TeamSpeak Systems GmbH. Thanks to [@polleyr](https://github.com/polleyr) for [server-password authentication](https://github.com/monet4070/ts3-mobile/pull/1) and English localization. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when contributing.
