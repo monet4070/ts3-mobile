@@ -80,6 +80,8 @@ class ServerImagePreviewTest {
         rule.onNodeWithText(server).performClick()
         awaitPreview(server)
         rule.onNodeWithText(close).performClick()
+        rule.waitUntil(8_000) { rule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
         rule.onNodeWithContentDescription(channel).performClick()
         awaitPreview(channel)
         rule.runOnIdle {

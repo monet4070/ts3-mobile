@@ -38,9 +38,17 @@ class SearchResultLayoutTest {
         rule.onNodeWithText("Find channels and users").performScrollTo().performClick()
         rule.onNodeWithText("Channel, topic or nickname").performTextInput("Morgan")
         rule.onNodeWithText("Channel, topic or nickname").performImeAction()
-        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-            .performScrollToNode(hasTestTag("discovery_user_4"))
-        val nameNode = rule.onNode(hasText("Morgan") and hasAnyAncestor(hasTestTag("discovery_user_4"))).fetchSemanticsNode()
+        val list = rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+        val nameMatcher = hasText("Morgan") and hasAnyAncestor(hasTestTag("discovery_user_4"))
+        list.performScrollToNode(hasTestTag("discovery_user_4"))
+        // On narrow 320x640 CI displays, async IME insets from performTextInput can briefly
+        // resize the dialog LazyColumn between performScrollToNode and node lookup.
+        repeat(2) {
+            if (runCatching { rule.onNode(nameMatcher).fetchSemanticsNode() }.isSuccess) return@repeat
+            rule.waitForIdle()
+            list.performScrollToNode(hasTestTag("discovery_user_4"))
+        }
+        val nameNode = rule.onNode(nameMatcher).fetchSemanticsNode()
         val channelNode =
             rule.onNode(
                 hasText("Design studio") and hasAnyAncestor(hasTestTag("discovery_user_4")),
@@ -58,8 +66,14 @@ class SearchResultLayoutTest {
             )
         }
         saveDialog("search-user")
-        rule.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-            .performScrollToNode(hasTestTag("discovery_user_4"))
+        list.performScrollToNode(hasTestTag("discovery_user_4"))
+        repeat(2) {
+            if (runCatching { rule.onNodeWithContentDescription("Join this user’s channel").fetchSemanticsNode() }.isSuccess) {
+                return@repeat
+            }
+            rule.waitForIdle()
+            list.performScrollToNode(hasTestTag("discovery_user_4"))
+        }
         rule.onNodeWithContentDescription("Join this user’s channel").performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(2 to ""), fixture.joins) }
     }
