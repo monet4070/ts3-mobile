@@ -174,6 +174,9 @@ Appearance regressions use `AppearanceScreenTest` and `AppearanceActivityTest`.
 `GateControlLayoutTest`, `ChatBubbleLayoutTest` and `SearchResultLayoutTest`
 check the shared gate scale (including RTL), message alignment and search-row
 hierarchy with synthetic inputs. CI includes all three; screenshots remain local.
+`SearchResultLayoutTest` sets the query without focusing the field so the
+keyboard cannot resize the list during measurement. `SelectedFeaturesTest`
+covers typing the query, submitting it from the keyboard and joining the channel.
 `InputDialogImeTest` enables the emulator software keyboard temporarily, waits
 for stable insets and checks actions against the actual visible window frame;
 it restores the prior keyboard preference. It records no audio and uses no server.
