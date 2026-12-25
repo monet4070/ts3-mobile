@@ -50,7 +50,8 @@ class Ts3jHandshakeRejectionTest {
     @Test
     fun bannedHandshakeReplyIsClassifiedAsBannedAndTerminal() {
         assertHandshakeRejected(
-            "error id=3329 msg=connection\\sfailed,\\syou\\sare\\sbanned extra_msg=you\\smay\\sretry\\sin\\s542\\sseconds",
+            "error id=3329 msg=connection\\sfailed,\\syou\\sare\\sbanned " +
+                "extra_msg=you\\smay\\sretry\\sin\\s542\\sseconds",
             "connection failed, you are banned",
             ConnectionFailureCategory.BANNED,
             errorId = 3329,

@@ -12,6 +12,8 @@ import io.github.ts3mobile.app.bookmarks.BookmarkVault
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
 import io.github.ts3mobile.app.bookmarks.withSelectedBookmark
 import io.github.ts3mobile.app.chat.ChatNotificationEntry
+import io.github.ts3mobile.app.crypto.MissingLocalCipherKey
+import io.github.ts3mobile.app.crypto.UnusableLocalCipherKey
 import io.github.ts3mobile.app.history.ServerHistoryEntry
 import io.github.ts3mobile.app.history.ServerHistoryPrefill
 import io.github.ts3mobile.app.history.successServerHistoryStore
@@ -141,6 +143,7 @@ class MainViewModel internal constructor(
     private val saveMutex = Mutex()
     private var editedFields = ConnectionFormEdits()
     private var hasRememberedConnection = false
+
     @Volatile private var memoryWriteBlocked = false
     private var submitting = false
     private val mutableForm = MutableStateFlow(ConnectionFormState())
@@ -337,7 +340,11 @@ class MainViewModel internal constructor(
                 mutableForm.update { it.copy(memoryError = false, memoryRecoveryRequired = false) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableForm.update { it.copy(memoryError = true) }
+                val keyUnavailable = error is MissingLocalCipherKey || error is UnusableLocalCipherKey
+                if (keyUnavailable) memoryWriteBlocked = true
+                mutableForm.update {
+                    it.copy(memoryError = true, memoryRecoveryRequired = it.memoryRecoveryRequired || keyUnavailable)
+                }
             }
         }
 

@@ -436,6 +436,77 @@ class PlaybackRouteCheckThrottleTest {
         assertEquals(480, confirmed.writeGuarded { 480 })
     }
 
+    @Test fun confirmedExplicitWiredAndUsbRecoveryWaitsThenAllowsOrMutesOnTimeoutOrFallback() {
+        val privateOutputs =
+            listOf(
+                AudioRouteKind.WIRED to AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioRouteKind.USB to AudioDeviceInfo.TYPE_USB_HEADSET,
+            )
+        for ((kind, type) in privateOutputs) {
+            val guard = BluetoothPlaybackGuard().apply { select(11, requireBluetooth = false, selectedKind = kind) }
+            var nowMs = 0L
+            var deviceType = type
+            val volumes = mutableListOf<Float>()
+            val initial =
+                PlaybackRouteController(
+                    routeGuard = guard,
+                    clockMs = { nowMs },
+                    readRoutedDevice = { RoutedOutput(deviceType, 11) },
+                    setTrackVolume = volumes::add,
+                    onUnsafeRoute = { error("initial $kind output must be allowed") },
+                )
+            assertTrue(initial.isRouteReady())
+            assertEquals(480, initial.writeGuarded { 480 })
+
+            // Router confirmation resets guard attempt state before the new track starts.
+            guard.acknowledgeSafetyMute()
+            deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            var unsafe = 0
+            val replacement =
+                PlaybackRouteController(
+                    routeGuard = guard,
+                    clockMs = { nowMs },
+                    readRoutedDevice = { RoutedOutput(deviceType, 11) },
+                    setTrackVolume = volumes::add,
+                    onUnsafeRoute = { unsafe++ },
+                )
+            assertFalse(replacement.isRouteReady())
+            assertEquals(0, unsafe)
+            assertEquals(0f, volumes.last())
+
+            deviceType = type
+            assertTrue(replacement.isRouteReady())
+            assertEquals(480, replacement.writeGuarded { 480 })
+            assertEquals(1f, volumes.last())
+            nowMs = 20L
+            deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            assertEquals(0, replacement.writeGuarded { error("confirmed $kind fallback must mute") })
+            assertEquals(0f, volumes.last())
+            assertEquals(1, unsafe)
+        }
+
+        val timedOutGuard =
+            BluetoothPlaybackGuard().apply { select(11, requireBluetooth = false, selectedKind = AudioRouteKind.WIRED) }
+        val wired = RoutedOutput(AudioDeviceInfo.TYPE_WIRED_HEADSET, 11)
+        assertEquals(PlaybackRouteDecision.ALLOW, timedOutGuard.evaluate(wired))
+        timedOutGuard.acknowledgeSafetyMute()
+        var nowMs = 0L
+        var unsafe = 0
+        val waitingOnSpeaker =
+            PlaybackRouteController(
+                routeGuard = timedOutGuard,
+                clockMs = { nowMs },
+                readRoutedDevice = { RoutedOutput(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 11) },
+                setTrackVolume = {},
+                onUnsafeRoute = { unsafe++ },
+            )
+        assertFalse(waitingOnSpeaker.isRouteReady())
+        assertEquals(0, unsafe)
+        nowMs = 5_000L
+        assertFalse(waitingOnSpeaker.isRouteReady())
+        assertEquals(1, unsafe)
+    }
+
     private class ControlledOutput(
         private val controller: PlaybackRouteController,
     ) : PlaybackOutput {

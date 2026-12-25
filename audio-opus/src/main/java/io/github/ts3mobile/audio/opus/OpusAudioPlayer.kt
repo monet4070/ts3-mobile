@@ -203,6 +203,7 @@ class OpusAudioPlayer internal constructor(
                         ?: AudioRouteKind.SYSTEM
                 val requireBluetooth =
                     routing.selectedRoute.kind == AudioRouteKind.BLUETOOTH || deviceKind == AudioRouteKind.BLUETOOTH
+                val guardRevisionBefore = routeGuard.revision()
                 val guardChanged =
                     routeGuard.select(
                         routing.selectedRouteId,
@@ -211,10 +212,11 @@ class OpusAudioPlayer internal constructor(
                         selectedKind,
                     )
                 if (routingSafetyMuted && !routing.safetyMuted) routeGuard.acknowledgeSafetyMute()
+                val guardRevisionChanged = routeGuard.revision() != guardRevisionBefore
                 routingSafetyMuted = routing.safetyMuted
                 if (requireBluetooth && routing.switching && !routeSwitching) routeGuard.beginBluetoothAttempt()
                 if (preferredDevice?.id == device?.id && selectedRouteId == routing.selectedRouteId &&
-                    !guardChanged && routeSwitching == routing.switching
+                    !guardChanged && !guardRevisionChanged && routeSwitching == routing.switching
                 ) {
                     return
                 }

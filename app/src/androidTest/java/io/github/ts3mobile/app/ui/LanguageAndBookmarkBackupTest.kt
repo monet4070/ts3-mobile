@@ -104,7 +104,8 @@ class LanguageAndBookmarkBackupTest {
         restoration.setContent { BackupDialog(withPasswords, onExportPasswords = { includedPasswords = it }) }
         val include = rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords))
         include.performScrollTo().assertIsOff()
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint))
+            .assertIsDisplayed()
 
         restoration.emulateSavedInstanceStateRestore()
 
@@ -113,7 +114,9 @@ class LanguageAndBookmarkBackupTest {
             .performScrollTo().performTextReplacement("fixture backup passphrase")
         rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_passphrase_confirm))
             .performScrollTo().performTextReplacement("fixture backup passphrase")
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_export_action)).assertIsEnabled().performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_export_action))
+            .assertIsEnabled()
+            .performClick()
         rule.runOnIdle { assertEquals(false, includedPasswords) }
     }
 
@@ -136,7 +139,8 @@ class LanguageAndBookmarkBackupTest {
         restoration.setContent { BackupDialog(withPasswords, onExportPasswords = { includedPasswords = it }) }
         val include = rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords))
         include.performScrollTo().performClick().assertIsOn()
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords_hint)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords_hint))
+            .assertIsDisplayed()
 
         restoration.emulateSavedInstanceStateRestore()
 
@@ -145,7 +149,9 @@ class LanguageAndBookmarkBackupTest {
             .performScrollTo().performTextReplacement("fixture backup passphrase")
         rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_passphrase_confirm))
             .performScrollTo().performTextReplacement("fixture backup passphrase")
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_export_action)).assertIsEnabled().performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_export_action))
+            .assertIsEnabled()
+            .performClick()
         rule.runOnIdle { assertEquals(true, includedPasswords) }
     }
 
@@ -225,11 +231,14 @@ class LanguageAndBookmarkBackupTest {
 
         val include = rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords))
         include.assertIsDisplayed().assertIsOff()
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint))
+            .assertIsDisplayed()
         include.performClick().assertIsOn()
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords_hint)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_include_passwords_hint))
+            .assertIsDisplayed()
         include.performClick().assertIsOff()
-        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_exclude_passwords_hint))
+            .assertIsDisplayed()
 
         rule.onNodeWithText(rule.activity.getString(R.string.bookmark_backup_tab_import)).performClick()
         backupState =

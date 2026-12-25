@@ -43,14 +43,16 @@ internal class BluetoothPlaybackGuard {
     fun requiresLiveRouteCheck(): Boolean =
         requiredKind != null || privateSeen || bluetoothSeen || routeId == SYSTEM_AUDIO_ROUTE_ID
 
-    /** Only a confirmed router unmute may retire fallback protection observed for an automatic route. */
+    /**
+     * A confirmed router unmute retires attempt state for both automatic and explicit protected routes.
+     * The replacement output must observe its route again before treating a built-in fallback as unsafe.
+     */
     @Synchronized
     fun acknowledgeSafetyMute() {
+        bluetoothSeen = false
+        privateSeen = false
         lastProtectedOutput = null
-        if (requiredKind == null) {
-            bluetoothSeen = false
-            privateSeen = false
-        }
+        generation++
     }
 
     /** A new, explicitly requested Bluetooth attempt must not inherit the retired track's route. */

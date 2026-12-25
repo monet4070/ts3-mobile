@@ -56,6 +56,9 @@ class BluetoothPlaybackGuardTest {
         assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, guard.evaluate(null))
         assertEquals(PlaybackRouteDecision.MUTE, guard.evaluate(speaker))
         guard.acknowledgeSafetyMute()
+        assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, guard.evaluate(earpiece))
+        assertEquals(PlaybackRouteDecision.MUTE, guard.evaluate(earpiece, timedOut = true))
+        assertEquals(PlaybackRouteDecision.ALLOW, guard.evaluate(media))
         assertEquals(PlaybackRouteDecision.MUTE, guard.evaluate(earpiece))
     }
 
@@ -117,6 +120,30 @@ class BluetoothPlaybackGuardTest {
             assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker))
             assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(earpiece))
             wiredGuard.acknowledgeSafetyMute()
+            assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, wiredGuard.evaluate(speaker))
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker, timedOut = true))
+        }
+    }
+
+    @Test fun confirmedExplicitWiredAndUsbRecoveryWaitsForRouteBeforeTimeoutOrFallback() {
+        val privateOutputs =
+            listOf(
+                AudioRouteKind.WIRED to AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioRouteKind.USB to AudioDeviceInfo.TYPE_USB_HEADSET,
+            )
+        for ((kind, type) in privateOutputs) {
+            val wiredGuard = BluetoothPlaybackGuard()
+            wiredGuard.select(11, requireBluetooth = false, selectedKind = kind)
+            val headset = RoutedOutput(type, 11)
+            assertEquals(PlaybackRouteDecision.ALLOW, wiredGuard.evaluate(headset))
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker))
+            val retiredRevision = wiredGuard.revision()
+            wiredGuard.acknowledgeSafetyMute()
+            assertTrue(wiredGuard.revision() > retiredRevision)
+            assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, wiredGuard.evaluate(speaker))
+            assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, wiredGuard.evaluate(earpiece))
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(earpiece, timedOut = true))
+            assertEquals(PlaybackRouteDecision.ALLOW, wiredGuard.evaluate(headset))
             assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker))
         }
     }

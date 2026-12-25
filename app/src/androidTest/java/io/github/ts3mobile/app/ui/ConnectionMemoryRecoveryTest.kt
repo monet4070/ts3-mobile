@@ -12,6 +12,8 @@ import io.github.ts3mobile.app.MainViewModel
 import io.github.ts3mobile.app.crypto.KeystorePayloadCipher
 import io.github.ts3mobile.app.crypto.MissingLocalCipherKey
 import io.github.ts3mobile.app.crypto.PayloadKeyAccess
+import io.github.ts3mobile.app.crypto.UnusableLocalCipherKey
+import io.github.ts3mobile.app.settings.ConfirmedPreferencesReset
 import io.github.ts3mobile.app.settings.ConnectionSettingsVault
 import io.github.ts3mobile.app.settings.RememberedConnection
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +44,14 @@ class ConnectionMemoryRecoveryTest {
             val store = MemoryStore()
             store.edit { it[PAYLOAD_KEY] = originalPayload }
             val keys = FailingReadKeys()
-            val vault = ConnectionSettingsVault(store, KeystorePayloadCipher(keys))
+            var deletes = 0
+            val vault =
+                ConnectionSettingsVault(
+                    store,
+                    KeystorePayloadCipher(keys),
+                    reset = ConfirmedPreferencesReset("connection form fixture"),
+                    deleteKey = { deletes++ },
+                )
 
             assertThrows(MissingLocalCipherKey::class.java) {
                 runBlocking {
@@ -51,6 +60,7 @@ class ConnectionMemoryRecoveryTest {
             }
             assertEquals(originalPayload, store.payload())
             assertEquals(0, keys.generated)
+            assertEquals(0, deletes)
 
             withContext(Dispatchers.Main.immediate) {
                 val model = MainViewModel(app, vault)
@@ -64,6 +74,7 @@ class ConnectionMemoryRecoveryTest {
                     assertTrue(model.form.value.memoryRecoveryRequired)
                     assertEquals(originalPayload, store.payload())
                     assertEquals(0, keys.generated)
+                    assertEquals(0, deletes)
 
                     model.submitAndRemember()
                     withTimeout(5_000) { while (model.pendingConnection == null) delay(20) }
@@ -71,10 +82,12 @@ class ConnectionMemoryRecoveryTest {
                     delay(200)
                     assertEquals(originalPayload, store.payload())
                     assertEquals(0, keys.generated)
+                    assertEquals(0, deletes)
 
                     model.resetSavedConnectionMemory()
                     withTimeout(5_000) { model.form.first { !it.memoryRecoveryRequired && !it.memoryError } }
                     assertNull(store.payload())
+                    assertEquals(1, deletes)
 
                     model.setHost("fresh.example.invalid")
                     withTimeout(5_000) { while (store.payload() == null) delay(20) }
@@ -82,6 +95,49 @@ class ConnectionMemoryRecoveryTest {
                     assertEquals(false, model.form.value.memoryError)
                 } finally {
                     model.viewModelScope.cancel()
+                }
+            }
+        }
+
+    @Test
+    fun writeTimeKeyFailureEntersRecoveryAndResetDeletesAlias() =
+        runBlocking {
+            val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+            val failures =
+                listOf<() -> SecretKey>(
+                    { throw MissingLocalCipherKey() },
+                    { throw UnusableLocalCipherKey() },
+                )
+            for (failure in failures) {
+                val store = MemoryStore()
+                val keys = WriteFailingKeys(failure)
+                var deletes = 0
+                val vault =
+                    ConnectionSettingsVault(
+                        store,
+                        KeystorePayloadCipher(keys),
+                        deleteKey = { deletes++ },
+                    )
+                withContext(Dispatchers.Main.immediate) {
+                    val model = MainViewModel(app, vault)
+                    try {
+                        withTimeout(5_000) { model.form.first { !it.memoryError } }
+                        model.setHost("write-failure.example.invalid")
+                        withTimeout(5_000) { model.form.first { it.memoryError && it.memoryRecoveryRequired } }
+                        assertEquals(1, keys.requests)
+                        assertEquals(0, deletes)
+                        model.setNickname("Blocked Fixture")
+                        delay(400)
+                        assertEquals(1, keys.requests)
+                        assertEquals(0, deletes)
+
+                        model.resetSavedConnectionMemory()
+                        withTimeout(5_000) { model.form.first { !it.memoryError && !it.memoryRecoveryRequired } }
+                        assertEquals(1, deletes)
+                        assertNull(store.payload())
+                    } finally {
+                        model.viewModelScope.cancel()
+                    }
                 }
             }
         }
@@ -107,6 +163,19 @@ class ConnectionMemoryRecoveryTest {
         override fun getOrCreateKeyForNewData(): SecretKey {
             generated++
             return key
+        }
+    }
+
+    private class WriteFailingKeys(private val failure: () -> SecretKey) : PayloadKeyAccess {
+        var requests = 0
+
+        override fun findExistingKey(): SecretKey? = null
+
+        override fun findKeyForDecryption(): SecretKey? = null
+
+        override fun getOrCreateKeyForNewData(): SecretKey {
+            requests++
+            return failure()
         }
     }
 

@@ -63,7 +63,17 @@ internal class Ts3jChannelFileTcp(
             val socket = channel.socket()
             track(socket)
             try {
-                channel.sendUpload(peer, offer, source, size, uploadTimeouts, progress, current, acknowledged, onProgress)
+                channel.sendUpload(
+                    peer,
+                    offer,
+                    source,
+                    size,
+                    uploadTimeouts,
+                    progress,
+                    current,
+                    acknowledged,
+                    onProgress,
+                )
             } finally {
                 synchronized(this) { if (activeSocket === socket) activeSocket = null }
             }
