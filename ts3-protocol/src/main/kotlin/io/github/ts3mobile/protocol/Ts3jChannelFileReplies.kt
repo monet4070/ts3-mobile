@@ -127,8 +127,10 @@ internal class Ts3jChannelFileReplies(
         active = null
     }
 
-    private fun listingKey(channelId: Int, directory: String): ListingKey =
-        ListingKey(channelId, if (directory.length > 1) directory.trimEnd('/') else directory)
+    private fun listingKey(
+        channelId: Int,
+        directory: String,
+    ): ListingKey = ListingKey(channelId, if (directory.length > 1) directory.trimEnd('/') else directory)
 
     private fun checkIdle() {
         if (retired) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
