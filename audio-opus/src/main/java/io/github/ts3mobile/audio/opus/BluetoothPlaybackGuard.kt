@@ -40,8 +40,7 @@ internal class BluetoothPlaybackGuard {
 
     /** Auto system routes and protected routes must sample live to detect silent transitions. */
     @Synchronized
-    fun requiresLiveRouteCheck(): Boolean =
-        requiredKind != null || privateSeen || bluetoothSeen || routeId == SYSTEM_AUDIO_ROUTE_ID
+    fun requiresLiveRouteCheck(): Boolean = requiredKind != null || privateSeen || bluetoothSeen || routeId == SYSTEM_AUDIO_ROUTE_ID
 
     /**
      * A confirmed router unmute retires attempt state for both automatic and explicit protected routes.

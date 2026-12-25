@@ -60,8 +60,7 @@ class OpusAudioPlayer internal constructor(
 
     fun hasProtectedOutput(): Boolean = control != null && routeGuard.expectsProtectedOutput()
 
-    fun protectedOutput(): Pair<AudioRouteKind, Int>? =
-        routeGuard.protectedOutput()?.let { it.kind to it.id }
+    fun protectedOutput(): Pair<AudioRouteKind, Int>? = routeGuard.protectedOutput()?.let { it.kind to it.id }
 
     @Volatile private var preferredDevice: AudioDeviceInfo? = null
     private var selectedRouteId = SYSTEM_AUDIO_ROUTE_ID
