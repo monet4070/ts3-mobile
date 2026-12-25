@@ -55,4 +55,33 @@ class ChannelRestoreTrackerTest {
         tracker.reset()
         assertNull(tracker.targetToRestore(currentChannelId = 4))
     }
+    @Test
+    fun lateArrivalUsesPasswordFromTimedOutTarget() {
+        val tracker = ChannelRestoreTracker()
+        tracker.seedFromCurrentChannel(1)
+        tracker.useObservedChannel(1)
+        tracker.rememberUnconfirmedTarget(ChannelRestoreTarget(7, "fixture-channel"))
+
+        tracker.rememberSnapshot(7)
+
+        assertEquals("fixture-channel", tracker.passwordForCurrentVisit(7))
+        assertEquals(ChannelRestoreTarget(7, "fixture-channel"), tracker.targetToRestore(currentChannelId = 1))
+    }
+
+    @Test
+    fun explicitManualJoinAndResetClearLateTarget() {
+        val tracker = ChannelRestoreTracker()
+        tracker.rememberUnconfirmedTarget(ChannelRestoreTarget(7, "late-secret"))
+        tracker.rememberManualJoin(9, "new-secret")
+
+        tracker.rememberSnapshot(7)
+        assertEquals("", tracker.passwordForCurrentVisit(7))
+        assertEquals("new-secret", tracker.passwordForCurrentVisit(9))
+
+        tracker.rememberUnconfirmedTarget(ChannelRestoreTarget(11, "old-secret"))
+        tracker.reset()
+        tracker.rememberSnapshot(11)
+        assertNull(tracker.targetToRestore(currentChannelId = 1))
+    }
+
 }

@@ -10,6 +10,7 @@ import io.github.ts3mobile.audio.opus.MicrophoneCapture
 import io.github.ts3mobile.audio.opus.MicrophoneCaptureState
 import io.github.ts3mobile.audio.opus.MicrophoneSettings
 import io.github.ts3mobile.audio.opus.OpusMicrophoneCapture
+import io.github.ts3mobile.protocol.ConnectionPhase
 import io.github.ts3mobile.protocol.Ts3SessionClient
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import kotlinx.coroutines.CompletableDeferred
@@ -58,6 +59,7 @@ internal class MicrophoneController(
     val levels = observeMicrophoneLevels(microphone)
     private val voiceSource = MicrophoneVoiceSource(microphone)
     private val stopPending = AtomicBoolean(false)
+    private val captureFence = AtomicReference<CaptureFence?>(null)
     private val floating = FloatingPttPresses(floatingClockMs) { state.value.floatingPttTarget() }
     private val floatingFrames = AtomicLong()
     private val afterRelease = AtomicReference<(() -> Unit)?>(null)
@@ -96,6 +98,7 @@ internal class MicrophoneController(
     fun resetForConnection() {
         disarmFloatingPtt()
         pushToTalkVisit.set(null)
+        captureFence.set(null)
     }
 
     suspend fun isInputReleasedForTrial(): Boolean =
@@ -106,7 +109,10 @@ internal class MicrophoneController(
         }
 
     fun setAppVisible(visible: Boolean) {
-        if (visible) disarmFloatingPtt()
+        if (visible) {
+            disarmFloatingPtt()
+            captureFence.set(null)
+        }
         appVisible.set(visible)
         if (visible) reconcile()
     }
@@ -124,6 +130,7 @@ internal class MicrophoneController(
         }
         if (mode != MicrophoneMode.PUSH_TO_TALK) pushToTalkVisit.set(null)
         if (mode != MicrophoneMode.PUSH_TO_TALK) disarmFloatingPtt()
+        captureFence.set(null)
         state.update {
             val nextPaused = mode.requiresContinuousCapture && it.microphonePausedForChannel && it.waitingForVoiceChannel
             it.copy(
@@ -176,6 +183,7 @@ internal class MicrophoneController(
                 mode = mode,
                 requestedPressed = pressed && current.canUseChannelMicrophone,
             )
+        if (accepted) captureFence.set(null)
         pushToTalkVisit.set(if (accepted) VoiceVisit(current) else null)
         if (!accepted) state.update { it.copy(isTransmitting = false, isCapturing = false) }
         if (!accepted) stopImmediately() else reconcile()
@@ -237,7 +245,9 @@ internal class MicrophoneController(
         if (closed.get()) return
         scope.launch(captureDispatcher) {
             transmitMutex.withLock {
-                if (stopPending.getAndSet(false) && !stopSafely()) return@withLock
+                if (stopPending.getAndSet(false)) {
+                    if (!stopSafely() || captureFence.get()?.matches(state.value) == true) return@withLock
+                }
                 val floatingPress = floating.capture
                 if (!shouldCapture(floatingPress)) {
                     stopSafely()
@@ -341,12 +351,15 @@ internal class MicrophoneController(
     }
 
     private fun requestStop() {
+        // Publish the stop barrier before disabling the send gate so an in-flight
+        // reconcile cannot observe the even revision and re-enable capture.
+        captureFence.set(CaptureFence.from(state.value))
+        stopPending.set(true)
         synchronized(transmitPublicationLock) {
             voiceSource.disable()
             state.update { it.copy(isTransmitting = false) }
         }
         microphone.requestStop()
-        stopPending.set(true)
         scope.launch(captureDispatcher) {
             transmitMutex.withLock {
                 if (stopPending.getAndSet(false)) stopSafely()
@@ -355,6 +368,7 @@ internal class MicrophoneController(
     }
 
     suspend fun stopSerialized() {
+        captureFence.set(CaptureFence.from(state.value))
         pushToTalkVisit.set(null)
         floating.disarm()
         voiceSource.disable()
@@ -409,7 +423,8 @@ internal class MicrophoneController(
 
     private fun shouldCapture(floatingPress: FloatingPttCapture? = floating.capture): Boolean {
         val current = state.value
-        if (closed.get() || !current.canUseChannelMicrophone) return false
+        if (closed.get() || stopPending.get() || !current.canUseChannelMicrophone) return false
+        if (captureFence.get()?.matches(current) == true) return false
         if (floatingPress != null) return !appVisible.get() && floating.capture == floatingPress && hasPermission()
         if (floating.isArmed) return false
         return MicrophoneCapturePolicy.shouldCapture(
@@ -451,6 +466,38 @@ internal class MicrophoneController(
             transmitMutex.withLock {
                 if (microphone.generation == failedGeneration) stopSafely()
             }
+        }
+    }
+
+    private data class CaptureFence(
+        val phase: ConnectionPhase,
+        val mode: MicrophoneMode,
+        val visit: Long,
+        val bookmarkToken: String?,
+        val channelId: Int?,
+        val switchingChannelId: Int?,
+        val pausedForChannel: Boolean,
+    ) {
+        fun matches(state: TeamSpeakServiceState): Boolean =
+            phase == state.status.phase &&
+                mode == state.microphoneMode &&
+                visit == state.voiceChannelVisit &&
+                bookmarkToken == state.bookmarkConnection?.token &&
+                channelId == state.snapshot.currentChannelId &&
+                switchingChannelId == state.switchingChannelId &&
+                pausedForChannel == state.microphonePausedForChannel
+
+        companion object {
+            fun from(state: TeamSpeakServiceState): CaptureFence =
+                CaptureFence(
+                    phase = state.status.phase,
+                    mode = state.microphoneMode,
+                    visit = state.voiceChannelVisit,
+                    bookmarkToken = state.bookmarkConnection?.token,
+                    channelId = state.snapshot.currentChannelId,
+                    switchingChannelId = state.switchingChannelId,
+                    pausedForChannel = state.microphonePausedForChannel,
+                )
         }
     }
 

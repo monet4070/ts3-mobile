@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -27,7 +28,9 @@ class Ts3jSessionClient : Ts3SessionClient {
     private val generation = SessionGenerationGate()
     private val snapshotStore = SessionSnapshotStore()
     private val snapshotDelivery = Any()
-    private val sessionWorkScope = CoroutineScope(Dispatchers.IO)
+    private val snapshotQueue = ArrayDeque<QueuedSnapshot>()
+    private var snapshotDelivering = false
+    private val sessionWorkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Accessed only inside the generation gate.
     private var groupRefresh: Job? = null
@@ -66,6 +69,15 @@ class Ts3jSessionClient : Ts3SessionClient {
     @Volatile
     private var voiceSource: EncodedVoiceSource? = null
 
+    @Volatile
+    private var closed = false
+
+    private data class QueuedSnapshot(
+        val token: Long,
+        val listener: Ts3SessionListener,
+        val snapshot: SessionSnapshot,
+    )
+
     override fun connect(
         config: ServerConfig,
         identityMaterial: String,
@@ -75,96 +87,123 @@ class Ts3jSessionClient : Ts3SessionClient {
         val validationError = normalized.validationError()
         require(validationError == null) { validationError ?: "Invalid server configuration" }
 
+        var rejectedClosed = false
         val (token, previousSocket) =
             generation.begin { nextToken ->
-                val previous = detachSocket()
-                failureReported = false
-                this.listener = listener
-                snapshotStore.clear()
-                nextToken to previous
+                if (closed) {
+                    rejectedClosed = true
+                    nextToken to null
+                } else {
+                    val previous = detachSocket()
+                    failureReported = false
+                    this.listener = listener
+                    snapshotStore.clear()
+                    nextToken to previous
+                }
             }
+        if (rejectedClosed) {
+            val status = ConnectionStatus(ConnectionPhase.ERROR, "Session client is closed", retryable = false)
+            runCatching { listener.onStatusChanged(status) }
+            throw IllegalStateException("Session client is closed")
+        }
         disconnectQuietly(previousSocket)
         emitStatus(token, ConnectionStatus(ConnectionPhase.CONNECTING))
 
-        val identity = Ts3IdentityCodec.decode(identityMaterial)
+        val identity =
+            try {
+                Ts3IdentityCodec.decode(identityMaterial)
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                val reported = InvalidIdentityMaterial()
+                logFailure("connection preparation failed", reported)
+                reportConnectionFailure(token, ConnectionAttemptGate(), reported)
+                generation.withCurrent(token) { failureReported = true }
+                throw reported
+            }
         var resolvedAddress: InetSocketAddress? = null
         for (attemptIndex in 0..MAX_HANDSHAKE_WIDTH_RETRIES) {
             if (!generation.isCurrent(token)) return
-            val client = socketFactory.create()
             val connectionAttempt = ConnectionAttemptGate()
-            val voiceReceiver =
-                Ts3jVoiceReceiver(clockNanos, ::logDiagnostic, ::logFailure) {
-                    generation.withCurrent(token) { this.listener.takeIf { socket === client && client.isConnected } }
-                }
             val canRetryHandshakeWidth = attemptIndex < MAX_HANDSHAKE_WIDTH_RETRIES
-            client.setIdentity(identity)
-            client.setNickname(normalized.nickname)
-            client.setHWID(identity.uid.toBase64())
-            client.setMicrophone(voiceSource?.toMicrophone(token, client))
-            client.setExceptionHandler { error ->
-                if (client.handshakeRejection != null) return@setExceptionHandler
-                val voiceFailure = error.classifyNonFatalVoiceReadFailure()
-                if (voiceFailure != null) {
-                    voiceReceiver.dropped(voiceFailure)
-                    return@setExceptionHandler
-                }
-                val delivery =
-                    generation.withCurrent(token) {
-                        if (socket !== client) return@withCurrent null
-                        connectionAttempt.recordFailure(
-                            error,
-                            suppressActiveEmission = canRetryHandshakeWidth && error.isTs3jHandshakeWidthFailure(),
-                        )
-                    } ?: return@setExceptionHandler
-                logFailure("background protocol failure", error)
-                if (delivery == ConnectionAttemptGate.FailureDelivery.EMIT_NOW) {
-                    emitConnectionFailureStatus(token, error, expectedSocket = client)
-                }
-            }
-            client.setVoiceHandler(voiceReceiver::voice)
-            client.setWhisperHandler(voiceReceiver::whisper)
-            client.addListener(createEventAdapter(client, token, connectionAttempt))
-            if (generation.withCurrent(token) {
-                    socket = client
-                    failureReported = false
-                    snapshotStore.clear()
-                    true
-                } != true
-            ) {
-                runCatching { client.close() }
-                return
-            }
-
+            var client: Ts3jClientSocket? = null
+            var socketAssigned = false
             try {
+                val created = socketFactory.create()
+                client = created
+                val voiceReceiver =
+                    Ts3jVoiceReceiver(clockNanos, ::logDiagnostic, ::logFailure) {
+                        generation.withCurrent(token) {
+                            this.listener.takeIf { socket === created && created.isConnected }
+                        }
+                    }
+                created.setIdentity(identity)
+                created.setNickname(normalized.nickname)
+                created.setHWID(identity.uid.toBase64())
+                created.setExceptionHandler { error ->
+                    if (created.handshakeRejection != null) return@setExceptionHandler
+                    val voiceFailure = error.classifyNonFatalVoiceReadFailure()
+                    if (voiceFailure != null) {
+                        voiceReceiver.dropped(voiceFailure)
+                        return@setExceptionHandler
+                    }
+                    val delivery =
+                        generation.withCurrent(token) {
+                            if (socket !== created) return@withCurrent null
+                            connectionAttempt.recordFailure(
+                                error,
+                                suppressActiveEmission = canRetryHandshakeWidth && error.isTs3jHandshakeWidthFailure(),
+                            )
+                        } ?: return@setExceptionHandler
+                    logFailure("background protocol failure", error)
+                    if (delivery == ConnectionAttemptGate.FailureDelivery.EMIT_NOW) {
+                        emitConnectionFailureStatus(token, error, expectedSocket = created)
+                    }
+                }
+                created.setVoiceHandler(voiceReceiver::voice)
+                created.setWhisperHandler(voiceReceiver::whisper)
+                created.addListener(createEventAdapter(created, token, connectionAttempt))
+                if (generation.withCurrent(token) {
+                        socket = created
+                        failureReported = false
+                        snapshotStore.clear()
+                        created.setMicrophone(voiceSource?.toMicrophone(token, created))
+                        socketAssigned = true
+                        true
+                    } != true
+                ) {
+                    runCatching { created.close() }
+                    return
+                }
+
                 val address =
                     resolvedAddress ?: InetSocketAddress(
                         InetAddress.getByName(normalized.host),
                         normalized.port,
                     ).also { resolvedAddress = it }
                 logDiagnostic("starting TeamSpeak UDP connection")
-                client.connect(address, normalized.password.toTs3jServerPassword(), CONNECT_TIMEOUT_MS)
-                if (shouldAbortCurrentSocket(token, client)) {
-                    runCatching { client.close() }
+                created.connect(address, normalized.password.toTs3jServerPassword(), CONNECT_TIMEOUT_MS)
+                if (shouldAbortCurrentSocket(token, created)) {
+                    runCatching { created.close() }
                     return
                 }
                 try {
-                    client.subscribeAll { generation.withCurrent(token) { socket === client } == true }
+                    created.subscribeAll { generation.withCurrent(token) { socket === created } == true }
                 } catch (error: CommandException) {
                     logDiagnostic("event subscriptions unavailable: ${error.conciseMessage()}")
                 }
-                if (shouldAbortCurrentSocket(token, client)) {
-                    runCatching { client.close() }
+                if (shouldAbortCurrentSocket(token, created)) {
+                    runCatching { created.close() }
                     return
                 }
                 val connectedEmissionStarted =
                     generation.withCurrent(token) {
-                        if (socket !== client) false else connectionAttempt.beginConnectedEmission()
+                        if (socket !== created) false else connectionAttempt.beginConnectedEmission()
                     } ?: return
                 if (!connectedEmissionStarted) {
                     throw checkNotNull(connectionAttempt.failureOrNull())
                 }
                 try {
-                    publishSnapshot(token, expectedSocket = client)
+                    publishSnapshot(token, expectedSocket = created)
                     emitStatus(token, ConnectionStatus(ConnectionPhase.CONNECTED))
                 } finally {
                     when (val deferred = connectionAttempt.completeConnectedEmission()) {
@@ -174,24 +213,32 @@ class Ts3jSessionClient : Ts3SessionClient {
                         is ConnectionAttemptGate.DeferredTerminalOutcome.ServerDisconnected ->
                             emitServerDisconnectedStatus(token, deferred.status)
 
-                        null -> refreshGroupLists(token, client)
+                        null -> refreshGroupLists(token, created)
                     }
                 }
                 return
             } catch (error: Throwable) {
-                val reportedError = client.handshakeRejection ?: connectionAttempt.failureOrNull() ?: error.withNetworkDiagnostics(client)
+                val activeClient = client
+                val reportedError =
+                    activeClient?.handshakeRejection ?: connectionAttempt.failureOrNull() ?: activeClient?.let {
+                        error.withNetworkDiagnostics(it)
+                    } ?: error
                 var currentGeneration = false
                 val shouldClose =
-                    generation.withCurrent(token) {
-                        currentGeneration = true
-                        if (socket === client) {
-                            socket = null
-                            true
-                        } else {
-                            false
-                        }
-                    } ?: true
-                if (shouldClose) runCatching { client.close() }
+                    activeClient != null &&
+                        (
+                            generation.withCurrent(token) {
+                                currentGeneration = true
+                                if (socket === activeClient) {
+                                    socket = null
+                                    true
+                                } else {
+                                    !socketAssigned
+                                }
+                            } ?: true
+                        )
+                if (shouldClose) runCatching { activeClient?.close() }
+                if (error is CancellationException) throw error
                 if (canRetryHandshakeWidth && currentGeneration && reportedError.isTs3jHandshakeWidthFailure()) {
                     logDiagnostic("retrying transient TeamSpeak handshake failure")
                     continue
@@ -227,12 +274,13 @@ class Ts3jSessionClient : Ts3SessionClient {
 
     override fun setVoiceSource(source: EncodedVoiceSource?) {
         val token = generation.currentToken()
-        val current =
-            generation.withCurrent(token) {
-                voiceSource = source
-                socket
+        generation.withCurrent(token) {
+            voiceSource = source
+            val current = socket
+            if (current != null) {
+                current.setMicrophone(source?.toMicrophone(token, current))
             }
-        current?.setMicrophone(source?.toMicrophone(token, current))
+        }
     }
 
     /**
@@ -610,6 +658,7 @@ class Ts3jSessionClient : Ts3SessionClient {
     override fun close() {
         val current =
             generation.invalidate {
+                closed = true
                 val previous = detachSocket()
                 snapshotStore.clear()
                 voiceSource = null
@@ -713,8 +762,8 @@ class Ts3jSessionClient : Ts3SessionClient {
         runCatching { client.close() }
         val (delivery, targetListener) = outcome
         if (delivery == ConnectionAttemptGate.FailureDelivery.EMIT_NOW && targetListener != null) {
-            targetListener.onSnapshotChanged(SessionSnapshot.Empty)
-            targetListener.onStatusChanged(status)
+            runCatching { targetListener.onStatusChanged(status) }
+            runCatching { targetListener.onSnapshotChanged(SessionSnapshot.Empty) }
         }
     }
 
@@ -727,8 +776,8 @@ class Ts3jSessionClient : Ts3SessionClient {
                 failureReported = true
                 listener
             } ?: return
-        targetListener.onSnapshotChanged(SessionSnapshot.Empty)
-        targetListener.onStatusChanged(status)
+        runCatching { targetListener.onStatusChanged(status) }
+        runCatching { targetListener.onSnapshotChanged(SessionSnapshot.Empty) }
     }
 
     private fun scheduleBulkSnapshot(
@@ -739,14 +788,20 @@ class Ts3jSessionClient : Ts3SessionClient {
             if (socket !== client || failureReported || bulkSnapshot?.isActive == true) return@withCurrent
             bulkSnapshot =
                 sessionWorkScope.launch {
-                    delay(BULK_SNAPSHOT_WINDOW_MS)
-                    val current =
-                        generation.withCurrent(token) {
-                            val usable = socket === client && !failureReported && client.isConnected
-                            if (socket === client) bulkSnapshot = null
-                            usable
-                        } == true
-                    if (current) publishSnapshot(token, expectedSocket = client)
+                    try {
+                        delay(BULK_SNAPSHOT_WINDOW_MS)
+                        val current =
+                            generation.withCurrent(token) {
+                                val usable = socket === client && !failureReported && client.isConnected
+                                if (socket === client) bulkSnapshot = null
+                                usable
+                            } == true
+                        if (current) publishSnapshot(token, expectedSocket = client)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        logFailure("bulk snapshot delivery failed", error)
+                    }
                 }
         }
     }
@@ -755,24 +810,46 @@ class Ts3jSessionClient : Ts3SessionClient {
         token: Long,
         expectedSocket: Ts3jClientSocket? = null,
     ) {
-        synchronized(snapshotDelivery) {
-            val pending =
-                generation.withCurrent(token) {
-                    if (expectedSocket != null && socket !== expectedSocket) return@withCurrent null
-                    val connected = socket?.takeIf { it.isConnected }
-                    listener to
-                        snapshotStore.snapshot().copy(
-                            ownClientId = connected?.clientId,
-                            serverIcon = connected?.serverIcon,
-                            serverUid = connected?.serverUid,
-                            welcomeMessage = connected?.welcomeMessage,
-                            serverGroupIcons = connected?.serverGroupIcons ?: emptyMap(),
-                            channelGroupIcons = connected?.channelGroupIcons ?: emptyMap(),
-                            serverGroups = connected?.serverGroups ?: emptyMap(),
-                            channelGroups = connected?.channelGroups ?: emptyMap(),
-                        )
-                } ?: return@synchronized
-            pending.first?.onSnapshotChanged(pending.second)
+        val first =
+            synchronized(snapshotDelivery) {
+                val pending =
+                    generation.withCurrent(token) {
+                        if (expectedSocket != null && socket !== expectedSocket) return@withCurrent null
+                        val connected = socket?.takeIf { it.isConnected }
+                        listener to
+                            snapshotStore.snapshot().copy(
+                                ownClientId = connected?.clientId,
+                                serverIcon = connected?.serverIcon,
+                                serverUid = connected?.serverUid,
+                                welcomeMessage = connected?.welcomeMessage,
+                                serverGroupIcons = connected?.serverGroupIcons ?: emptyMap(),
+                                channelGroupIcons = connected?.channelGroupIcons ?: emptyMap(),
+                                serverGroups = connected?.serverGroups ?: emptyMap(),
+                                channelGroups = connected?.channelGroups ?: emptyMap(),
+                            )
+                    } ?: return@synchronized null
+                val target = pending.first ?: return@synchronized null
+                snapshotQueue.addLast(QueuedSnapshot(token, target, pending.second))
+                if (snapshotDelivering) return@synchronized null
+                snapshotDelivering = true
+                snapshotQueue.removeFirst()
+            } ?: return
+        var next: QueuedSnapshot? = first
+        while (next != null) {
+            val queued = next
+            if (generation.isCurrent(queued.token)) {
+                runCatching { queued.listener.onSnapshotChanged(queued.snapshot) }
+                    .onFailure { logFailure("snapshot callback failed", it) }
+            }
+            next =
+                synchronized(snapshotDelivery) {
+                    if (snapshotQueue.isEmpty()) {
+                        snapshotDelivering = false
+                        null
+                    } else {
+                        snapshotQueue.removeFirst()
+                    }
+                }
         }
     }
 
@@ -780,7 +857,10 @@ class Ts3jSessionClient : Ts3SessionClient {
         token: Long,
         status: ConnectionStatus,
     ) {
-        generation.withCurrent(token) { listener }?.onStatusChanged(status)
+        generation.withCurrent(token) { listener }?.let { target ->
+            runCatching { target.onStatusChanged(status) }
+                .onFailure { logFailure("status callback failed", it) }
+        }
     }
 
     private fun disconnectQuietly(current: Ts3jClientSocket?) {

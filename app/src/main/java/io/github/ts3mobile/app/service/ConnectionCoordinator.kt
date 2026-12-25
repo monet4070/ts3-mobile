@@ -809,6 +809,7 @@ internal class ConnectionCoordinator(
         priorSession?.close()
 
         var attemptListener: SessionListener? = null
+        var newSession: Ts3SessionClient? = null
         val profileId = activeIdentityProfileId
         return try {
             host.startAudioRouting()
@@ -821,7 +822,8 @@ internal class ConnectionCoordinator(
             host.resetParticipantGains()
             host.startPlayback()
 
-            val newSession = sessionFactory()
+            val createdSession = sessionFactory()
+            newSession = createdSession
             val listener = SessionListener(epoch, reconnecting, chat?.historyAccount(config, identity))
             attemptListener = listener
             val accepted =
@@ -830,26 +832,26 @@ internal class ConnectionCoordinator(
                         false
                     } else {
                         activeListener = listener
-                        session = newSession
+                        session = createdSession
                         sessionEpoch = epoch
                         true
                     }
                 }
             if (!accepted) {
-                newSession.close()
+                createdSession.close()
                 return AttemptResult.Stale
             }
-            host.attachMicrophoneTo(newSession)
-            runInterruptible { newSession.connect(config, identity, listener) }
+            host.attachMicrophoneTo(createdSession)
+            runInterruptible { createdSession.connect(config, identity, listener) }
             listener.reconnectRefusal?.let { refusal ->
                 listener.retire()
                 takeOwnedSession(epoch)?.close()
                 return reportFailedAttempt(refusal, epoch, reconnecting)
             }
             if (!isListenerActive(listener)) {
-                newSession.close()
+                createdSession.close()
                 synchronized(exitLock) {
-                    if (session === newSession) {
+                    if (session === createdSession) {
                         session = null
                         if (sessionEpoch == epoch) sessionEpoch = null
                     }
@@ -868,9 +870,9 @@ internal class ConnectionCoordinator(
             } else {
                 val status = host.mutableState.value.status
                 listener.retire()
-                newSession.close()
+                createdSession.close()
                 synchronized(exitLock) {
-                    if (session === newSession) {
+                    if (session === createdSession) {
                         session = null
                         if (sessionEpoch == epoch) sessionEpoch = null
                     }
@@ -878,7 +880,16 @@ internal class ConnectionCoordinator(
                 AttemptResult.Failed(status, status.retryable && reconnecting)
             }
         } catch (error: Throwable) {
-            if (error is CancellationException) throw error
+            if (error is CancellationException) {
+                val owned = takeOwnedSession(epoch)
+                if (owned != null) {
+                    runCatching { owned.close() }
+                } else {
+                    runCatching { newSession?.close() }
+                }
+                activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
+                throw error
+            }
             val failedSession = takeOwnedSession(epoch)
             activeListener?.takeIf { it.epoch == epoch }?.let { it.retire() }
             failedSession?.close()
@@ -1387,6 +1398,21 @@ internal class ConnectionCoordinator(
             if (!ownsCleanup) return
             val staleSession = takeOwnedSession(epoch)
             runCatching { staleSession?.close() }
+            // Publish the terminal phase before releasing capture so a late PTT/mode request
+            // cannot see CONNECTED after stopSerialized releases its microphone mutex.
+            val terminalMessage = captureFailure ?: statusMessage ?: failureMessageFor(status, reconnecting = false)
+            val initialUpdated =
+                host.sessionGeneration.withActive(epoch) {
+                    host.mutableState.update { current ->
+                        current.withStatus(status.copy(retryable = false), terminalMessage).copy(
+                            snapshot = SessionSnapshot.Empty,
+                            isTransmitting = false,
+                            switchingChannelId = null,
+                            microphoneError = captureFailure ?: current.microphoneError,
+                        )
+                    }
+                }
+            if (!initialUpdated) return
             // New attempts acquire this same mutex before starting shared audio.
             val releaseFailure = captureFailure ?: host.releaseCapture()
             try {
@@ -1396,19 +1422,11 @@ internal class ConnectionCoordinator(
                 if (error is CancellationException) throw error
                 deferredAudioCleanupPending = true
             }
-            val updated =
+            if (releaseFailure != null) {
                 host.sessionGeneration.withActive(epoch) {
-                    host.mutableState.update { current ->
-                        val message = captureFailure ?: statusMessage ?: failureMessageFor(status, reconnecting = false)
-                        current.withStatus(status.copy(retryable = false), message).copy(
-                            snapshot = SessionSnapshot.Empty,
-                            isTransmitting = false,
-                            switchingChannelId = null,
-                            microphoneError = releaseFailure ?: current.microphoneError,
-                        )
-                    }
+                    host.mutableState.update { current -> current.copy(microphoneError = releaseFailure) }
                 }
-            if (!updated) return
+            }
             host.refreshDiagnostics()
             host.finishTerminalOnMainThread(epoch)
             synchronized(exitLock) {
@@ -1639,7 +1657,14 @@ internal class ConnectionCoordinator(
         restoring: Boolean,
     ) {
         val observed = host.mutableState.value.snapshot.currentChannelId
-        if (error is ChannelMoveUnconfirmedException) channelRestore.useObservedChannel(observed)
+        if (error is ChannelMoveUnconfirmedException) {
+            if (observed == target.channelId) {
+                channelRestore.rememberManualJoin(target.channelId, target.password)
+            } else {
+                if (target.password.isNotEmpty()) channelRestore.rememberUnconfirmedTarget(target)
+                channelRestore.useObservedChannel(observed)
+            }
+        }
         val message = channelMoveMessage(error, target.channelId, observed, restoring) { host.conciseMessage(error) }
         if (message != null) {
             host.diagnosticsRecorder.recordChannelJoinFailure()

@@ -65,6 +65,35 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Coordinator state/generation must be current before waking reconnect waiters via
+ * [publishAvailable]. Reordering these steps lets a first 521 read a stale/null generation.
+ */
+internal fun applyDefaultNetworkUpdate(
+    network: DefaultNetworkState,
+    currentAvailable: Boolean,
+    onCoordinatorChanged: (DefaultNetworkState) -> Unit,
+    onDiagnostic: (DiagnosticEventKind, Long) -> Unit,
+    publishAvailable: (Boolean) -> Unit,
+) {
+    val nextAvailable =
+        when {
+            network.isBlocked -> false
+            network.isPending -> currentAvailable
+            else -> network.isAvailable
+        }
+    val kind =
+        when {
+            network.isBlocked -> DiagnosticEventKind.NETWORK_BLOCKED
+            network.isPending -> DiagnosticEventKind.NETWORK_PENDING
+            !network.isAvailable -> DiagnosticEventKind.NETWORK_UNAVAILABLE
+            else -> DiagnosticEventKind.NETWORK_CHANGED
+        }
+    onCoordinatorChanged(network)
+    onDiagnostic(kind, network.generation)
+    publishAvailable(nextAvailable)
+}
+
 internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override val sessionMutex = Mutex()
@@ -247,21 +276,13 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
             )
         networkMonitor =
             DefaultNetworkMonitor(applicationContext) { network ->
-                networkAvailable.value =
-                    when {
-                        network.isBlocked -> false
-                        network.isPending -> networkAvailable.value
-                        else -> network.isAvailable
-                    }
-                val kind =
-                    when {
-                        network.isBlocked -> DiagnosticEventKind.NETWORK_BLOCKED
-                        network.isPending -> DiagnosticEventKind.NETWORK_PENDING
-                        !network.isAvailable -> DiagnosticEventKind.NETWORK_UNAVAILABLE
-                        else -> DiagnosticEventKind.NETWORK_CHANGED
-                    }
-                sessionDiagnostics.record(kind, network.generation)
-                connectionCoordinator.onNetworkChanged(network)
+                applyDefaultNetworkUpdate(
+                    network = network,
+                    currentAvailable = networkAvailable.value,
+                    onCoordinatorChanged = connectionCoordinator::onNetworkChanged,
+                    onDiagnostic = { kind, code -> sessionDiagnostics.record(kind, code) },
+                    publishAvailable = { networkAvailable.value = it },
+                )
             }
         networkMonitor.start()
         backgroundRuntime =
