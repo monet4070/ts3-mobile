@@ -158,6 +158,7 @@ internal fun ChatAttachmentDialog(
         onDismiss()
     }
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!transfer.saving) dismiss() },
         title = { FeatureTitle(if (isImage) UiIcon.Image else UiIcon.FileText, stringResource(R.string.chat_attachment_title)) },
         text = {

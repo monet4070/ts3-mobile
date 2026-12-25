@@ -31,7 +31,8 @@ internal fun resolveAppLanguageFromTag(languageTag: String?): AppLanguage {
     }
 }
 
-private const val LOCALE_PREFS_NAME = "ts3_app_locale"
+internal const val LOCALE_PREFS_NAME = "ts3_app_locale"
+internal const val LOCALE_MIGRATION_KEY = "platform_locale_migration_done"
 private const val LOCALE_PREFS_KEY = "language"
 
 internal fun readStoredAppLanguage(context: Context): AppLanguage {
@@ -43,13 +44,54 @@ internal fun readStoredAppLanguage(context: Context): AppLanguage {
     return resolveAppLanguageFromStored(stored)
 }
 
+internal fun isLocaleMigrationDone(context: Context): Boolean =
+    runCatching {
+        context.getSharedPreferences(LOCALE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(LOCALE_MIGRATION_KEY, false)
+    }.getOrDefault(false)
+
+private fun markLocaleMigrationDone(context: Context) {
+    runCatching {
+        context.getSharedPreferences(LOCALE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(LOCALE_MIGRATION_KEY, true)
+            .apply()
+    }
+}
+
+/**
+ * One-time upgrade from Android 12 and earlier: if the platform LocaleManager has no
+ * application locales yet, apply an explicit legacy in-app language selection to it and
+ * mark the migration complete so a later intentional "follow system" choice is preserved.
+ */
+internal fun migrateLegacyAppLocaleIfNeeded(context: Context): AppLanguage? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+    val manager = context.getSystemService(LocaleManager::class.java) ?: return null
+    val existing = runCatching { manager.applicationLocales }.getOrNull()
+    if (existing != null && !existing.isEmpty) {
+        markLocaleMigrationDone(context)
+        return null
+    }
+    val stored = readStoredAppLanguage(context)
+    if (stored == AppLanguage.FOLLOW_SYSTEM) {
+        markLocaleMigrationDone(context)
+        return null
+    }
+    if (isLocaleMigrationDone(context)) return null
+    val tag = stored.languageTag ?: return null
+    val applied = runCatching { manager.applicationLocales = LocaleList.forLanguageTags(tag) }.isSuccess
+    if (applied) markLocaleMigrationDone(context)
+    return if (applied) stored else null
+}
+
 internal fun readCurrentAppLanguage(context: Context): AppLanguage {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val manager = context.getSystemService(LocaleManager::class.java)
         if (manager != null) {
             val locales = runCatching { manager.applicationLocales }.getOrNull()
             val primaryTag = locales?.takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
-            return resolveAppLanguageFromTag(primaryTag)
+            if (primaryTag != null) return resolveAppLanguageFromTag(primaryTag)
+            return migrateLegacyAppLocaleIfNeeded(context) ?: AppLanguage.FOLLOW_SYSTEM
         }
     }
     return readStoredAppLanguage(context)
@@ -98,7 +140,8 @@ internal class AppLocaleController(initial: AppLanguage) {
                     } else {
                         LocaleList.forLanguageTags(target.languageTag)
                     }
-                runCatching { manager.applicationLocales = locales }
+                val applied = runCatching { manager.applicationLocales = locales }.isSuccess
+                if (applied) markLocaleMigrationDone(appContext)
                 return false
             }
         }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -37,6 +39,7 @@ internal fun InputDialog(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit = {},
+    scrollable: Boolean = true,
 ) {
     Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val safeInsets = WindowInsets.safeDrawing.union(dialogVisibleBottomInsets())
@@ -57,7 +60,12 @@ internal fun InputDialog(
                 ) {
                     Column(Modifier.padding(20.dp)) {
                         ProvideTextStyle(MaterialTheme.typography.titleLarge, title)
-                        Box(Modifier.weight(1f, fill = false).padding(top = 20.dp, bottom = 16.dp)) {
+                        val bodyModifier =
+                            Modifier
+                                .weight(1f, fill = false)
+                                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                                .padding(top = 20.dp, bottom = 16.dp)
+                        Box(bodyModifier) {
                             ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -113,6 +113,7 @@ internal fun ChatRichBody(
     }
     pendingUrl?.let { url ->
         InputDialog(
+            scrollable = false,
             onDismissRequest = { pendingUrl = null },
             title = { FeatureTitle(UiIcon.ExternalLink, stringResource(R.string.chat_open_link_title)) },
             text = {

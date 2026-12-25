@@ -51,6 +51,7 @@ internal fun BookmarkChannelPickerContent(
     var query by remember { mutableStateOf("") }
     val choices = remember(choicesForQuery, query) { choicesForQuery(query) }
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = {
             FeatureTitle(

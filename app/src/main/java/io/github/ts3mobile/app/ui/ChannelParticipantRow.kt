@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.ParticipantAudioSettings
@@ -138,9 +139,11 @@ internal fun ChannelParticipantRow(
             .heightIn(min = 48.dp)
             .drawBehind {
                 val stroke = 1.dp.toPx()
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 for (level in 0 until depth) {
-                    val ancestorX = layout.ancestorGuideXDp(level).dp.toPx()
-                    if (ancestorX < guideX.toPx() - 2.dp.toPx()) {
+                    val rawAncestorX = layout.ancestorGuideXDp(level).dp.toPx()
+                    if (rawAncestorX < guideX.toPx() - 2.dp.toPx()) {
+                        val ancestorX = mirroredGuideX(rawAncestorX, size.width, rtl)
                         drawLine(
                             color = ancestorGuideColor,
                             start = Offset(ancestorX, 0f),
@@ -149,7 +152,8 @@ internal fun ChannelParticipantRow(
                         )
                     }
                 }
-                val x = guideX.toPx()
+                val rawX = guideX.toPx()
+                val x = mirroredGuideX(rawX, size.width, rtl)
                 drawLine(
                     color = guideColor,
                     start = Offset(x, 0f),
@@ -157,10 +161,18 @@ internal fun ChannelParticipantRow(
                     strokeWidth = stroke,
                 )
                 val midY = size.height / 2f
+                val branchEnd =
+                    guideBranchEndX(
+                        guideX = rawX,
+                        branchLength = layout.branchLengthDp.dp.toPx(),
+                        contentLimit = startPadding.toPx() - 4.dp.toPx(),
+                        width = size.width,
+                        rtl = rtl,
+                    )
                 drawLine(
                     color = guideColor,
                     start = Offset(x, midY),
-                    end = Offset((x + layout.branchLengthDp.dp.toPx()).coerceAtMost(startPadding.toPx() - 4.dp.toPx()), midY),
+                    end = Offset(branchEnd, midY),
                     strokeWidth = stroke,
                 )
             }

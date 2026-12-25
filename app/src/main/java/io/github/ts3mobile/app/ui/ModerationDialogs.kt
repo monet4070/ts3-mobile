@@ -178,6 +178,7 @@ internal fun CreateTemporaryChannelDialog(
         )
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!submitting) onDismiss() },
         title = { FeatureTitle(UiIcon.Channel, stringResource(R.string.moderation_create_channel_title)) },
         text = {

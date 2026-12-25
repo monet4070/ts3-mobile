@@ -105,6 +105,7 @@ internal fun BookmarkEditor(
         return
     }
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!state.busy) onDismiss() },
         title = {
             FeatureTitle(

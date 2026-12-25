@@ -48,6 +48,7 @@ internal fun ShareInviteDialog(
     onDismiss: () -> Unit,
 ) {
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.invite_share_title)) },
         text = {
@@ -117,6 +118,7 @@ internal fun PasteInviteDialog(
     var text by remember { mutableStateOf("") }
     var clipboardEmpty by remember { mutableStateOf(false) }
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.invite_paste)) },
         text = {
@@ -172,6 +174,7 @@ internal fun InviteDialog(
             val offline = phase?.allowsOfflineActions == true
             val valid = invite.configuration(nickname, password, channelPassword).validationError() == null
             InputDialog(
+                scrollable = false,
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.invite_preview)) },
                 text = {
