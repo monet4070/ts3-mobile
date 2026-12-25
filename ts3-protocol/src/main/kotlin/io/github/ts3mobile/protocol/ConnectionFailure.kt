@@ -10,6 +10,7 @@ enum class ConnectionFailureCategory {
     UNCLASSIFIED,
     CLONES_LIMIT,
     INSUFFICIENT_IDENTITY_SECURITY_LEVEL,
+    BANNED,
 }
 
 /** Synthesized locally when the server closes a connection before the connect attempt finishes. */
@@ -53,8 +54,15 @@ private fun Throwable.classifyConnectionFailure(): ClassifiedFailure {
                 } else {
                     current.message?.contains(INSUFFICIENT_SECURITY_LEVEL_TEXT, ignoreCase = true) == true
                 }
+            val banned =
+                if (rejectionCode != null) {
+                    rejectionCode == BANNED_CODE
+                } else {
+                    current.message?.contains(BANNED_TEXT, ignoreCase = true) == true
+                }
             val category =
                 when {
+                    banned -> ConnectionFailureCategory.BANNED
                     clones -> ConnectionFailureCategory.CLONES_LIMIT
                     lowSecurity -> ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL
                     else -> ConnectionFailureCategory.UNCLASSIFIED
@@ -85,8 +93,10 @@ private data class ClassifiedFailure(val category: ConnectionFailureCategory, va
 
 private const val CLONES_LIMIT_CODE = 521
 private const val CLONES_LIMIT_TEXT = "too many clones already connected"
-private const val INSUFFICIENT_SECURITY_LEVEL_CODE = 3329
+private const val INSUFFICIENT_SECURITY_LEVEL_CODE = 519
 private const val INSUFFICIENT_SECURITY_LEVEL_TEXT = "insufficient identity security level"
+private const val BANNED_CODE = 3329
+private const val BANNED_TEXT = "you are banned"
 
 private const val TS3J_CONNECTING_HANDLER_CLASS =
     "com.github.manevolent.ts3j.protocol.packet.handler.client.LocalClientHandlerConnecting"

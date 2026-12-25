@@ -147,6 +147,7 @@
     <string name="status_reconnecting_attempt">正在进行第 %1$d 次重连</string>
     <string name="status_clones_limit_unavailable">此身份的连接数已达到服务器限制。</string>
     <string name="status_security_level_too_low">该服务器要求更高的身份安全等级。请前往「设置 → 身份与备份」离线提升默认主身份的安全等级后再重新连接。</string>
+    <string name="status_banned">该服务器已封禁此身份并拒绝连接。应用不会自动重连；请等待封禁解除或联系服务器管理员后手动重新连接。</string>
     <string name="status_clones_limit_explanation">服务器曾提示此身份的连接数已满。如果刚从后台划掉应用，上一次连接可能尚未释放；也可能有其他客户端正在使用同一身份。</string>
     <string name="status_clones_limit_manual_wait">建议先等待至少 %1$d 秒，再点击“重新连接”。应用不会自动重试；服务器可能要求等待更久，反复连接可能触发临时封禁。</string>
     <string name="status_clones_limit_manual_retry">请检查是否有其他客户端使用同一身份，按需将其断开。如果刚强制关闭应用，请再等一会儿，待服务器释放旧连接后点击“重新连接”。</string>

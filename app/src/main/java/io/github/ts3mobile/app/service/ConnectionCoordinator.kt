@@ -1324,6 +1324,7 @@ internal class ConnectionCoordinator(
     ): UserMessage? =
         when {
             status.category == ConnectionFailureCategory.CLONES_LIMIT -> UserMessage.ConnectionLimitWait
+            status.category == ConnectionFailureCategory.BANNED -> null
             reconnecting -> UserMessage.ReconnectFailed(status.detail?.takeIf(String::isNotBlank))
             else -> null
         }
