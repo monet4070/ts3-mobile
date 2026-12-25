@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.ts3mobile.app.crypto.KeystorePayloadCipher
+import io.github.ts3mobile.app.crypto.MissingLocalCipherKey
+import io.github.ts3mobile.app.crypto.UnusableLocalCipherKey
 import io.github.ts3mobile.protocol.InvalidIdentityMaterial
 import io.github.ts3mobile.protocol.Ts3IdentityCodec
 import kotlinx.coroutines.CancellationException
@@ -13,7 +15,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.security.InvalidKeyException
+import java.security.KeyStoreException
 import java.security.MessageDigest
+import java.security.ProviderException
 
 /** All durable changes use this one DataStore; unchanged legacy reads do not rewrite it. */
 internal class IdentityStore(
@@ -90,11 +95,18 @@ internal class IdentityStore(
             store.edit { preferences ->
                 recoverPending(preferences)
                 if (revision(preferences) != expectedRevision) fail(IdentityFailure.STALE_CONFIRMATION)
-                val current = valid(preferences[ACTIVE]) ?: fail(IdentityFailure.EMPTY)
+                val original = preferences[ACTIVE] ?: fail(IdentityFailure.EMPTY)
+                val current =
+                    when (val read = readMaterial(original)) {
+                        is MaterialRead.Ready -> read.material
+                        MaterialRead.KeyUnavailable -> fail(IdentityFailure.STORAGE_FAILED)
+                        MaterialRead.Corrupt, MaterialRead.KeyMissing -> fail(IdentityFailure.EMPTY)
+                    }
                 val currentSummary = Ts3IdentityCodec.inspect(current)
                 if (nextSummary.uid != currentSummary.uid || nextSummary.securityLevel <= currentSummary.securityLevel) {
                     fail(IdentityFailure.INVALID_MATERIAL)
                 }
+                preferences[UPGRADE_PREVIOUS] = original
                 preferences[ACTIVE] = encrypt(material)
                 expectedDigest = digest(material.toByteArray(Charsets.UTF_8))
                 preferences[PENDING] = expectedDigest
@@ -125,18 +137,43 @@ internal class IdentityStore(
             var expectedDigest = ""
             store.edit { preferences ->
                 if (revision(preferences) != expectedRevision) fail(IdentityFailure.STALE_CONFIRMATION)
-                val next = replacement ?: valid(preferences[ROLLBACK]) ?: fail(IdentityFailure.NO_ROLLBACK)
+                val next =
+                    if (replacement != null) {
+                        replacement
+                    } else {
+                        val rollback = preferences[ROLLBACK] ?: fail(IdentityFailure.NO_ROLLBACK)
+                        when (val read = readMaterial(rollback)) {
+                            is MaterialRead.Ready -> read.material
+                            MaterialRead.KeyUnavailable -> fail(IdentityFailure.STORAGE_FAILED)
+                            MaterialRead.Corrupt, MaterialRead.KeyMissing -> fail(IdentityFailure.NO_ROLLBACK)
+                        }
+                    }
                 // A corrupt original is evidence, never a claimed usable rollback.
+                // Unavailable Keystore/provider access is neither: fail closed before
+                // moving any blob or requesting a replacement key.
                 val original = preferences[ACTIVE]
-                val previous = valid(original)
+                val previous =
+                    when (val read = original?.let(::readMaterial)) {
+                        null -> null
+                        is MaterialRead.Ready -> read.material
+                        MaterialRead.KeyUnavailable -> fail(IdentityFailure.STORAGE_FAILED)
+                        MaterialRead.Corrupt, MaterialRead.KeyMissing -> null
+                    }
                 if (previous != null) {
                     preferences[ROLLBACK] = checkNotNull(original)
                 } else if (original != null) {
                     preferences[EVIDENCE] = original
-                    if (valid(preferences[ROLLBACK]) == null) preferences.remove(ROLLBACK)
+                    preferences[ROLLBACK]?.let { rollback ->
+                        when (readMaterial(rollback)) {
+                            is MaterialRead.Ready -> Unit
+                            MaterialRead.KeyUnavailable -> fail(IdentityFailure.STORAGE_FAILED)
+                            MaterialRead.Corrupt, MaterialRead.KeyMissing -> preferences.remove(ROLLBACK)
+                        }
+                    }
                 }
                 preferences[ACTIVE] = encrypt(next)
                 expectedDigest = digest(next.toByteArray(Charsets.UTF_8))
+                preferences.remove(UPGRADE_PREVIOUS)
                 preferences[PENDING] = expectedDigest
             }
             // Acknowledged transaction precedes readback. If this fails, pending remains recoverable.
@@ -156,6 +193,18 @@ internal class IdentityStore(
         val active = valid(preferences[ACTIVE])
         if (active != null && digest(active.toByteArray(Charsets.UTF_8)) == expected) {
             preferences.remove(PENDING)
+            preferences.remove(UPGRADE_PREVIOUS)
+            return
+        }
+        val upgradePrevious = preferences[UPGRADE_PREVIOUS]
+        if (upgradePrevious != null) {
+            // An in-place upgrade may only return to its own previous active identity;
+            // ROLLBACK can belong to a different UID from an earlier replacement.
+            if (valid(upgradePrevious) == null) fail(IdentityFailure.UNREADABLE)
+            preferences[ACTIVE]?.let { preferences[EVIDENCE] = it }
+            preferences[ACTIVE] = upgradePrevious
+            preferences.remove(PENDING)
+            preferences.remove(UPGRADE_PREVIOUS)
             return
         }
         val rollback = preferences[ROLLBACK]
@@ -172,19 +221,25 @@ internal class IdentityStore(
             rollback = valid(preferences[ROLLBACK])?.let(Ts3IdentityCodec::inspect),
             unreadable =
                 (preferences[ACTIVE] != null && active == null) || preferences[PENDING] != null ||
+                    preferences[UPGRADE_PREVIOUS] != null ||
                     (preferences[ACTIVE] == null && (hasPersistedState() || FIELDS.any { preferences[it] != null })),
             revision = revision(preferences),
         )
     }
 
     private fun valid(encrypted: String?): String? =
-        try {
-            encrypted?.let(::decode)
-        } catch (_: IdentityOperationException) {
-            null
-        }
+        encrypted?.let { (readMaterial(it) as? MaterialRead.Ready)?.material }
 
     private fun decode(encrypted: String): String =
+        when (val read = readMaterial(encrypted)) {
+            is MaterialRead.Ready -> read.material
+            MaterialRead.Corrupt,
+            MaterialRead.KeyMissing,
+            MaterialRead.KeyUnavailable,
+            -> fail(IdentityFailure.UNREADABLE)
+        }
+
+    private fun readMaterial(encrypted: String): MaterialRead =
         try {
             val bytes = cipher.decrypt(encrypted)
             try {
@@ -193,13 +248,43 @@ internal class IdentityStore(
                         .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
                         .decode(ByteBuffer.wrap(bytes)).toString()
                 Ts3IdentityCodec.inspect(material)
-                material
+                MaterialRead.Ready(material)
             } finally {
                 bytes.fill(0)
             }
-        } catch (_: Exception) {
-            fail(IdentityFailure.UNREADABLE)
+        } catch (error: Exception) {
+            when {
+                error.isKeystoreUnavailable() -> MaterialRead.KeyUnavailable
+                error is MissingLocalCipherKey -> MaterialRead.KeyMissing
+                else -> MaterialRead.Corrupt
+            }
         }
+
+    private fun Throwable.isKeystoreUnavailable(): Boolean {
+        val visited = mutableSetOf<Throwable>()
+        var current: Throwable? = this
+        while (current != null && visited.add(current)) {
+            if (current is UnusableLocalCipherKey ||
+                current is InvalidKeyException ||
+                current is KeyStoreException ||
+                current is ProviderException
+            ) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
+    }
+
+    private sealed interface MaterialRead {
+        data class Ready(val material: String) : MaterialRead
+
+        data object Corrupt : MaterialRead
+
+        data object KeyMissing : MaterialRead
+
+        data object KeyUnavailable : MaterialRead
+    }
 
     private fun encrypt(material: String): String {
         val bytes = material.toByteArray(Charsets.UTF_8)
@@ -243,6 +328,7 @@ internal class IdentityStore(
         val ROLLBACK = stringPreferencesKey("identity_rollback_v1")
         val PENDING = stringPreferencesKey("identity_pending_sha256_v1")
         val EVIDENCE = stringPreferencesKey("identity_recovery_evidence_v1")
-        private val FIELDS = listOf(ACTIVE, ROLLBACK, PENDING, EVIDENCE)
+        val UPGRADE_PREVIOUS = stringPreferencesKey("identity_upgrade_previous_v1")
+        private val FIELDS = listOf(ACTIVE, ROLLBACK, PENDING, EVIDENCE, UPGRADE_PREVIOUS)
     }
 }

@@ -21,6 +21,7 @@ internal class IdentityStoreFixture : DataStore<Preferences>, PayloadKeyAccess {
     var calls = 0
     var writes = 0
     var existing: SecretKey? = SecretKeySpec(ByteArray(32) { 7 }, "AES")
+    var decryptionKeyFailure: Exception? = null
     var keyCreations = 0
     val cipher = KeystorePayloadCipher(this)
     val storage get() = IdentityStore(this, cipher)
@@ -37,6 +38,11 @@ internal class IdentityStoreFixture : DataStore<Preferences>, PayloadKeyAccess {
         }
 
     override fun findExistingKey(): SecretKey? = existing
+
+    override fun findKeyForDecryption(): SecretKey? {
+        decryptionKeyFailure?.let { throw it }
+        return findExistingKey()
+    }
 
     override fun getOrCreateKeyForNewData(): SecretKey {
         keyCreations++
