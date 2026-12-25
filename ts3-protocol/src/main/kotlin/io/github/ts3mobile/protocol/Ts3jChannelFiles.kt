@@ -137,7 +137,17 @@ internal class Ts3jChannelFiles(
                 val source = Channels.newInputStream(file)
                 if (overwrite) {
                     replacement(channelId, passwordHash, current).replace(path, size, canTransfer) { staging ->
-                        requestUpload(channelId, staging, size, source, false, canTransfer, passwordHash, onProgress = onProgress)
+                        requestUpload(
+                            channelId,
+                            staging,
+                            size,
+                            source,
+                            false,
+                            canTransfer,
+                            passwordHash,
+                            UploadProgress(),
+                            onProgress = onProgress,
+                        )
                     }
                 } else {
                     uploadNewFile(channelId, path, size, source, passwordHash, current, canTransfer, onProgress)
@@ -171,7 +181,16 @@ internal class Ts3jChannelFiles(
         update: (String) -> Unit,
     ): ChannelFileResult<ServerImage.Avatar> =
         operation(validPath = true, current) {
-            requestUpload(0, avatar.path, bytes.size.toLong(), bytes.inputStream(), overwrite = true, current, "") { _, _ -> }
+            requestUpload(
+                channelId = 0,
+                path = avatar.path,
+                size = bytes.size.toLong(),
+                source = bytes.inputStream(),
+                overwrite = true,
+                current = current,
+                passwordHash = "",
+                progress = UploadProgress(),
+            ) { _, _ -> }
             if (!current()) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
             update(avatar.version)
             avatar
@@ -194,6 +213,7 @@ internal class Ts3jChannelFiles(
     ) {
         var offerAccepted = false
         var completed = false
+        val progress = UploadProgress()
         try {
             requestUpload(
                 channelId,
@@ -203,12 +223,15 @@ internal class Ts3jChannelFiles(
                 overwrite = false,
                 current = canTransfer,
                 passwordHash = passwordHash,
+                progress = progress,
                 onProgress = onProgress,
                 onOfferAccepted = { offerAccepted = true },
             )
             completed = true
         } finally {
-            if (offerAccepted && !completed) {
+            // Only clean up a partial payload this transfer actually wrote and the server
+            // did not explicitly reject; an offer alone proves neither ownership nor content.
+            if (offerAccepted && !completed && progress.wrotePayload && !progress.serverRejected) {
                 val outcome =
                     runBoundedCleanup(current) {
                         execute(
@@ -234,6 +257,7 @@ internal class Ts3jChannelFiles(
         overwrite: Boolean,
         current: () -> Boolean,
         passwordHash: String,
+        progress: UploadProgress,
         onOfferAccepted: () -> Unit = {},
         onProgress: (Long, Long) -> Unit,
     ) {
@@ -259,9 +283,25 @@ internal class Ts3jChannelFiles(
             val offer = awaitUpload(reply.completion, start, commandTimeoutMs, current)
             if (!matchesTransferPeer(offer.address, peer)) throw FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE)
             onOfferAccepted()
-            transfer.send(peer, offer, source, size, current, {
-                reply.status.isDone.also { if (it) awaitCompletion(reply.status, 0) }
-            }, onProgress)
+            try {
+                transfer.send(
+                    peer,
+                    offer,
+                    source,
+                    size,
+                    progress,
+                    current,
+                    { reply.status.isDone.also { if (it) awaitCompletion(reply.status, 0) } },
+                    onProgress,
+                )
+                if (reply.status.isCompletedExceptionally) {
+                    progress.serverRejected = true
+                    awaitCompletion(reply.status, 0)
+                }
+            } catch (error: Throwable) {
+                if (reply.status.isCompletedExceptionally) progress.serverRejected = true
+                throw error
+            }
         } finally {
             replies.finish(reply, listMayHaveOutstandingEvents = false)
         }
