@@ -253,13 +253,41 @@ class SessionPowerControllerTest {
             assertFalse(lock.isHeld)
         }
 
+    @Test
+    fun cpuLockFailureIsReportedWithoutKillingSubsequentUpdates() =
+        runTest {
+            val lock = FakeLock().apply { failNextAcquire = true }
+            val failures = mutableListOf<RuntimeException>()
+            val controller =
+                SessionPowerController(
+                    backgroundScope,
+                    lock,
+                    { testScheduler.currentTime },
+                    {},
+                    onCpuLockError = failures::add,
+                )
+            controller.update(true, ConnectionPhase.CONNECTED, true)
+            assertEquals(1, failures.size)
+            assertFalse(lock.isHeld)
+
+            controller.update(true, ConnectionPhase.CONNECTED, true)
+            assertTrue(lock.isHeld)
+            controller.close()
+            assertFalse(lock.isHeld)
+        }
+
     private class FakeLock : SessionCpuLock {
         override var isHeld = false
         var acquisitions = 0
         var lastLease = 0L
         var expireOnRelease = false
+        var failNextAcquire = false
 
         override fun acquire(timeoutMs: Long) {
+            if (failNextAcquire) {
+                failNextAcquire = false
+                throw IllegalStateException("fixture wake lock failure")
+            }
             isHeld = true
             acquisitions++
             lastLease = timeoutMs

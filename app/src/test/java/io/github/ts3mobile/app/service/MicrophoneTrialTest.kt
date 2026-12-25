@@ -151,6 +151,29 @@ class MicrophoneTrialTest {
             assertEquals(MicrophoneTrialPhase.IDLE, trial.state.value.phase)
         }
 
+    @Test fun startDuringAsyncStartRetainsLatestSettingsWithoutDroppingRequest() =
+        runTest {
+            val captureDispatcher = StandardTestDispatcher(testScheduler)
+            var createdCount = 0
+            val source = SampleSource()
+            val trial =
+                MicrophoneTrial(backgroundScope, captureDispatcher) {
+                    createdCount++
+                    source
+                }
+            val first = MicrophoneSettings(volumePercent = 110, gateThresholdDb = -35)
+            val latest = MicrophoneSettings(volumePercent = 145, gateThresholdDb = -28)
+            trial.start(first)
+            trial.start(latest)
+            runCurrent()
+
+            assertEquals(1, createdCount)
+            assertEquals(MicrophoneTrialPhase.RUNNING, trial.state.value.phase)
+            assertEquals(latest, source.settings)
+            assertTrue(trial.stopAndAwait())
+            assertTrue(trial.isInputReleased)
+        }
+
     @Test fun cancellingAsyncStartBeforeDispatcherRunsReleasesInputAndAllowsRestart() =
         runTest {
             val captureDispatcher = StandardTestDispatcher(testScheduler)

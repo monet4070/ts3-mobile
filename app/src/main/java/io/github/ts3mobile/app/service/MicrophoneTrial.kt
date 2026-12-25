@@ -83,6 +83,7 @@ internal class MicrophoneTrial(
     private var inStartCriticalSection = false
     private var pendingStop: CompletableDeferred<Boolean>? = null
     private var pendingStopResult = MicrophoneTrialPhase.IDLE
+    private var pendingStartSettings: MicrophoneSettings? = null
 
     @Volatile private var source: MicrophoneTrialSource? = null
 
@@ -147,7 +148,12 @@ internal class MicrophoneTrial(
         val token =
             synchronized(lifecycleLock) {
                 if (mutableState.value.phase == MicrophoneTrialPhase.RUNNING) return
-                if (source != null || startingToken != null || pendingStop?.isCompleted == false) {
+                if (startingToken != null && source == null && pendingStop?.isCompleted != false) {
+                    // Preserve the newest request instead of cancelling an in-flight open and dropping it.
+                    pendingStartSettings = settings
+                    return
+                }
+                if (source != null || pendingStop?.isCompleted == false) {
                     shouldStopExisting = true
                     0L
                 } else {
@@ -207,6 +213,7 @@ internal class MicrophoneTrial(
                     return@withLock
                 }
                 created.start(settings)
+                var deferredSettings: MicrophoneSettings? = null
                 val committed =
                     synchronized(lifecycleLock) {
                         if (token != generation) {
@@ -214,10 +221,16 @@ internal class MicrophoneTrial(
                         } else {
                             source = created
                             mutableState.value = MicrophoneTrialState(MicrophoneTrialPhase.RUNNING)
+                            deferredSettings = pendingStartSettings
+                            pendingStartSettings = null
                             true
                         }
                     }
-                if (!committed) {
+                if (committed) {
+                    deferredSettings?.let { latest ->
+                        runCatching { created.reconfigure(latest) }
+                    }
+                } else {
                     runCatching { created.requestStop() }
                     closeOrRetain(created)
                 }
@@ -245,6 +258,7 @@ internal class MicrophoneTrial(
             synchronized(lifecycleLock) {
                 if (token == generation) {
                     generation++
+                    pendingStartSettings = null
                     mutableState.value = MicrophoneTrialState(MicrophoneTrialPhase.FAILED)
                 }
             }
@@ -336,6 +350,7 @@ internal class MicrophoneTrial(
                     return@synchronized existing
                 }
                 stopGeneration = ++generation
+                pendingStartSettings = null
                 pendingStopResult = result
                 previousStartJob = observer
                 observer = null

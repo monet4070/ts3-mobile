@@ -33,10 +33,17 @@ internal sealed class FileReply<Value> {
     }
 }
 
-internal class Ts3jChannelFileReplies {
+internal class Ts3jChannelFileReplies(
+    private val clockNanos: () -> Long = System::nanoTime,
+) {
+    private data class ListingKey(
+        val channelId: Int,
+        val directory: String,
+    )
+
     private var active: FileReply<*>? = null
     private var retired = false
-    private var listUncertain = false
+    private val uncertainListings = mutableMapOf<ListingKey, Long>()
     private var nextId = 1
 
     @Synchronized
@@ -45,7 +52,12 @@ internal class Ts3jChannelFileReplies {
         directory: String,
     ): FileReply.Listing {
         checkIdle()
-        if (listUncertain) throw FileReplyFailure(ChannelFileFailure.RECONNECT_REQUIRED)
+        val key = listingKey(channelId, directory)
+        val uncertainUntil = uncertainListings[key]
+        if (uncertainUntil != null) {
+            if (clockNanos() < uncertainUntil) throw FileReplyFailure(ChannelFileFailure.RECONNECT_REQUIRED)
+            uncertainListings.remove(key)
+        }
         return FileReply.Listing(channelId, directory).also { active = it }
     }
 
@@ -70,7 +82,14 @@ internal class Ts3jChannelFileReplies {
     ) {
         if (reply is FileReply.Upload) reply.offer?.key?.fill(0)
         if (active !== reply) return
-        if (reply is FileReply.Listing && listMayHaveOutstandingEvents) listUncertain = true
+        if (reply is FileReply.Listing) {
+            val key = listingKey(reply.channelId, reply.directory)
+            if (listMayHaveOutstandingEvents) {
+                uncertainListings[key] = clockNanos() + STALE_LIST_DRAIN_NANOS
+            } else {
+                uncertainListings.remove(key)
+            }
+        }
         active = null
     }
 
@@ -103,9 +122,13 @@ internal class Ts3jChannelFileReplies {
     @Synchronized
     fun close() {
         retired = true
+        uncertainListings.clear()
         active?.fail(ChannelFileFailure.SESSION_CHANGED)
         active = null
     }
+
+    private fun listingKey(channelId: Int, directory: String): ListingKey =
+        ListingKey(channelId, if (directory.length > 1) directory.trimEnd('/') else directory)
 
     private fun checkIdle() {
         if (retired) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
@@ -188,6 +211,7 @@ internal class Ts3jChannelFileReplies {
 
     private companion object {
         const val MAX_DIRECTORY_ENTRIES = 512
+        const val STALE_LIST_DRAIN_NANOS = 5_000_000_000L
     }
 }
 

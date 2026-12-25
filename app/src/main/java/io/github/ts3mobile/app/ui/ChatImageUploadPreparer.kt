@@ -42,6 +42,16 @@ private const val MAX_CHAT_IMAGE_EDGE_PX = 2_048
 private const val MAX_CHAT_IMAGE_PREVIEW_EDGE_PX = 720
 private val chatImageRandom = SecureRandom()
 
+internal fun chatImageSampleSize(
+    width: Int,
+    height: Int,
+): Int {
+    if (width <= 0 || height <= 0) return 1
+    var sampleSize = 1
+    while (maxOf(width, height) / sampleSize > MAX_CHAT_IMAGE_EDGE_PX) sampleSize *= 2
+    return sampleSize
+}
+
 internal fun generateChatImageFileName(
     nowMs: Long = System.currentTimeMillis(),
     suffix: String = randomChatImageSuffix(),
@@ -92,12 +102,18 @@ internal fun prepareChatImageFromUri(
                     )
                 }
             }
+        } catch (_: OutOfMemoryError) {
+            return null
         } catch (_: Exception) {
             return null
         }
 
     return try {
-        encodeAndStageChatImage(decoded, cacheDirectory, generateChatImageFileName(nowMs, suffix))
+        try {
+            encodeAndStageChatImage(decoded, cacheDirectory, generateChatImageFileName(nowMs, suffix))
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     } finally {
         if (!decoded.isRecycled) decoded.recycle()
     }
@@ -117,14 +133,17 @@ internal fun prepareChatImage(
     if (width <= 0 || height <= 0 || width.toLong() * height.toLong() > MAX_CHAT_IMAGE_SOURCE_PIXELS) return null
 
     val orientation = open()?.use(::readImageExifOrientation) ?: ExifInterface.ORIENTATION_NORMAL
-    var sampleSize = 1
-    while (maxOf(width, height) / sampleSize > MAX_CHAT_IMAGE_EDGE_PX * 2) sampleSize *= 2
     val decodeOptions =
         BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
+            inSampleSize = chatImageSampleSize(width, height)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-    val decoded = open()?.use { BitmapFactory.decodeStream(it, null, decodeOptions) } ?: return null
+    val decoded =
+        try {
+            open()?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+        } catch (_: OutOfMemoryError) {
+            null
+        } ?: return null
     val oriented =
         try {
             val matrix = imageExifMatrix(orientation)
@@ -135,13 +154,20 @@ internal fun prepareChatImage(
                     decoded.recycle()
                 }
             }
+        } catch (_: OutOfMemoryError) {
+            if (!decoded.isRecycled) decoded.recycle()
+            return null
         } catch (_: Exception) {
             if (!decoded.isRecycled) decoded.recycle()
             return null
         }
 
     return try {
-        encodeAndStageChatImage(oriented, cacheDirectory, generateChatImageFileName(nowMs, suffix))
+        try {
+            encodeAndStageChatImage(oriented, cacheDirectory, generateChatImageFileName(nowMs, suffix))
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     } finally {
         if (!oriented.isRecycled) oriented.recycle()
     }
@@ -159,31 +185,39 @@ private fun encodeAndStageChatImage(
     for (edgeLimit in maxEdges) {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         val scaled = scaleForChatImage(source, edgeLimit)
+        var flattenedRef: Bitmap? = null
         try {
-            val flattened = flattenAlphaForJpeg(scaled)
-            try {
-                for (quality in listOf(86, 78, 68, 58, 48)) {
-                    output.reset()
-                    if (flattened.compress(Bitmap.CompressFormat.JPEG, quality, output) &&
-                        output.size().toLong() in 1..ChannelFiles.MAX_CHAT_IMAGE_UPLOAD_BYTES
-                    ) {
-                        val bytes = output.toByteArray()
-                        val preview = decodeChatThumbnailFromBytes(bytes, MAX_CHAT_IMAGE_PREVIEW_EDGE_PX) ?: return null
-                        val staged = Files.createTempFile(targetDir, "chat-img-", ".jpg")
+            val opaque = flattenAlphaForJpeg(scaled)
+            flattenedRef = opaque
+            if (scaled !== source && scaled !== opaque && !scaled.isRecycled) scaled.recycle()
+            for (quality in listOf(86, 78, 68, 58, 48)) {
+                output.reset()
+                if (opaque.compress(Bitmap.CompressFormat.JPEG, quality, output) &&
+                    output.size().toLong() in 1..ChannelFiles.MAX_CHAT_IMAGE_UPLOAD_BYTES
+                ) {
+                    val bytes = output.toByteArray()
+                    val preview =
                         try {
-                            Files.write(staged, bytes)
-                        } catch (_: Exception) {
-                            Files.deleteIfExists(staged)
-                            preview.recycle()
-                            return null
-                        }
-                        return PreparedChatImage(fileName, staged, bytes.size.toLong(), preview)
+                            decodeChatThumbnailFromBytes(bytes, MAX_CHAT_IMAGE_PREVIEW_EDGE_PX)
+                        } catch (_: OutOfMemoryError) {
+                            null
+                        } ?: return null
+                    val staged = Files.createTempFile(targetDir, "chat-img-", ".jpg")
+                    try {
+                        Files.write(staged, bytes)
+                    } catch (_: Exception) {
+                        Files.deleteIfExists(staged)
+                        preview.recycle()
+                        return null
                     }
+                    return PreparedChatImage(fileName, staged, bytes.size.toLong(), preview)
                 }
-            } finally {
-                if (flattened !== scaled && !flattened.isRecycled) flattened.recycle()
             }
         } finally {
+            val flattened = flattenedRef
+            if (flattened != null && flattened !== scaled && flattened !== source && !flattened.isRecycled) {
+                flattened.recycle()
+            }
             if (scaled !== source && !scaled.isRecycled) scaled.recycle()
         }
     }

@@ -58,6 +58,8 @@ internal class ChatImageSendSession(
                 prepared = unclaimed.getAndSet(null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: OutOfMemoryError) {
+                prepared = null
             } catch (_: Exception) {
                 prepared = null
             } finally {

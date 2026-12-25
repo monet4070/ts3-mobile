@@ -4,15 +4,22 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_AVATAR_THUMBNAIL_PX = 128
 private const val MAX_STORED_AVATARS = 32
@@ -46,6 +53,8 @@ private const val HEX_CHARS = "0123456789abcdef"
 internal class OwnAvatarCache(private val directory: File) {
     private val memoryLock = Any()
     private val memory = LruCache<String, Bitmap>(MEMORY_CACHE_ENTRIES)
+    private val diskMutex = Mutex()
+    private val operationGeneration = AtomicLong(0L)
     private val mutableRevision = MutableStateFlow(0)
     val revision: StateFlow<Int> = mutableRevision.asStateFlow()
 
@@ -68,15 +77,23 @@ internal class OwnAvatarCache(private val directory: File) {
             memory.get(key)?.takeIf { !it.isRecycled }?.let { return it }
         }
         return withContext(Dispatchers.IO) {
-            val file = avatarFile(key)
-            if (!file.isFile) return@withContext null
-            val decoded = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
-            if (decoded == null) {
-                runCatching { file.delete() }
-                return@withContext null
+            diskMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                val operation = operationGeneration.get()
+                val file = avatarFile(key)
+                if (!file.isFile) return@withLock null
+                val decoded = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
+                if (decoded == null) {
+                    runCatching { file.delete() }
+                    return@withLock null
+                }
+                if (operationGeneration.get() != operation) {
+                    decoded.recycle()
+                    return@withLock null
+                }
+                synchronized(memoryLock) { memory.put(key, decoded) }
+                decoded
             }
-            synchronized(memoryLock) { memory.put(key, decoded) }
-            decoded
         }
     }
 
@@ -89,26 +106,48 @@ internal class OwnAvatarCache(private val directory: File) {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
         val key = ownAvatarCacheKey(host, port, identityProfileId) ?: return
         val thumbnail = scaleThumbnail(bitmap)
-        val written =
-            withContext(Dispatchers.IO) {
-                if (!directory.exists() && !directory.mkdirs()) return@withContext false
-                val target = avatarFile(key)
-                val temp = File(directory, "$key.png.tmp")
-                val ok =
-                    runCatching {
-                        FileOutputStream(temp).use { out ->
-                            check(thumbnail.compress(Bitmap.CompressFormat.PNG, 100, out))
+        val operation = operationGeneration.incrementAndGet()
+        var written = false
+        try {
+            written =
+                withContext(Dispatchers.IO) {
+                    diskMutex.withLock {
+                        currentCoroutineContext().ensureActive()
+                        if (operationGeneration.get() != operation) return@withLock false
+                        if (!directory.exists() && !directory.mkdirs()) return@withLock false
+                        val target = avatarFile(key)
+                        val tempPath = Files.createTempFile(directory.toPath(), "$key-", ".tmp")
+                        var moved = false
+                        try {
+                            FileOutputStream(tempPath.toFile()).use { out ->
+                                check(thumbnail.compress(Bitmap.CompressFormat.PNG, 100, out))
+                            }
+                            currentCoroutineContext().ensureActive()
+                            if (operationGeneration.get() != operation) return@withLock false
+                            try {
+                                Files.move(
+                                    tempPath,
+                                    target.toPath(),
+                                    StandardCopyOption.ATOMIC_MOVE,
+                                    StandardCopyOption.REPLACE_EXISTING,
+                                )
+                            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                                Files.move(tempPath, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                            }
+                            moved = true
+                            trimOverflow()
+                            true
+                        } finally {
+                            if (!moved) runCatching { Files.deleteIfExists(tempPath) }
                         }
-                        if (target.exists()) target.delete()
-                        check(temp.renameTo(target))
-                        trimOverflow()
-                    }.isSuccess
-                if (!ok) runCatching { temp.delete() }
-                ok
+                    }
+                }
+            if (written) {
+                synchronized(memoryLock) { memory.put(key, thumbnail) }
+                mutableRevision.update { it + 1 }
             }
-        if (written) {
-            synchronized(memoryLock) { memory.put(key, thumbnail) }
-            mutableRevision.update { it + 1 }
+        } finally {
+            if (!written && thumbnail !== bitmap && !thumbnail.isRecycled) thumbnail.recycle()
         }
     }
 
@@ -118,11 +157,17 @@ internal class OwnAvatarCache(private val directory: File) {
         identityProfileId: String?,
     ) {
         val key = ownAvatarCacheKey(host, port, identityProfileId) ?: return
+        operationGeneration.incrementAndGet()
         val existedInMemory = synchronized(memoryLock) { memory.remove(key) != null }
         val existedOnDisk =
             withContext(Dispatchers.IO) {
-                val file = avatarFile(key)
-                file.exists() && runCatching { file.delete() }.getOrDefault(false)
+                diskMutex.withLock {
+                    val file = avatarFile(key)
+                    val tempPrefix = "$key-"
+                    directory.listFiles { entry -> entry.isFile && entry.name.startsWith(tempPrefix) }
+                        ?.forEach { runCatching { it.delete() } }
+                    file.exists() && runCatching { file.delete() }.getOrDefault(false)
+                }
             }
         if (existedInMemory || existedOnDisk) {
             mutableRevision.update { it + 1 }
