@@ -130,6 +130,7 @@ internal class UiFixture(connected: Boolean = false) {
         revealReady: Boolean = true,
         showInvite: Boolean = false,
         onSetTalkPowerRequest: (suspend (Boolean, String) -> io.github.ts3mobile.protocol.ControlOutcome)? = null,
+        onResetConnectionMemory: () -> Unit = {},
     ) {
         val keyboard = LocalSoftwareKeyboardController.current
         val base = LocalContext.current
@@ -169,6 +170,7 @@ internal class UiFixture(connected: Boolean = false) {
                     },
                     onOpenBookmarkBackup = onOpenBookmarkBackup,
                     onSetTalkPowerRequest = onSetTalkPowerRequest,
+                    onResetConnectionMemory = onResetConnectionMemory,
                     openChannelFiles = openChannelFiles,
                     onCheckUpdates = { updateChecks++ },
                     onShareServerInvite = onShareServerInvite,

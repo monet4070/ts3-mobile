@@ -114,6 +114,10 @@
     <string name="playback_failed">Audio playback stopped. Try changing the audio output or reconnecting.</string>
     <string name="action_more">More options</string>
     <string name="connection_memory_failed">Could not save or restore connection details securely. Re-enter them if needed; connection is still available.</string>
+    <string name="connection_memory_reset_action">Reset saved connection details</string>
+    <string name="connection_memory_reset_confirm_title">Reset saved connection details?</string>
+    <string name="connection_memory_reset_confirm_body">The unreadable saved connection record will be removed from this device. Your current form entries can then be saved again.</string>
+    <string name="connection_memory_reset_confirm">Reset</string>
     <string name="app_name" translatable="false">TS3 Mobile</string>
 
     <!-- Foreground service notification -->

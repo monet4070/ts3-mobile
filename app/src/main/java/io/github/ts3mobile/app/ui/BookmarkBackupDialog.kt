@@ -60,7 +60,7 @@ internal fun BookmarkBackupDialog(
             },
         )
     }
-    var includePasswords by rememberSaveable { mutableStateOf(true) }
+    var includePasswords by rememberSaveable { mutableStateOf(false) }
     var exportPassphrase by remember { mutableStateOf("") }
     var exportConfirm by remember { mutableStateOf("") }
     var importPassphrase by remember { mutableStateOf("") }

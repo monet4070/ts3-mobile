@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     override val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -395,7 +396,9 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
     }
 
     override fun onDestroy() {
-        connectedPtt?.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED)
+        runIsolatedTeardown("connected PTT disarm") {
+            connectedPtt?.disarm(FloatingPttEventReason.SESSION_OR_CHANNEL_CHANGED)
+        }
         destroyed = true
         notifications.suspendUpdates()
         // A queued exit teardown must not touch a destroyed service.
@@ -403,37 +406,49 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
         // Destruction's asynchronous capture release outlives coordinator.close(). Keep
         // process ownership until the final Android audio/notification cleanup completes.
         val teardownOwner = identities.gate.beginConnection()
-        audioFeedback.close()
-        audioPlayer.close()
-        connectionCoordinator.close()
-        backgroundRuntime.close()
-        audioDiagnostics?.close()
-        audioDeviceReadout.close()
+        runIsolatedTeardown("audio feedback") { audioFeedback.close() }
+        runIsolatedTeardown("audio player") { audioPlayer.close() }
+        runIsolatedTeardown("connection coordinator") { connectionCoordinator.close() }
+        runIsolatedTeardown("background runtime") { backgroundRuntime.close() }
+        runIsolatedTeardown("audio diagnostics") { audioDiagnostics?.close() }
+        runIsolatedTeardown("audio device readout") { audioDeviceReadout.close() }
         // A pending installation is bound to this service: waiters must fail instead of hanging.
-        audioDiagnosticsAttachment.failIfPending()
-        networkMonitor.close()
-        sessionDiagnostics.close()
-        sessionControls.close()
-        channelActions.close()
-        moderationActions.close()
-        clearQuickTile()
-        requestQuickTileRefresh()
-        pokeAlerts.close()
-        privateMessageAlerts.close()
-        microphonePreferences.close()
-        microphoneTrial.stop()
-        microphoneController.closeAfterRelease {
-            audioPlayer.closeAfterRelease {
-                mainHandler.post {
-                    try {
-                        audioRouter.close()
-                        notifications.stop()
-                    } finally {
-                        teardownOwner?.let(identities.gate::finishConnection)
+        runIsolatedTeardown("audio diagnostics attachment") { audioDiagnosticsAttachment.failIfPending() }
+        runIsolatedTeardown("network monitor") { networkMonitor.close() }
+        runIsolatedTeardown("session diagnostics") { sessionDiagnostics.close() }
+        runIsolatedTeardown("session controls") { sessionControls.close() }
+        runIsolatedTeardown("channel actions") { channelActions.close() }
+        runIsolatedTeardown("moderation actions") { moderationActions.close() }
+        runIsolatedTeardown("quick tile") { clearQuickTile() }
+        runIsolatedTeardown("quick tile refresh") { requestQuickTileRefresh() }
+        runIsolatedTeardown("poke alerts") { pokeAlerts.close() }
+        runIsolatedTeardown("private message alerts") { privateMessageAlerts.close() }
+        runIsolatedTeardown("microphone preferences") { microphonePreferences.close() }
+        runIsolatedTeardown("microphone trial") { microphoneTrial.stop() }
+        val finalCleanupPosted = AtomicBoolean(false)
+        val postFinalCleanup = {
+            if (finalCleanupPosted.compareAndSet(false, true)) {
+                runIsolatedTeardown("final cleanup post") {
+                    mainHandler.post {
+                        runIsolatedTeardown("audio router") { audioRouter.close() }
+                        runIsolatedTeardown("notifications") { notifications.stop() }
+                        runIsolatedTeardown("identity lease") { teardownOwner?.let(identities.gate::finishConnection) }
                     }
                 }
             }
         }
+        val closeAudioPlayer = {
+            val started =
+                runIsolatedTeardown("audio player release") {
+                    audioPlayer.closeAfterRelease { postFinalCleanup() }
+                }
+            if (!started) postFinalCleanup()
+        }
+        val microphoneReleaseStarted =
+            runIsolatedTeardown("microphone release") {
+                microphoneController.closeAfterRelease { closeAudioPlayer() }
+            }
+        if (!microphoneReleaseStarted) closeAudioPlayer()
         sessionSpeakers.clear()
         serviceScope.cancel()
         super.onDestroy()

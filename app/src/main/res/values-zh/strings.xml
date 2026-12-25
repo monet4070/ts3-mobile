@@ -114,6 +114,10 @@
     <string name="playback_failed">音频播放已停止。请尝试切换音频输出或重新连接。</string>
     <string name="action_more">更多选项</string>
     <string name="connection_memory_failed">无法安全保存或恢复连接信息，请按需重新填写；仍可继续连接。</string>
+    <string name="connection_memory_reset_action">重置已保存的连接信息</string>
+    <string name="connection_memory_reset_confirm_title">重置已保存的连接信息？</string>
+    <string name="connection_memory_reset_confirm_body">将从此设备移除无法读取的已保存连接记录，之后可以重新保存当前表单内容。</string>
+    <string name="connection_memory_reset_confirm">重置</string>
     <!-- 前台服务通知 -->
     <string name="notification_channel_name">TeamSpeak 连接</string>
     <string name="notification_connecting">正在连接 %1$s</string>

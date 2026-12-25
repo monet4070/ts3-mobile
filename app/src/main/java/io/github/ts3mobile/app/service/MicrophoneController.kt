@@ -12,10 +12,13 @@ import io.github.ts3mobile.audio.opus.MicrophoneSettings
 import io.github.ts3mobile.audio.opus.OpusMicrophoneCapture
 import io.github.ts3mobile.protocol.Ts3SessionClient
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -381,11 +384,26 @@ internal class MicrophoneController(
         floating.disarm()
         voiceSource.disable()
         microphone.requestStop()
+        val releaseFinished = CompletableDeferred<Unit>()
         scope.launch(NonCancellable + captureDispatcher) {
-            transmitMutex.withLock {
-                stopSafely()
-                if (microphone.isReleased) afterRelease.getAndSet(null)?.invoke()
+            try {
+                var attempt = 0
+                while (attempt < RELEASE_RETRY_LIMIT && !microphone.isReleased) {
+                    if (attempt > 0) delay(RELEASE_RETRY_DELAY_MS)
+                    attempt++
+                    transmitMutex.withLock {
+                        if (!microphone.isReleased) stopSafely()
+                    }
+                }
+                // Complete service cleanup once retries finish, even if capture resources stay owned.
+                afterRelease.getAndSet(null)?.invoke()
+            } finally {
+                releaseFinished.complete(Unit)
             }
+        }
+        scope.launch(NonCancellable + captureDispatcher) {
+            val finished = withTimeoutOrNull(RELEASE_WATCHDOG_MS) { releaseFinished.await() } != null
+            if (!finished) afterRelease.getAndSet(null)?.invoke()
         }
     }
 
@@ -434,5 +452,11 @@ internal class MicrophoneController(
                 if (microphone.generation == failedGeneration) stopSafely()
             }
         }
+    }
+
+    private companion object {
+        const val RELEASE_RETRY_LIMIT = 3
+        const val RELEASE_RETRY_DELAY_MS = 120L
+        const val RELEASE_WATCHDOG_MS = 2_000L
     }
 }

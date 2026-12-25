@@ -292,6 +292,7 @@ class MainActivity : ComponentActivity() {
                         serviceState = serviceState,
                         onHostChanged = viewModel::setHost,
                         onClearIdentityProfile = viewModel::clearIdentityProfile,
+                        onResetConnectionMemory = viewModel::resetSavedConnectionMemory,
                         onPortChanged = viewModel::setPort,
                         onNicknameChanged = viewModel::setNickname,
                         onPasswordChanged = viewModel::setPassword,

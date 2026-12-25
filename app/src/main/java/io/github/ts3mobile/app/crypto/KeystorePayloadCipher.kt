@@ -10,6 +10,21 @@ internal class KeystorePayloadCipher(private val keys: PayloadKeyAccess) {
     fun encrypt(plaintext: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, keys.getOrCreateKeyForNewData())
+        return encode(cipher, plaintext)
+    }
+
+    /** Re-encrypts existing ciphertext without generating a replacement key if the original key is unavailable. */
+    fun encryptForExistingData(plaintext: ByteArray): String {
+        val key = keys.findKeyForDecryption() ?: throw MissingLocalCipherKey()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return encode(cipher, plaintext)
+    }
+
+    private fun encode(
+        cipher: Cipher,
+        plaintext: ByteArray,
+    ): String {
         val encoder = Base64.getEncoder()
         return listOf("v1", encoder.encodeToString(cipher.iv), encoder.encodeToString(cipher.doFinal(plaintext))).joinToString(":")
     }

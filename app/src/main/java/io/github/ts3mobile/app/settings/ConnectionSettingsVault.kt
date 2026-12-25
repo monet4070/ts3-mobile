@@ -13,18 +13,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 // The delegate owns one serialized DataStore per process; all form fields are ciphertext.
+private val connectionSettingsReset = ConfirmedPreferencesReset("connection form")
 private val Context.connectionSettingsDataStore by preferencesDataStore(
     name = "ts3_connection_settings",
-    corruptionHandler = resetCorruptPreferences("connection form"),
+    corruptionHandler = connectionSettingsReset.handler,
 )
 
 class ConnectionSettingsVault internal constructor(
     private val store: DataStore<Preferences>,
     private val cipher: KeystorePayloadCipher,
+    private val reset: ConfirmedPreferencesReset? = null,
 ) {
     constructor(context: Context) : this(
         context.applicationContext.connectionSettingsDataStore,
         KeystorePayloadCipher(AndroidKeystoreKeys("ts3_mobile_connection_settings_v1")),
+        connectionSettingsReset,
     )
 
     suspend fun read(): RememberedConnection? =
@@ -36,13 +39,28 @@ class ConnectionSettingsVault internal constructor(
     suspend fun write(value: RememberedConnection) =
         withContext(Dispatchers.IO) {
             store.edit { preferences ->
-                preferences[payloadKey] = cipher.encrypt(RememberedConnectionCodec.encode(value))
+                val plaintext = RememberedConnectionCodec.encode(value)
+                try {
+                    preferences[payloadKey] =
+                        if (preferences[payloadKey] != null) {
+                            cipher.encryptForExistingData(plaintext)
+                        } else {
+                            cipher.encrypt(plaintext)
+                        }
+                } finally {
+                    plaintext.fill(0)
+                }
             }
             Unit
         }
 
     internal suspend fun clear() {
-        store.edit { it.remove(payloadKey) }
+        val handler = reset
+        if (handler != null) {
+            handler.clear(store, payloadKey)
+        } else {
+            store.edit { it.remove(payloadKey) }
+        }
     }
 
     private companion object {
