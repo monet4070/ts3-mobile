@@ -1,0 +1,30 @@
+[package]
+name = "ts3-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "ts3_ffi"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+ts3-crypto.workspace = true
+ts3-session.workspace = true
+ts3-wire.workspace = true
+uniffi = { workspace = true, features = ["tokio"] }
+
+[dev-dependencies]
+base64.workspace = true

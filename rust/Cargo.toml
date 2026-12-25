@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ts3-crypto",
+    "crates/ts3-wire",
+    "crates/ts3-session",
+    "crates/ts3-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.91"
+
+[workspace.dependencies]
+aes = "0.8"
+base64 = "0.22"
+curve25519-dalek = { version = "5.1", default-features = false, features = ["alloc", "digest"] }
+eax = "0.5"
+md-5 = "0.10"
+num-bigint = "0.4"
+p256 = { version = "0.14", features = ["ecdh", "ecdsa", "arithmetic"] }
+rand = "0.8"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "fs"] }
+uniffi = { version = "0.33", features = ["tokio"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
+ts3-crypto = { path = "crates/ts3-crypto" }
+ts3-wire = { path = "crates/ts3-wire" }
+ts3-session = { path = "crates/ts3-session" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

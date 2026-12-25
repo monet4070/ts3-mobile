@@ -16,3 +16,9 @@ captures/
 .DS_Store
 __pycache__/
 *.py[cod]
+rust/target/
+ios/.build/
+ios/.build-artifacts/
+ios/.swiftpm/
+ios/Sources/Ts3CoreBindings/ts3_ffi.swift
+xcuserdata/

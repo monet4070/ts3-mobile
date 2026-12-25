@@ -1,0 +1,16 @@
+[package]
+name = "ts3-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+md-5.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+ts3-crypto.workspace = true
+ts3-wire.workspace = true
+zeroize.workspace = true
+rand.workspace = true
