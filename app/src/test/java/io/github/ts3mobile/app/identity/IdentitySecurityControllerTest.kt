@@ -142,6 +142,7 @@ class IdentitySecurityControllerTest {
             repo.gate.finishConnection(lease)
             assertEquals(IdentityUseState.IDLE, repo.gate.state.value)
         }
+
     @Test fun staleProgressAfterCancelCannotRestoreRunningState() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -302,5 +303,4 @@ class IdentitySecurityControllerTest {
             assertEquals(IdentitySecurityStatus.PARTIAL_SAVED, controller.state.value.status)
             assertEquals(partial.summary, fixture.storage.snapshot().active)
         }
-
 }

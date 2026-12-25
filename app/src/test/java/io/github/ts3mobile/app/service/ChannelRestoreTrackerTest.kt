@@ -55,6 +55,7 @@ class ChannelRestoreTrackerTest {
         tracker.reset()
         assertNull(tracker.targetToRestore(currentChannelId = 4))
     }
+
     @Test
     fun lateArrivalUsesPasswordFromTimedOutTarget() {
         val tracker = ChannelRestoreTracker()
@@ -83,5 +84,4 @@ class ChannelRestoreTrackerTest {
         tracker.rememberSnapshot(11)
         assertNull(tracker.targetToRestore(currentChannelId = 1))
     }
-
 }
