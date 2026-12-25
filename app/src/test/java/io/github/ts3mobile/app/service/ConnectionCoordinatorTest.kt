@@ -2201,17 +2201,18 @@ class ConnectionCoordinatorTest {
         assertEquals(UserMessage.HandoffIdentityWait(RECOMMENDED_RETRY_WAIT_SECONDS), host.state.value.statusMessage)
         assertEquals(2, host.session.connectCalls)
 
-        host.session.connectAction = { throw IOException("temporary network reset") }
+        val retryTimes = mutableListOf<Long>()
+        host.session.connectAction = {
+            retryTimes += host.testScope.testScheduler.currentTime
+            if (retryTimes.size == 1) {
+                throw IOException("temporary network reset")
+            }
+        }
         advance(RECOMMENDED_RETRY_WAIT_SECONDS * 1_000L)
         host.advance()
-        assertEquals(3, host.session.connectCalls)
-        assertEquals(ConnectionPhase.RECONNECTING, host.state.value.status.phase)
-        assertTrue(host.state.value.status.retryable)
-
-        host.session.connectAction = {}
-        advance(10L)
-        host.advance()
         assertEquals(4, host.session.connectCalls)
+        assertEquals(2, retryTimes.size)
+        assertEquals(10L, retryTimes[1] - retryTimes[0])
         assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
     }
 

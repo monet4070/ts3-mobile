@@ -74,14 +74,17 @@ class ChannelRestoreTrackerTest {
         val tracker = ChannelRestoreTracker()
         tracker.rememberUnconfirmedTarget(ChannelRestoreTarget(7, "late-secret"))
         tracker.rememberManualJoin(9, "new-secret")
+        assertEquals("new-secret", tracker.passwordForCurrentVisit(9))
 
         tracker.rememberSnapshot(7)
         assertEquals("", tracker.passwordForCurrentVisit(7))
-        assertEquals("new-secret", tracker.passwordForCurrentVisit(9))
+        assertEquals("", tracker.passwordForCurrentVisit(9))
+        assertEquals(ChannelRestoreTarget(7, ""), tracker.targetToRestore(currentChannelId = 1))
 
         tracker.rememberUnconfirmedTarget(ChannelRestoreTarget(11, "old-secret"))
         tracker.reset()
         tracker.rememberSnapshot(11)
-        assertNull(tracker.targetToRestore(currentChannelId = 1))
+        assertEquals("", tracker.passwordForCurrentVisit(11))
+        assertEquals(ChannelRestoreTarget(11, ""), tracker.targetToRestore(currentChannelId = 1))
     }
 }
