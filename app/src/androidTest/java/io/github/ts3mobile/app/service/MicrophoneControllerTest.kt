@@ -494,6 +494,32 @@ class MicrophoneControllerTest {
             assertFalse(fixture.foreground.last())
         }
 
+    @Test fun reconcileCannotRestartCaptureAfterAPendingStopWhenStateIsStillConnected() =
+        Fixture(Dispatchers.IO).use { fixture ->
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.CONTINUOUS)
+            assertTrue(fixture.capture.started.await(3, TimeUnit.SECONDS))
+            val stopEntered = CountDownLatch(1)
+            val stopRelease = CountDownLatch(1)
+            fixture.capture.stopEntered = stopEntered
+            fixture.capture.stopRelease = stopRelease
+            val stopping = Thread { runBlocking { fixture.controller.stopSerialized() } }.apply { start() }
+            try {
+                assertTrue(stopEntered.await(3, TimeUnit.SECONDS))
+                fixture.controller.stopImmediately()
+                fixture.controller.reconcile()
+            } finally {
+                stopRelease.countDown()
+            }
+            stopping.join(3_000)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (fixture.capture.isCapturing && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+            }
+            assertEquals(1, fixture.capture.starts)
+            assertFalse(fixture.capture.isCapturing)
+        }
+
     @Test fun reconcileContainsFailureToReleaseTheRecorder() =
         Fixture().use { fixture ->
             fixture.controller.setAppVisible(true)

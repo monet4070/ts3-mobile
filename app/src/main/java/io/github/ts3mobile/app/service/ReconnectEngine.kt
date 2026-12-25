@@ -149,7 +149,10 @@ internal class ReconnectEngine(
                         if (!publish(epoch, UserMessage.HandoffIdentityWait(RECOMMENDED_RETRY_WAIT_SECONDS))) return
                         delay(RECOMMENDED_RETRY_WAIT_SECONDS * 1_000L)
                         handoffRetryUsed = true
-                    } else if (!result.retryable || handoffRetryUsed) {
+                    } else if (
+                        !result.retryable ||
+                        (handoffRetryUsed && result.status.category == ConnectionFailureCategory.CLONES_LIMIT)
+                    ) {
                         delegate.finishTerminalFailure(result.status, epoch, result.message)
                         return
                     } else if (!delegate.suspendAudioForReconnect(epoch)) {

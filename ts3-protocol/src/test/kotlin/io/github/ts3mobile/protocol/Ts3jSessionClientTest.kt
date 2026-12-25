@@ -14,6 +14,7 @@ import com.github.manevolent.ts3j.protocol.ProtocolRole
 import com.github.manevolent.ts3j.protocol.packet.PacketBody0Voice
 import com.github.manevolent.ts3j.protocol.packet.PacketBody1VoiceWhisper
 import com.github.manevolent.ts3j.protocol.packet.statistics.PacketStatistics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,6 +34,180 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class Ts3jSessionClientTest {
+    @Test
+    fun serverDisconnectPublishesStatusBeforeTheEmptySnapshot() {
+        val socket = FakeSocket()
+        val recorder = RecordingListener()
+        val order = mutableListOf<String>()
+        val listener =
+            object : Ts3SessionListener by recorder {
+                override fun onStatusChanged(status: ConnectionStatus) {
+                    order += "status:${status.phase}"
+                    recorder.onStatusChanged(status)
+                }
+
+                override fun onSnapshotChanged(snapshot: SessionSnapshot) {
+                    order += "snapshot:${snapshot.currentChannelId}"
+                    recorder.onSnapshotChanged(snapshot)
+                }
+            }
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+        client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        order.clear()
+
+        socket.fireDisconnected(reasonId = 3)
+
+        assertEquals(listOf("status:DISCONNECTED", "snapshot:null"), order)
+        client.close()
+    }
+
+    @Test
+    fun invalidIdentityMaterialEmitsErrorInsteadOfLeavingConnecting() {
+        val created = AtomicInteger()
+        val listener = RecordingListener()
+        val client =
+            Ts3jSessionClient(
+                Ts3jClientSocketFactory {
+                    created.incrementAndGet()
+                    FakeSocket()
+                },
+            )
+
+        assertThrows(InvalidIdentityMaterial::class.java) {
+            client.connect(testConfig(), "not-a-valid-identity", listener)
+        }
+
+        assertEquals(0, created.get())
+        assertEquals(
+            listOf(ConnectionPhase.CONNECTING, ConnectionPhase.ERROR),
+            listener.statuses.map(ConnectionStatus::phase),
+        )
+        assertFalse(listener.statuses.last().retryable)
+        client.close()
+    }
+
+    @Test
+    fun preparationFailureClosesSocketAndReportsError() {
+        val socket =
+            FakeSocket().apply {
+                beforeMicrophoneUpdate = { throw IllegalStateException("fixture microphone binding") }
+            }
+        val listener = RecordingListener()
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+
+        assertThrows(IllegalStateException::class.java) {
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        }
+
+        assertEquals(1, socket.closeCalls)
+        assertEquals(
+            listOf(ConnectionPhase.CONNECTING, ConnectionPhase.ERROR),
+            listener.statuses.map(ConnectionStatus::phase),
+        )
+        client.close()
+    }
+
+    @Test
+    fun closeIsStickyAndRejectsNewConnectionsBeforeCreatingASocket() {
+        val created = AtomicInteger()
+        val client =
+            Ts3jSessionClient(
+                Ts3jClientSocketFactory {
+                    created.incrementAndGet()
+                    FakeSocket()
+                },
+            )
+        client.close()
+        val listener = RecordingListener()
+
+        assertThrows(IllegalStateException::class.java) {
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        }
+
+        assertEquals(0, created.get())
+        assertTrue(listener.statuses.none { it.phase == ConnectionPhase.CONNECTED })
+    }
+
+    @Test
+    fun throwingSnapshotCallbackDoesNotFailConnectOrStopSubsequentSnapshots() {
+        val socket = FakeSocket()
+        val recorder = RecordingListener()
+        var snapshotCalls = 0
+        val listener =
+            object : Ts3SessionListener by recorder {
+                override fun onSnapshotChanged(snapshot: SessionSnapshot) {
+                    snapshotCalls++
+                    if (snapshotCalls == 1) throw IllegalStateException("fixture callback")
+                }
+            }
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+
+        client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        assertEquals(ConnectionPhase.CONNECTED, recorder.statuses.last().phase)
+        assertEquals(0, socket.closeCalls)
+
+        socket.fireClientJoin(clientId = 7, channelId = 10, nickname = "Fixture")
+        assertEquals(2, snapshotCalls)
+        assertTrue(client.transportConnected == true)
+        client.close()
+    }
+
+    @Test
+    fun throwingConnectedStatusCallbackDoesNotTearDownTheSession() {
+        val socket = FakeSocket()
+        val recorder = RecordingListener()
+        var failedConnected = false
+        val listener =
+            object : Ts3SessionListener by recorder {
+                override fun onStatusChanged(status: ConnectionStatus) {
+                    recorder.onStatusChanged(status)
+                    if (status.phase == ConnectionPhase.CONNECTED && !failedConnected) {
+                        failedConnected = true
+                        throw IllegalStateException("fixture status callback")
+                    }
+                }
+            }
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+
+        client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+
+        assertEquals(ConnectionPhase.CONNECTED, recorder.statuses.last().phase)
+        assertEquals(0, socket.closeCalls)
+        assertTrue(client.transportConnected == true)
+        client.close()
+    }
+
+    @Test
+    fun voiceSourceCannotReattachAfterConcurrentBoundedDisconnect() =
+        runBlocking {
+            val socket = FakeSocket()
+            val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+            client.connect(testConfig(), Ts3IdentityCodec.generate(), RecordingListener())
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            socket.beforeMicrophoneUpdate = {
+                entered.countDown()
+                assertTrue(release.await(3, SECONDS))
+            }
+            val source =
+                object : EncodedVoiceSource {
+                    override val isTransmitting = false
+
+                    override fun isReady() = false
+
+                    override fun pollEncodedFrame(): ByteArray? = null
+                }
+            val setter = Thread { client.setVoiceSource(source) }.apply { start() }
+            assertTrue(entered.await(3, SECONDS))
+            val disconnect = async(Dispatchers.IO) { client.disconnectBounded(BUDGET_MS, REASON) {} }
+            release.countDown()
+            setter.join(3_000)
+
+            assertEquals(DisconnectOutcome.SERVER_CONFIRMED, disconnect.await())
+            assertNull(socket.lastMicrophone)
+            client.close()
+        }
+
     @Test fun readinessTimeoutClosesTheSocketWithoutPublishingConnected() {
         val socket = FakeSocket().apply { beforeSubscription = { throw SocketTimeoutException("fixture readiness deadline") } }
         val listener = RecordingListener()
