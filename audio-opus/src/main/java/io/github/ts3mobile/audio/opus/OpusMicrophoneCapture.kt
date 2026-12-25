@@ -156,7 +156,12 @@ class OpusMicrophoneCapture private constructor(
                 val source =
                     captureAudioSource(bluetoothMediaRecognitionExperiment, bluetoothMediaOutput, bluetoothCallInput, preferredDevice?.type)
                 val captureResources = CaptureResources.create(preferredDevice, options.settings, encodeAudio, source)
-                val newControl = MicrophoneCaptureControl(captureGeneration.incrementAndGet(), voiceAvailability::signal)
+                val newControl =
+                    MicrophoneCaptureControl(
+                        generation = captureGeneration.incrementAndGet(),
+                        onTransmissionChanged = voiceAvailability::signal,
+                        preserveSpeechOnRouteReset = { !options.volumeGate },
+                    )
                 val routingListener =
                     AudioRouting.OnRoutingChangedListener { routing ->
                         val device = routing.routedDevice

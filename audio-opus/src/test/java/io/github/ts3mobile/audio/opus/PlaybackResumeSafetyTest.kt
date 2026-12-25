@@ -94,6 +94,105 @@ class PlaybackResumeSafetyTest {
         }
     }
 
+    @Test fun systemRouteLosingConfirmedWiredOrUsbLatchesSafetyMuteBeforeFallback() {
+        val devices =
+            listOf(
+                AudioRouteOption(21, AudioRouteKind.WIRED),
+                AudioRouteOption(22, AudioRouteKind.USB),
+            )
+        for (device in devices) {
+            val platform = RouterTestPlatform(listOf(speaker, device))
+            val changes = mutableListOf<AudioRoutingState>()
+            AudioDeviceRouter(
+                platform,
+                changes::add,
+                hasProtectedPlayback = { true },
+                protectedPlayback = { device.kind to device.id },
+            ).use { router ->
+                router.start()
+                assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
+                changes.clear()
+                platform.change(listOf(speaker))
+                assertTrue(router.state.safetyMuted)
+                assertEquals(AudioRoutingErrorKind.DEVICE_DISCONNECTED, router.state.error?.kind)
+                assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
+                assertTrue(changes.isNotEmpty() && changes.all { it.safetyMuted })
+            }
+        }
+    }
+
+    @Test fun systemRouteRememberingSingleProtectedDeviceMutesWhenItDisappears() {
+        val wired = AudioRouteOption(21, AudioRouteKind.WIRED)
+        val platform = RouterTestPlatform(listOf(speaker, wired))
+        val changes = mutableListOf<AudioRoutingState>()
+        AudioDeviceRouter(platform, changes::add, { true }).use { router ->
+            router.start()
+            assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
+            changes.clear()
+            platform.change(listOf(speaker))
+            assertTrue(router.state.safetyMuted)
+            assertTrue(changes.isNotEmpty() && changes.all { it.safetyMuted })
+        }
+    }
+
+    @Test fun manualMuteWithConfirmedBluetoothUnderSystemRouteLatchesOnNoisyOrRemoval() {
+        for (removeDevice in listOf(false, true)) {
+            val platform = RouterTestPlatform(listOf(speaker, bluetooth))
+            val changes = mutableListOf<AudioRoutingState>()
+            AudioDeviceRouter(platform, changes::add).use { router ->
+                router.start()
+                router.setPlaybackActive(true)
+                router.selectRoute(SYSTEM_AUDIO_ROUTE_ID)
+                assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
+                changes.clear()
+                router.setPlaybackActive(false)
+                if (removeDevice) platform.change(listOf(speaker)) else platform.noisy()
+                assertTrue(router.state.safetyMuted)
+                assertTrue(router.state.error != null)
+                assertTrue(changes.isNotEmpty() && changes.all { it.safetyMuted })
+            }
+        }
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
+        AudioDeviceRouter(
+            platform,
+            {},
+            hasProtectedPlayback = { true },
+            protectedPlayback = { AudioRouteKind.BLUETOOTH to bluetooth.id },
+        ).use { router ->
+            router.start()
+            router.selectRoute(SYSTEM_AUDIO_ROUTE_ID)
+            router.setPlaybackActive(false)
+            platform.noisy()
+            assertTrue(router.state.safetyMuted)
+        }
+    }
+
+    @Test fun systemRouteSpeakerOnlyDoesNotLatchAndConfirmedUnmuteClearsProtection() {
+        val speakerOnly = RouterTestPlatform(listOf(speaker))
+        AudioDeviceRouter(speakerOnly, updates::add).use { router ->
+            router.start()
+            router.setPlaybackActive(true)
+            router.setPlaybackActive(false)
+            speakerOnly.noisy()
+            speakerOnly.changed()
+            assertFalse(router.state.safetyMuted)
+            assertEquals(SYSTEM_AUDIO_ROUTE_ID, router.state.selectedRouteId)
+        }
+        val platform = RouterTestPlatform(listOf(speaker, bluetooth))
+        AudioDeviceRouter(platform, updates::add).use { router ->
+            router.start()
+            router.setPlaybackActive(true)
+            router.selectRoute(SYSTEM_AUDIO_ROUTE_ID)
+            router.setPlaybackActive(false)
+            platform.noisy()
+            assertTrue(router.state.safetyMuted)
+            router.acknowledgeSafetyMute()
+            assertFalse(router.state.safetyMuted)
+            platform.noisy()
+            assertFalse(router.state.safetyMuted)
+        }
+    }
+
     @Test fun repeatedEnumerationFailuresStayMutedAndDoNotExposeExceptionMessages() {
         AudioDeviceRouter(platform, updates::add).use { router ->
             router.start()

@@ -48,6 +48,27 @@ class Ts3jHandshakeRejectionTest {
     }
 
     @Test
+    fun bannedHandshakeReplyIsClassifiedAsBannedAndTerminal() {
+        assertHandshakeRejected(
+            "error id=3329 msg=connection\\sfailed,\\syou\\sare\\sbanned " +
+                "extra_msg=you\\smay\\sretry\\sin\\s542\\sseconds",
+            "connection failed, you are banned",
+            ConnectionFailureCategory.BANNED,
+            errorId = 3329,
+        )
+    }
+
+    @Test
+    fun insufficientIdentitySecurityLevelReplyUsesThe519Code() {
+        assertHandshakeRejected(
+            "error id=519 msg=connection\\sfailed,\\sinsufficient\\sidentity\\ssecurity\\slevel",
+            "connection failed, insufficient identity security level",
+            ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL,
+            errorId = 519,
+        )
+    }
+
+    @Test
     fun missingErrorCodeDoesNotTurnARefusalIntoARetryableFailure() {
         assertHandshakeRejected(
             "error msg=fixture\\srefusal",

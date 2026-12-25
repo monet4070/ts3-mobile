@@ -114,6 +114,10 @@
     <string name="playback_failed">Audio playback stopped. Try changing the audio output or reconnecting.</string>
     <string name="action_more">More options</string>
     <string name="connection_memory_failed">Could not save or restore connection details securely. Re-enter them if needed; connection is still available.</string>
+    <string name="connection_memory_reset_action">Reset saved connection details</string>
+    <string name="connection_memory_reset_confirm_title">Reset saved connection details?</string>
+    <string name="connection_memory_reset_confirm_body">The unreadable saved connection record will be removed from this device. Your current form entries can then be saved again.</string>
+    <string name="connection_memory_reset_confirm">Reset</string>
     <string name="app_name" translatable="false">TS3 Mobile</string>
 
     <!-- Foreground service notification -->
@@ -150,6 +154,7 @@
     <string name="status_reconnecting_attempt">Reconnect attempt %1$d under way</string>
     <string name="status_clones_limit_unavailable">This identity has reached the server\'s connection limit.</string>
     <string name="status_security_level_too_low">This server requires a higher identity security level. Raise your default primary identity\'s security level offline in Settings → Identity and backups, then connect again.</string>
+    <string name="status_banned">This server has banned this identity and refused the connection. The app will not reconnect automatically. Wait until the ban expires or contact the server administrator, then connect again manually.</string>
     <string name="status_clones_limit_explanation">The server reported that this identity reached its connection limit. If you just swiped the app away, its previous connection may still be registered. Another client may also be using the same identity.</string>
     <string name="status_clones_limit_manual_wait">Wait at least %1$d s before tapping “Reconnect”. This app will not retry automatically. The server may require a longer wait; repeated attempts can trigger a temporary block.</string>
     <string name="status_clones_limit_manual_retry">Check whether another client is using this identity and disconnect it if needed. If you just forced the app to close, allow more time for the server to release the old connection, then tap “Reconnect”.</string>

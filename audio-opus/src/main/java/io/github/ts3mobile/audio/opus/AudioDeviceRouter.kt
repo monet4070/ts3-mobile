@@ -8,6 +8,7 @@ class AudioDeviceRouter internal constructor(
     private val platform: AudioRoutePlatform,
     private val onRoutingChanged: (AudioRoutingState) -> Unit,
     private val hasProtectedPlayback: () -> Boolean,
+    private val protectedPlayback: () -> Pair<AudioRouteKind, Int>? = { null },
 ) : AutoCloseable {
     internal constructor(platform: AudioRoutePlatform, onRoutingChanged: (AudioRoutingState) -> Unit) :
         this(platform, onRoutingChanged, { false })
@@ -18,12 +19,22 @@ class AudioDeviceRouter internal constructor(
     constructor(context: Context, onRoutingChanged: (AudioRoutingState) -> Unit, hasProtectedPlayback: () -> Boolean) :
         this(AndroidAudioRoutePlatform(context), onRoutingChanged, hasProtectedPlayback)
 
+    constructor(
+        context: Context,
+        onRoutingChanged: (AudioRoutingState) -> Unit,
+        hasProtectedPlayback: () -> Boolean,
+        protectedPlayback: () -> Pair<AudioRouteKind, Int>?,
+    ) : this(AndroidAudioRoutePlatform(context), onRoutingChanged, hasProtectedPlayback, protectedPlayback)
+
+    private data class PrivateOutput(val kind: AudioRouteKind, val id: Int)
+
     private val lifecycleLock = Any()
     private var started = false
     private var monitoring = false
     private var keepMonitoring = false
     private var pendingOutput: Int? = null
     private var knownBluetoothIds: Set<Int>? = null
+    private var lastPrivateOutput: PrivateOutput? = null
 
     @Volatile private var playbackActive = false
 
@@ -53,6 +64,7 @@ class AudioDeviceRouter internal constructor(
                     error.addSuppressed(cleanup)
                 }
                 knownBluetoothIds = null
+                lastPrivateOutput = null
                 playbackActive = false
                 state = AudioRoutingState.Default
                 throw error
@@ -64,10 +76,12 @@ class AudioDeviceRouter internal constructor(
             if (!monitoring) return
             refreshDevices()
             val routes = state.routes
-            if (routes.none { it.id == routeId }) {
+            val route = routes.firstOrNull { it.id == routeId }
+            if (route == null) {
                 publish(state.copy(routes = routes, error = AudioRoutingError(AudioRoutingErrorKind.DEVICE_UNAVAILABLE)))
                 return
             }
+            rememberSelection(route)
             if (started) {
                 switchRoute(routeId, state, error = null)
             } else {
@@ -128,9 +142,13 @@ class AudioDeviceRouter internal constructor(
 
     private fun onBecomingNoisy() =
         synchronized(lifecycleLock) {
-            if (started && !state.safetyMuted &&
-                (playbackActive && state.selectedRoute.kind == AudioRouteKind.BLUETOOTH || hasProtectedPlayback())
-            ) {
+            val protectedSelected = state.selectedRoute.kind.isProtectedOutput
+            val observedProtected =
+                protectedPlayback()?.takeIf { (kind, id) ->
+                    kind.isProtectedOutput && state.routes.any { it.id == id }
+                } != null
+            val confirmedProtected = lastPrivateOutput != null || observedProtected || hasProtectedPlayback()
+            if (started && !state.safetyMuted && (playbackActive && protectedSelected || confirmedProtected)) {
                 onBluetoothRouteLost()
             }
         }
@@ -173,6 +191,7 @@ class AudioDeviceRouter internal constructor(
                     switchRoute(target.id, state, error = null)
                     if (state.error != null || state.selectedRoute != target || state.switching) return
                 }
+                lastPrivateOutput = target.takeIf { it.kind.isProtectedOutput }?.let { PrivateOutput(it.kind, it.id) }
                 publish(state.copy(safetyMuted = false, error = null))
             }
             if (!state.safetyMuted && !state.switching) onReady()
@@ -201,6 +220,7 @@ class AudioDeviceRouter internal constructor(
             started = false
             pendingOutput = null
             knownBluetoothIds = null
+            lastPrivateOutput = null
             playbackActive = false
             state = AudioRoutingState.Default
             stopMonitoring()
@@ -211,6 +231,7 @@ class AudioDeviceRouter internal constructor(
             if (!started) return
             started = false
             knownBluetoothIds = null
+            lastPrivateOutput = null
             playbackActive = false
             if (keepMonitoring) {
                 try {
@@ -266,6 +287,7 @@ class AudioDeviceRouter internal constructor(
         val stagedOutput = pendingOutput?.takeIf { requested -> routes.any { it.id == requested } }
         if (!started) {
             pendingOutput = stagedOutput
+            if (stagedOutput == null) lastPrivateOutput = null
             publish(AudioRoutingState(routes, stagedOutput ?: SYSTEM_AUDIO_ROUTE_ID, input = updatedInput))
             return
         }
@@ -273,7 +295,16 @@ class AudioDeviceRouter internal constructor(
         val bluetooth = routes.filter { it.kind == AudioRouteKind.BLUETOOTH && !it.bluetoothCall }
         val previousBluetooth = knownBluetoothIds
         knownBluetoothIds = bluetooth.map { it.id }.toSet()
-        val removed = state.selectedRouteId != resolveSelectedRouteId(state.selectedRouteId, routes)
+        val observed =
+            protectedPlayback()
+                ?.takeIf { it.first.isProtectedOutput }
+                ?.let { PrivateOutput(it.first, it.second) }
+        val observedLost = !state.safetyMuted && observed != null && routes.none { it.id == observed.id }
+        val previousPrivateLost =
+            !state.safetyMuted && lastPrivateOutput?.let { previous -> routes.none { it.id == previous.id } } == true
+        val removed =
+            state.selectedRouteId != resolveSelectedRouteId(state.selectedRouteId, routes) ||
+                observedLost || previousPrivateLost
         val newBluetooth = bluetooth.filter { previousBluetooth == null || it.id !in previousBluetooth }
         val selectedBluetooth = bluetooth.firstOrNull { it.id == state.selectedRouteId }
         val automaticBluetooth =
@@ -286,6 +317,29 @@ class AudioDeviceRouter internal constructor(
         val target = stagedOutput ?: selectedCall?.id ?: automaticBluetooth?.id ?: resolveSelectedRouteId(state.selectedRouteId, routes)
         val error = if (removed) AudioRoutingError(AudioRoutingErrorKind.DEVICE_DISCONNECTED) else state.error
         val updated = state.copy(routes = routes, input = updatedInput, safetyMuted = state.safetyMuted || removed, error = error)
+        val selectedTarget = routes.firstOrNull { it.id == target }
+        val targetPrivate =
+            selectedTarget
+                ?.takeIf { it.id != SYSTEM_AUDIO_ROUTE_ID && it.kind.isProtectedOutput }
+                ?.let { PrivateOutput(it.kind, it.id) }
+        val availableObserved = observed?.takeIf { candidate -> routes.any { it.id == candidate.id } }
+        val singleProtectedCandidate =
+            if (availableObserved == null && target == SYSTEM_AUDIO_ROUTE_ID && hasProtectedPlayback()) {
+                routes.filter { it.id != SYSTEM_AUDIO_ROUTE_ID && it.kind.isProtectedOutput }
+                    .singleOrNull()
+                    ?.let { PrivateOutput(it.kind, it.id) }
+            } else {
+                null
+            }
+        when {
+            observedLost || previousPrivateLost -> lastPrivateOutput = null
+            availableObserved != null -> lastPrivateOutput = availableObserved
+            singleProtectedCandidate != null -> lastPrivateOutput = singleProtectedCandidate
+            targetPrivate != null && playbackActive -> lastPrivateOutput = targetPrivate
+            target != SYSTEM_AUDIO_ROUTE_ID && selectedTarget != null && !selectedTarget.kind.isProtectedOutput -> {
+                lastPrivateOutput = null
+            }
+        }
         if (removed) {
             // Mute before requesting fallback; Android itself may already have rerouted.
             publish(updated)
@@ -294,6 +348,20 @@ class AudioDeviceRouter internal constructor(
             switchRoute(target, updated, error)
         } else {
             publish(updated)
+        }
+    }
+
+    private fun rememberSelection(route: AudioRouteOption) {
+        when {
+            route.id != SYSTEM_AUDIO_ROUTE_ID && route.kind.isProtectedOutput -> {
+                lastPrivateOutput = PrivateOutput(route.kind, route.id)
+            }
+            route.id != SYSTEM_AUDIO_ROUTE_ID -> {
+                lastPrivateOutput = null
+            }
+            state.selectedRouteId != SYSTEM_AUDIO_ROUTE_ID && state.selectedRoute.kind.isProtectedOutput -> {
+                lastPrivateOutput = PrivateOutput(state.selectedRoute.kind, state.selectedRouteId)
+            }
         }
     }
 

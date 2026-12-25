@@ -45,6 +45,7 @@ class OpusAudioPlayer internal constructor(
     private val dynamicSpeechPlayoutExperiment = context.resources.getBoolean(R.bool.dynamic_speech_playout_experiment)
 
     @Volatile private var routeSwitching = false
+    private var routingSafetyMuted = false
     private val lifecycleLock = Any()
     private var closed = false
     private val admission = PlaybackAdmission()
@@ -56,6 +57,10 @@ class OpusAudioPlayer internal constructor(
     val isReleased: Boolean get() = control == null
 
     fun hasProtectedBluetoothOutput(): Boolean = control?.session?.output != null && routeGuard.expectsBluetooth()
+
+    fun hasProtectedOutput(): Boolean = control != null && routeGuard.expectsProtectedOutput()
+
+    fun protectedOutput(): Pair<AudioRouteKind, Int>? = routeGuard.protectedOutput()?.let { it.kind to it.id }
 
     @Volatile private var preferredDevice: AudioDeviceInfo? = null
     private var selectedRouteId = SYSTEM_AUDIO_ROUTE_ID
@@ -132,7 +137,6 @@ class OpusAudioPlayer internal constructor(
         val outputToMute =
             synchronized(lifecycleLock) {
                 userMuted.set(muted)
-                if (!muted) routeGuard.acknowledgeSafetyMute()
                 admission.invalidateAll()
                 control?.invalidate()
             }
@@ -191,13 +195,27 @@ class OpusAudioPlayer internal constructor(
     ) {
         val outputToMute =
             synchronized(lifecycleLock) {
+                val deviceKind = device?.let { AudioRouteDevices.routeKindForDeviceType(it.type) }
+                val selectedKind =
+                    routing.selectedRoute.kind.takeUnless { it == AudioRouteKind.SYSTEM }
+                        ?: deviceKind
+                        ?: AudioRouteKind.SYSTEM
                 val requireBluetooth =
-                    routing.selectedRoute.kind == AudioRouteKind.BLUETOOTH ||
-                        device?.let { AudioRouteDevices.routeKindForDeviceType(it.type) } == AudioRouteKind.BLUETOOTH
-                val guardChanged = routeGuard.select(routing.selectedRouteId, requireBluetooth, routing.selectedRoute.bluetoothCall)
+                    routing.selectedRoute.kind == AudioRouteKind.BLUETOOTH || deviceKind == AudioRouteKind.BLUETOOTH
+                val guardRevisionBefore = routeGuard.revision()
+                val guardChanged =
+                    routeGuard.select(
+                        routing.selectedRouteId,
+                        requireBluetooth,
+                        routing.selectedRoute.bluetoothCall,
+                        selectedKind,
+                    )
+                if (routingSafetyMuted && !routing.safetyMuted) routeGuard.acknowledgeSafetyMute()
+                val guardRevisionChanged = routeGuard.revision() != guardRevisionBefore
+                routingSafetyMuted = routing.safetyMuted
                 if (requireBluetooth && routing.switching && !routeSwitching) routeGuard.beginBluetoothAttempt()
                 if (preferredDevice?.id == device?.id && selectedRouteId == routing.selectedRouteId &&
-                    !guardChanged && routeSwitching == routing.switching
+                    !guardChanged && !guardRevisionChanged && routeSwitching == routing.switching
                 ) {
                     return
                 }
@@ -270,7 +288,7 @@ class OpusAudioPlayer internal constructor(
         val outputToMute =
             synchronized(lifecycleLock) {
                 val active = control ?: return
-                if (active.session.output !== output || !active.running.get() || userMuted.get()) return
+                if (active.session.output !== output || !active.running.get()) return
                 userMuted.set(true)
                 admission.invalidateAll()
                 active.invalidate()

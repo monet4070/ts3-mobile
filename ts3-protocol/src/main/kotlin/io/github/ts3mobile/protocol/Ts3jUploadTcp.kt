@@ -17,6 +17,12 @@ internal class UploadTimeouts(
     val totalMs: Long = 300_000,
 )
 
+/** Coordinates upload ownership: only a partially written, non-rejected payload is cleaned up. */
+internal class UploadProgress {
+    var wrotePayload: Boolean = false
+    var serverRejected: Boolean = false
+}
+
 /** A nonblocking channel keeps connect and writes cancellable, even when the peer stops reading. */
 internal fun SocketChannel.sendUpload(
     peer: InetAddress,
@@ -24,6 +30,7 @@ internal fun SocketChannel.sendUpload(
     source: InputStream,
     size: Long,
     timeouts: UploadTimeouts,
+    progress: UploadProgress,
     current: () -> Boolean,
     acknowledged: () -> Boolean,
     onProgress: (Long, Long) -> Unit,
@@ -55,13 +62,17 @@ internal fun SocketChannel.sendUpload(
         val idleNanos = TimeUnit.MILLISECONDS.toNanos(timeouts.idleWriteMs)
         var writeDeadline = System.nanoTime() + idleNanos
 
-        fun writeFully(bytes: ByteBuffer) {
+        fun writeFully(
+            bytes: ByteBuffer,
+            payload: Boolean = false,
+        ) {
             while (bytes.hasRemaining()) {
                 val waitMs = remaining(writeDeadline)
                 if (write(bytes) == 0) {
                     selector.select(waitMs)
                     selector.selectedKeys().clear()
                 } else {
+                    if (payload) progress.wrotePayload = true
                     writeDeadline = System.nanoTime() + idleNanos
                 }
             }
@@ -80,7 +91,7 @@ internal fun SocketChannel.sendUpload(
             remaining(writeDeadline)
             val count = source.read(buffer, 0, minOf(buffer.size.toLong(), size - sent).toInt())
             if (count <= 0) throw FileReplyFailure(ChannelFileFailure.IO)
-            writeFully(ByteBuffer.wrap(buffer, 0, count))
+            writeFully(ByteBuffer.wrap(buffer, 0, count), payload = true)
             sent += count
             onProgress(sent, size)
         }

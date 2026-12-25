@@ -12,6 +12,8 @@ import io.github.ts3mobile.app.bookmarks.BookmarkVault
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
 import io.github.ts3mobile.app.bookmarks.withSelectedBookmark
 import io.github.ts3mobile.app.chat.ChatNotificationEntry
+import io.github.ts3mobile.app.crypto.MissingLocalCipherKey
+import io.github.ts3mobile.app.crypto.UnusableLocalCipherKey
 import io.github.ts3mobile.app.history.ServerHistoryEntry
 import io.github.ts3mobile.app.history.ServerHistoryPrefill
 import io.github.ts3mobile.app.history.successServerHistoryStore
@@ -44,6 +46,8 @@ data class ConnectionFormState(
     val password: String = "",
     val submitted: Boolean = false,
     val memoryError: Boolean = false,
+    /** True after an initial read failure: saved data cannot be overwritten until explicit reset. */
+    val memoryRecoveryRequired: Boolean = false,
     val identityProfileId: String? = null,
     val defaultChannelId: Int? = null,
 ) {
@@ -83,7 +87,12 @@ internal class ConnectionRequest(
     val identityProfileId: String? = null,
 )
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel internal constructor(
+    application: Application,
+    private val settingsVault: ConnectionSettingsVault,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, ConnectionSettingsVault(application))
+
     internal val chatNotificationEntry = ChatNotificationEntry()
     internal val inviteEntry = InviteEntry()
 
@@ -129,12 +138,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val historyStore = successServerHistoryStore(application)
-    private val settingsVault = ConnectionSettingsVault(application)
     private val settingsLoaded = CompletableDeferred<Unit>()
     private val saveRequests = Channel<Unit>(Channel.CONFLATED)
     private val saveMutex = Mutex()
     private var editedFields = ConnectionFormEdits()
     private var hasRememberedConnection = false
+
+    @Volatile private var memoryWriteBlocked = false
     private var submitting = false
     private val mutableForm = MutableStateFlow(ConnectionFormState())
     val form = mutableForm.asStateFlow()
@@ -156,7 +166,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableForm.update { it.copy(memoryError = true) }
+                memoryWriteBlocked = true
+                mutableForm.update { it.copy(memoryError = true, memoryRecoveryRequired = true) }
             } finally {
                 settingsLoaded.complete(Unit)
             }
@@ -323,18 +334,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun rememberCurrentForm() =
         saveMutex.withLock {
+            if (memoryWriteBlocked) return
             try {
                 settingsVault.write(mutableForm.value.toRememberedConnection())
-                mutableForm.update { it.copy(memoryError = false) }
+                mutableForm.update { it.copy(memoryError = false, memoryRecoveryRequired = false) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutableForm.update { it.copy(memoryError = true) }
+                val keyUnavailable = error is MissingLocalCipherKey || error is UnusableLocalCipherKey
+                if (keyUnavailable) memoryWriteBlocked = true
+                mutableForm.update {
+                    it.copy(memoryError = true, memoryRecoveryRequired = it.memoryRecoveryRequired || keyUnavailable)
+                }
             }
         }
 
+    /** Explicit user confirmation to discard unreadable saved connection details and allow saving again. */
+    fun resetSavedConnectionMemory() {
+        viewModelScope.launch {
+            settingsLoaded.await()
+            saveMutex.withLock {
+                try {
+                    settingsVault.clear()
+                    memoryWriteBlocked = false
+                    mutableForm.update { it.copy(memoryError = false, memoryRecoveryRequired = false) }
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    mutableForm.update { it.copy(memoryError = true) }
+                }
+            }
+        }
+    }
+
     private inline fun update(transform: ConnectionFormState.() -> ConnectionFormState) {
         mutableForm.update { it.transform() }
-        saveRequests.trySend(Unit)
+        if (!memoryWriteBlocked) saveRequests.trySend(Unit)
     }
 
     private fun onHistoryChanged(entries: List<ServerHistoryEntry>) {
@@ -344,7 +377,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (hasRememberedConnection) return
         val prefill = ServerHistoryPrefill.hostAndPort(entries, connectionFieldsEdited) ?: return
         mutableForm.update { it.copy(host = prefill.first, port = prefill.second) }
-        if (!mutableForm.value.memoryError) saveRequests.trySend(Unit)
+        if (!mutableForm.value.memoryError && !memoryWriteBlocked) saveRequests.trySend(Unit)
     }
 
     override fun onCleared() {

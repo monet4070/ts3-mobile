@@ -112,7 +112,13 @@ class Ts3jChannelFileUploadTest {
 
     @Test fun rejectsMatchingTransferFailureAndUncleanPeerResponse() =
         runBlocking {
-            for (status in listOf("2069", null)) {
+            val failures: List<Pair<String?, ChannelFileFailure>> =
+                listOf(
+                    "2069" to ChannelFileFailure.QUOTA_EXCEEDED,
+                    "2568" to ChannelFileFailure.PERMISSION_DENIED,
+                    null to ChannelFileFailure.INVALID_RESPONSE,
+                )
+            for ((status, reason) in failures) {
                 val replies = Ts3jChannelFileReplies()
                 ServerSocket(0, 1, fixtureIpv4Loopback).use { server ->
                     val worker =
@@ -139,14 +145,129 @@ class Ts3jChannelFileUploadTest {
                                 TextSendOutcome.Accepted
                             }
                         }
-                    val reason = if (status == null) ChannelFileFailure.INVALID_RESPONSE else ChannelFileFailure.QUOTA_EXCEEDED
                     assertEquals(
                         ChannelFileResult.Failed(reason),
                         runInterruptible(Dispatchers.IO) { upload(transport, staged(byteArrayOf(1))) },
                     )
-                    assertEquals(listOf("/file"), deleted)
+                    assertEquals(if (status == null) listOf("/file") else emptyList(), deleted)
                     worker.await()
                 }
+            }
+        }
+
+    @Test fun connectFailureBeforeAnyPayloadWriteDoesNotDeleteTheTarget() =
+        runBlocking {
+            val port = ServerSocket(0, 1, fixtureIpv4Loopback).use { it.localPort }
+            val replies = Ts3jChannelFileReplies()
+            val deleted = mutableListOf<String>()
+            val transport =
+                transport(replies) { command ->
+                    if (command.name == "ftdeletefile") {
+                        deleted += command.get("name").value
+                        TextSendOutcome.Accepted
+                    } else {
+                        replies.accept("notifystartupload", offer(command, port))
+                        TextSendOutcome.Accepted
+                    }
+                }
+            assertEquals(
+                ChannelFileResult.Failed(ChannelFileFailure.IO),
+                upload(transport, staged(byteArrayOf(1, 2, 3))),
+            )
+            assertTrue(deleted.isEmpty())
+        }
+
+    @Test fun cancellationBeforePayloadWriteDoesNotDeleteTheTarget() =
+        runBlocking {
+            val replies = Ts3jChannelFileReplies()
+            val deleted = mutableListOf<String>()
+            val gate = CompletableDeferred<Unit>()
+            ServerSocket(0, 1, fixtureIpv4Loopback).use { server ->
+                val worker =
+                    async(Dispatchers.IO) {
+                        server.soTimeout = 3_000
+                        server.accept().use { socket ->
+                            socket.soTimeout = 3_000
+                            assertEquals(KEY, String(socket.getInputStream().readNBytes(KEY.length), Charsets.US_ASCII))
+                            gate.await()
+                        }
+                    }
+                val active = AtomicBoolean(true)
+                val files =
+                    Ts3jChannelFiles(
+                        replies,
+                        { fixtureIpv4Loopback },
+                        { command, _, _ ->
+                            if (command.name == "ftdeletefile") {
+                                deleted += command.get("name").value
+                                TextSendOutcome.Accepted
+                            } else {
+                                replies.accept("notifystartupload", offer(command, server.localPort))
+                                TextSendOutcome.Accepted
+                            }
+                        },
+                        commandTimeoutMs = 700,
+                    )
+                try {
+                    val result =
+                        runInterruptible(Dispatchers.IO) {
+                            files.upload(
+                                7,
+                                "/file",
+                                staged(byteArrayOf(1, 2)),
+                                overwrite = false,
+                                current = active::get,
+                            ) { sent, _ ->
+                                if (sent == 0L) active.set(false)
+                            }
+                        }
+                    assertEquals(ChannelFileResult.Failed(ChannelFileFailure.SESSION_CHANGED), result)
+                    assertTrue(deleted.isEmpty())
+                } finally {
+                    gate.complete(Unit)
+                }
+                worker.await()
+            }
+        }
+
+    @Test fun partialPayloadWriteThenIoFailureDeletesTheIncompleteTarget() =
+        runBlocking {
+            val payload = ByteArray(4 * 1024 * 1024) { it.toByte() }
+            val replies = Ts3jChannelFileReplies()
+            ServerSocket(0, 1, fixtureIpv4Loopback).use { server ->
+                val worker =
+                    async(Dispatchers.IO) {
+                        server.soTimeout = 3_000
+                        server.accept().use { socket ->
+                            socket.soTimeout = 3_000
+                            socket.setSoLinger(true, 0)
+                            val input = socket.getInputStream()
+                            assertEquals(KEY, String(input.readNBytes(KEY.length), Charsets.US_ASCII))
+                            assertEquals(1_024, input.readNBytes(1_024).size)
+                        }
+                    }
+                val deleted = mutableListOf<String>()
+                val files =
+                    Ts3jChannelFiles(
+                        replies,
+                        { fixtureIpv4Loopback },
+                        { command, _, _ ->
+                            if (command.name == "ftdeletefile") {
+                                deleted += command.get("name").value
+                                TextSendOutcome.Accepted
+                            } else {
+                                replies.accept("notifystartupload", offer(command, server.localPort))
+                                TextSendOutcome.Accepted
+                            }
+                        },
+                        commandTimeoutMs = 700,
+                    )
+                assertEquals(
+                    ChannelFileResult.Failed(ChannelFileFailure.IO),
+                    runInterruptible(Dispatchers.IO) { upload(files, staged(payload)) },
+                )
+                assertEquals(listOf("/file"), deleted)
+                worker.await()
             }
         }
 
@@ -168,6 +289,7 @@ class Ts3jChannelFileUploadTest {
                                 socket.soTimeout = 3_000
                                 val source = socket.getInputStream()
                                 assertEquals(KEY, String(source.readNBytes(KEY.length), Charsets.US_ASCII))
+                                assertTrue(source.read() >= 0)
                                 started.complete(Unit)
                                 drain.await()
                                 val buffer = ByteArray(16_384)

@@ -48,10 +48,15 @@ internal class CaptureVoiceBuffer(private val onTransmissionChanged: () -> Unit 
 
     @Synchronized fun pollTimed(): TimedEncodedVoiceFrame? = if (active) frames.removeFirstOrNull() else null
 
-    @Synchronized fun reset() {
+    /**
+     * Drops queued speech and rejects in-flight frames. Keeping the speech flag lets an
+     * always-open capture (push-to-talk/continuous) stay transmitting across a route rebuild;
+     * a volume gate must still close until new speech passes the gate.
+     */
+    @Synchronized fun reset(preserveSpeech: Boolean = false) {
         revision++
         frames.clear()
-        speaking = false
+        if (!preserveSpeech) speaking = false
     }
 
     @Synchronized fun stop() {

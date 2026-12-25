@@ -55,6 +55,20 @@ class KeystorePayloadCipherTest {
         assertEquals(null, access.existing)
     }
 
+    @Test fun existingDataWriteFailsWithoutGeneratingAReplacementKey() {
+        val missing = Keys(null)
+        assertThrows(MissingLocalCipherKey::class.java) {
+            KeystorePayloadCipher(missing).encryptForExistingData(byteArrayOf(1))
+        }
+        assertEquals(0, missing.newDataRequests)
+        assertEquals(null, missing.existing)
+
+        val present = Keys(key)
+        val payload = KeystorePayloadCipher(present).encryptForExistingData(byteArrayOf(1, 2, 3))
+        assertEquals(0, present.newDataRequests)
+        assertTrue(byteArrayOf(1, 2, 3).contentEquals(KeystorePayloadCipher(present).decrypt(payload)))
+    }
+
     @Test fun unknownVersionWrongKeyAndTagFailureNeverCreateOrRewriteAKey() {
         val access = Keys(key)
         val cipher = KeystorePayloadCipher(access)

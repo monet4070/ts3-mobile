@@ -67,13 +67,32 @@ class ConnectionFailureTest {
 
     @Test
     fun insufficientIdentitySecurityLevelIsClassifiedAndTerminal() {
-        val byCode = Ts3jHandshakeRejectedException("insufficient identity security level", 3329)
+        val byCode = Ts3jHandshakeRejectedException("connection failed, insufficient identity security level", 519)
         assertFalse(byCode.isRetryableConnectionFailure())
         assertEquals(ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL, byCode.connectionFailureCategory())
 
         val byMessage = CommandProcessException("insufficient identity security level")
         assertFalse(byMessage.isRetryableConnectionFailure())
         assertEquals(ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL, byMessage.connectionFailureCategory())
+    }
+
+    @Test
+    fun connectionBanIsClassifiedSeparatelyAndIsTerminal() {
+        val byCode = Ts3jHandshakeRejectedException("connection failed, you are banned", 3329)
+        assertFalse(byCode.isRetryableConnectionFailure())
+        assertEquals(ConnectionFailureCategory.BANNED, byCode.connectionFailureCategory())
+
+        val byMessage = CommandProcessException("connection failed, you are banned (ban expires in 5 minutes)")
+        assertFalse(byMessage.isRetryableConnectionFailure())
+        assertEquals(ConnectionFailureCategory.BANNED, byMessage.connectionFailureCategory())
+
+        val wrongSecurityCode = Ts3jHandshakeRejectedException("connection failed, you are banned", 3329)
+        assertEquals(ConnectionFailureCategory.BANNED, wrongSecurityCode.connectionFailureCategory())
+        val wrongBanCode = Ts3jHandshakeRejectedException("insufficient identity security level", 519)
+        assertEquals(
+            ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL,
+            wrongBanCode.connectionFailureCategory(),
+        )
     }
 
     @Test

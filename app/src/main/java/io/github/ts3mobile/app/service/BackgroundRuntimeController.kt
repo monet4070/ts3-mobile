@@ -30,6 +30,7 @@ internal class BackgroundRuntimeController(
     private val defaultNetwork: StateFlow<DefaultNetworkState>,
     private val sessionGeneration: SessionGeneration,
     private val recordEvent: (DiagnosticEventKind, Long) -> Unit,
+    cpuLock: SessionCpuLock? = null,
 ) : AutoCloseable {
     private val powerManager = context.getSystemService(PowerManager::class.java)
     private val preferences = context.getSharedPreferences("background_voice", Context.MODE_PRIVATE)
@@ -40,7 +41,7 @@ internal class BackgroundRuntimeController(
         SessionPowerController(
             scope = scope,
             cpuLock =
-                object : SessionCpuLock {
+                cpuLock ?: object : SessionCpuLock {
                     override val isHeld: Boolean get() = wakeLock.isHeld
 
                     override fun acquire(timeoutMs: Long) = wakeLock.acquire(timeoutMs)
@@ -140,10 +141,10 @@ internal class BackgroundRuntimeController(
 
     override fun close() {
         observeJob?.cancel()
-        powerController.close()
+        runIsolatedTeardown("background power controller") { powerController.close() }
         if (receiverRegistered) {
-            context.unregisterReceiver(receiver)
             receiverRegistered = false
+            runIsolatedTeardown("background receiver") { context.unregisterReceiver(receiver) }
         }
     }
 

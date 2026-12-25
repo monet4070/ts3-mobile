@@ -29,6 +29,7 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Only a fake microphone is constructed: no AudioRecord, permission or network use. */
 class MicrophoneControllerTest {
@@ -303,6 +304,55 @@ class MicrophoneControllerTest {
         }
     }
 
+    @Test fun closeAfterReleaseRetriesAFailedStopAndInvokesCleanupOnce() =
+        Fixture(Dispatchers.IO).use { fixture ->
+            val cleaned = CountDownLatch(1)
+            val cleanups = AtomicInteger()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.CONTINUOUS)
+            assertTrue(fixture.capture.started.await(3, TimeUnit.SECONDS))
+            fixture.capture.stopFailuresRemaining = 1
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                fixture.controller.closeAfterRelease {
+                    cleanups.incrementAndGet()
+                    cleaned.countDown()
+                }
+            }
+            assertTrue(cleaned.await(3, TimeUnit.SECONDS))
+            assertEquals(1, cleanups.get())
+            assertTrue(fixture.capture.isReleased)
+            assertTrue(fixture.state.value.microphoneError is UserMessage.MicrophoneFailed)
+        }
+
+    @Test fun closeAfterReleaseRunsBoundedCleanupWhileStopRemainsBlocked() =
+        Fixture(Dispatchers.IO).use { fixture ->
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val cleanups = AtomicInteger()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setMode(MicrophoneMode.CONTINUOUS)
+            assertTrue(fixture.capture.started.await(3, TimeUnit.SECONDS))
+            fixture.capture.stopEntered = entered
+            fixture.capture.stopRelease = release
+            try {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    fixture.controller.closeAfterRelease { cleanups.incrementAndGet() }
+                }
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+                while (cleanups.get() == 0 && System.nanoTime() < deadline) Thread.sleep(20)
+                assertEquals(1, cleanups.get())
+                assertTrue(fixture.capture.isCapturing)
+            } finally {
+                release.countDown()
+            }
+            val releasedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (fixture.capture.isCapturing && System.nanoTime() < releasedDeadline) Thread.sleep(20)
+            assertFalse(fixture.capture.isCapturing)
+            Thread.sleep(50)
+            assertEquals(1, cleanups.get())
+        }
+
     @Test fun outputOnlyRouteChangeInvalidatesCaptureEvenWithUnchangedInputPreference() =
         Fixture().use { fixture ->
             fixture.controller.setInputRoute(null, bluetoothCall = false)
@@ -310,6 +360,30 @@ class MicrophoneControllerTest {
             fixture.controller.invalidateRouting()
             assertEquals(1, fixture.capture.routeInvalidations)
             assertEquals(0, fixture.capture.starts)
+        }
+
+    @Test fun pushToTalkReleaseStillStopsAfterRouteInvalidationTransientCallbacks() =
+        Fixture().use { fixture ->
+            val source = fixture.bindFloatingSource()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setPushToTalkPressed(true)
+            assertTrue(fixture.state.value.isTransmitting)
+            assertTrue(source.isTransmitting)
+
+            fixture.capture.invalidating = { fixture.capture.speech(false) }
+            fixture.controller.invalidateRouting()
+            assertFalse(fixture.state.value.isTransmitting)
+            assertNull(source.pollEncodedFrame())
+
+            fixture.capture.invalidating = { fixture.capture.speech(true) }
+            fixture.controller.invalidateRouting()
+            assertTrue(fixture.state.value.isTransmitting)
+
+            fixture.controller.setPushToTalkPressed(false)
+            assertFalse(fixture.state.value.isTransmitting)
+            assertFalse(fixture.state.value.isCapturing)
+            assertFalse(fixture.capture.isCapturing)
+            assertNull(source.pollEncodedFrame())
         }
 
     @Test fun offReturnsOnMainWhileStopBlocksAndQuickOnWaitsForOldCapture() {
@@ -571,6 +645,8 @@ class MicrophoneControllerTest {
         var stopRelease: CountDownLatch? = null
         var beforeStop: () -> Unit = {}
         var beforeStart: () -> Unit = {}
+        var invalidating: () -> Unit = {}
+        var stopFailuresRemaining = 0
         var settings = MicrophoneSettings()
         private var gated = false
 
@@ -591,6 +667,7 @@ class MicrophoneControllerTest {
 
         override fun invalidateRouting() {
             routeInvalidations++
+            invalidating()
         }
 
         override fun start() {
@@ -607,6 +684,10 @@ class MicrophoneControllerTest {
             beforeStop()
             stopEntered?.countDown()
             stopRelease?.let { check(it.await(5, TimeUnit.SECONDS)) }
+            if (stopFailuresRemaining > 0) {
+                stopFailuresRemaining--
+                error("fixture stop failed")
+            }
             isCapturing = false
             isTransmitting = false
             onState(MicrophoneCaptureState())

@@ -28,6 +28,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,7 @@ internal fun ConnectionForm(
     alertMessages: List<String> = emptyList(),
     onOpenBookmarks: () -> Unit = {},
     onClearIdentityProfile: () -> Unit = {},
+    onResetConnectionMemory: () -> Unit = {},
     revealReady: Boolean = true,
     moreMenu: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
@@ -97,6 +99,7 @@ internal fun ConnectionForm(
     val motion = connectionMotionEnabled()
     val ownAvatar = rememberCachedOwnAvatar(form.host, form.port.toIntOrNull(), form.identityProfileId)
     var passwordVisible by remember(form.host, form.port, enabled) { mutableStateOf(false) }
+    var confirmMemoryReset by remember { mutableStateOf(false) }
     val returnToForm = {
         passwordVisible = false
         focus.clearFocus()
@@ -161,7 +164,17 @@ internal fun ConnectionForm(
                         if (phase == ConnectionPhase.ERROR) notice.bringIntoView()
                     }
                 }
-                if (form.memoryError) StatusMessage(ConnectionPhase.ERROR, stringResource(R.string.connection_memory_failed))
+                if (form.memoryError) {
+                    StatusMessage(ConnectionPhase.ERROR, stringResource(R.string.connection_memory_failed))
+                    if (form.memoryRecoveryRequired) {
+                        OutlinedButton(
+                            onClick = { confirmMemoryReset = true },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) {
+                            Text(stringResource(R.string.connection_memory_reset_action))
+                        }
+                    }
+                }
                 alertMessages.forEach { detail -> StatusMessage(ConnectionPhase.ERROR, detail) }
                 ServerHistorySection(
                     form = form,
@@ -190,6 +203,29 @@ internal fun ConnectionForm(
                 )
             }
         }
+    }
+    if (confirmMemoryReset) {
+        AlertDialog(
+            onDismissRequest = { confirmMemoryReset = false },
+            title = { Text(stringResource(R.string.connection_memory_reset_confirm_title)) },
+            text = { Text(stringResource(R.string.connection_memory_reset_confirm_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmMemoryReset = false
+                        onResetConnectionMemory()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.connection_memory_reset_confirm))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirmMemoryReset = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 

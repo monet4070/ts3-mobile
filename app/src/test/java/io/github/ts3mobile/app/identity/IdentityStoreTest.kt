@@ -1,7 +1,9 @@
 package io.github.ts3mobile.app.identity
 
 import androidx.datastore.preferences.core.edit
+import io.github.ts3mobile.app.crypto.UnusableLocalCipherKey
 import io.github.ts3mobile.protocol.Ts3IdentityCodec
+import io.github.ts3mobile.protocol.Ts3IdentitySecurityImprover
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -12,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.security.KeyStoreException
 import java.security.MessageDigest
 
 class IdentityStoreTest {
@@ -199,6 +202,96 @@ class IdentityStoreTest {
             expect(IdentityFailure.VERIFICATION_FAILED) { fixture.storage.replace(second, state.revision) }
             assertEquals(first, fixture.storage.getOrCreate())
             assertEquals(state.active, fixture.storage.snapshot().active)
+        }
+
+    @Test fun interruptedUpgradeRecoversTheUpgradedIdentityAndKeepsTheOlderRollback() =
+        runTest {
+            val fixture = seed()
+            fixture.storage.replace(second, fixture.storage.snapshot().revision)
+            val before = fixture.storage.snapshot()
+            val beforeActive = checkNotNull(before.active)
+            val improved =
+                Ts3IdentitySecurityImprover.improve(second, beforeActive.securityLevel + 2).material
+            val firstEditCall = fixture.calls + 1
+            fixture.after = { call ->
+                if (call == firstEditCall) {
+                    val damaged = fixture.values.value.toMutablePreferences()
+                    damaged[IdentityStore.ACTIVE] = "damaged upgraded identity"
+                    fixture.values.value = damaged.toPreferences()
+                }
+            }
+            expect(IdentityFailure.VERIFICATION_FAILED) {
+                fixture.storage.updateSameIdentity(improved, before.revision)
+            }
+            fixture.after = { }
+            assertEquals(second, fixture.storage.getOrCreate())
+            val after = fixture.storage.snapshot()
+            assertEquals(Ts3IdentityCodec.inspect(second), after.active)
+            assertEquals(Ts3IdentityCodec.inspect(first), after.rollback)
+            assertNull(fixture.values.value[IdentityStore.PENDING])
+            assertNull(fixture.values.value[IdentityStore.UPGRADE_PREVIOUS])
+            assertEquals("damaged upgraded identity", fixture.values.value[IdentityStore.EVIDENCE])
+        }
+
+    @Test fun interruptedUpgradeWithDamagedUpgradePreviousNeverFallsBackToRollback() =
+        runTest {
+            val fixture = seed()
+            fixture.storage.replace(second, fixture.storage.snapshot().revision)
+            val before = fixture.storage.snapshot()
+            val beforeActive = checkNotNull(before.active)
+            val improved =
+                Ts3IdentitySecurityImprover.improve(second, beforeActive.securityLevel + 2).material
+            val firstEditCall = fixture.calls + 1
+            fixture.after = { call ->
+                if (call == firstEditCall) {
+                    val damaged = fixture.values.value.toMutablePreferences()
+                    damaged[IdentityStore.ACTIVE] = "damaged upgraded identity"
+                    damaged[IdentityStore.UPGRADE_PREVIOUS] = "damaged upgrade previous"
+                    fixture.values.value = damaged.toPreferences()
+                }
+            }
+            expect(IdentityFailure.UNREADABLE) {
+                fixture.storage.updateSameIdentity(improved, before.revision)
+            }
+            fixture.after = { }
+            expect(IdentityFailure.UNREADABLE) { fixture.storage.getOrCreate() }
+            val after = fixture.storage.snapshot()
+            assertNull(after.active)
+            assertTrue(after.unreadable)
+            assertEquals(Ts3IdentityCodec.inspect(first), after.rollback)
+            assertEquals("damaged upgraded identity", fixture.values.value[IdentityStore.ACTIVE])
+            assertEquals("damaged upgrade previous", fixture.values.value[IdentityStore.UPGRADE_PREVIOUS])
+            assertNotNull(fixture.values.value[IdentityStore.PENDING])
+        }
+
+    @Test fun unavailableKeystoreFailsClosedWithoutMutatingIdentityOrCreatingAKey() =
+        runTest {
+            val fixture = seed()
+            fixture.edit { it[IdentityStore.ROLLBACK] = it[IdentityStore.ACTIVE]!! }
+            val state = fixture.storage.snapshot()
+            val active = checkNotNull(state.active)
+            val improved = Ts3IdentitySecurityImprover.improve(first, active.securityLevel + 2).material
+            val original = fixture.values.value
+            val writesBefore = fixture.writes
+            val keyRequests = fixture.keyCreations
+            for (failure in listOf(KeyStoreException("fixture provider unavailable"), UnusableLocalCipherKey())) {
+                fixture.existing = null
+                fixture.decryptionKeyFailure = failure
+                expect(IdentityFailure.STORAGE_FAILED) { fixture.storage.replace(second, state.revision) }
+                assertEquals(original, fixture.values.value)
+                assertEquals(writesBefore, fixture.writes)
+                assertEquals(keyRequests, fixture.keyCreations)
+                expect(IdentityFailure.STORAGE_FAILED) { fixture.storage.rollback(state.revision) }
+                assertEquals(original, fixture.values.value)
+                assertEquals(writesBefore, fixture.writes)
+                assertEquals(keyRequests, fixture.keyCreations)
+                expect(IdentityFailure.STORAGE_FAILED) {
+                    fixture.storage.updateSameIdentity(improved, state.revision)
+                }
+                assertEquals(original, fixture.values.value)
+                assertEquals(writesBefore, fixture.writes)
+                assertEquals(keyRequests, fixture.keyCreations)
+            }
         }
 
     @Test fun invalidMaterialEmptyExportAndUnavailableRollbackDoNotMutateState() =

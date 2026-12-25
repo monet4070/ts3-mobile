@@ -68,6 +68,7 @@ internal fun TeamSpeakServiceState.resolveStatusText(context: Context): String? 
         ConnectionFailureCategory.CLONES_LIMIT -> context.connectionLimitGuidance()
         ConnectionFailureCategory.INSUFFICIENT_IDENTITY_SECURITY_LEVEL ->
             context.getString(R.string.status_security_level_too_low)
+        ConnectionFailureCategory.BANNED -> context.getString(R.string.status_banned)
         ConnectionFailureCategory.UNCLASSIFIED -> status.detail
     }
 }
