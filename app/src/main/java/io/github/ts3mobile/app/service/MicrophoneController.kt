@@ -202,6 +202,7 @@ internal class MicrophoneController(
         if (appVisible.get() || !floatingPttValid) return false
         if (mode != MicrophoneMode.OFF && !checkTrialInputReleased()) return false
         if (!floating.select(mode, ::requestStop)) return false
+        if (mode != MicrophoneMode.OFF) captureFence.set(null)
         if (mode.requiresContinuousCapture) reconcile()
         return true
     }
@@ -209,6 +210,7 @@ internal class MicrophoneController(
     fun pressFloatingPtt(): Long? {
         if (appVisible.get() || !floatingPttValid || !checkTrialInputReleased()) return null
         val token = whenInputReleased { floating.begin() } ?: return null
+        captureFence.set(null)
         reconcile()
         return token
     }

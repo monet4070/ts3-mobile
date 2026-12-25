@@ -193,7 +193,6 @@ internal class ConnectionCoordinator(
     private val sessionMutexTimeoutMs: Long = SESSION_MUTEX_TIMEOUT_MS,
     private val sessionFactory: () -> Ts3SessionClient = { Ts3jSessionClient() },
 ) : ReconnectEngine.Delegate {
-
     @Volatile
     private var session: Ts3SessionClient? = null
     private var sessionEpoch: Long? = null
@@ -947,7 +946,6 @@ internal class ConnectionCoordinator(
         val reconnecting: Boolean,
         val historyAccount: ChatHistoryAccount?,
     ) : Ts3SessionListener {
-
         @Volatile
         var connected = false
         var establishedNetworkGeneration: Long? = null
