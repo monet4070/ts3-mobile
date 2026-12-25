@@ -73,7 +73,9 @@ internal class IdentityExportController(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    publish(token, IdentityExportStatus.IDENTITY_UNAVAILABLE)
+                    if (current(token)) {
+                        mutableState.value = IdentityExportState(status = IdentityExportStatus.IDENTITY_UNAVAILABLE)
+                    }
                 }
             }
     }

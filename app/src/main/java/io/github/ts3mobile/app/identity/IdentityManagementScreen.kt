@@ -72,7 +72,10 @@ internal fun IdentityManagementScreen(
     val context = LocalContext.current
     val copiedLabel = stringResource(R.string.identity_uid_copied)
     val idle = !state.working && !state.pickerOutstanding && !restoreActive
-    val canExport = idle && useState == IdentityUseState.IDLE && state.snapshot?.active != null && !state.snapshot.unreadable
+    val canExport =
+        idle && useState == IdentityUseState.IDLE &&
+            state.status != IdentityExportStatus.IDENTITY_UNAVAILABLE &&
+            state.snapshot?.active != null && !state.snapshot.unreadable
 
     val copyUid: (String) -> Unit = { uid ->
         context.getSystemService(ClipboardManager::class.java)

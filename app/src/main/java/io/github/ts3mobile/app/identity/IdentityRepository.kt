@@ -59,6 +59,7 @@ internal class IdentityRepository(
                 }
             val activeSummary = snapshot.active ?: throw IdentityOperationException(IdentityFailure.EMPTY)
             val improved = compute(material, activeSummary) ?: return null
+            currentCoroutineContext().ensureActive()
             return withContext(NonCancellable + dispatcher) {
                 activeVersion.update { it.next(changing = true) }
                 try {
