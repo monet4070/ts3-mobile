@@ -311,6 +311,131 @@ class PlaybackRouteCheckThrottleTest {
         assertEquals(1, unsafeCallbacks)
     }
 
+    @Test fun explicitWiredAndUsbSelectionsLiveCheckFallbackToBuiltInOutput() {
+        val privateOutputs =
+            listOf(
+                AudioRouteKind.WIRED to AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioRouteKind.USB to AudioDeviceInfo.TYPE_USB_HEADSET,
+            )
+        for ((kind, type) in privateOutputs) {
+            val guard = BluetoothPlaybackGuard().apply { select(11, requireBluetooth = false, selectedKind = kind) }
+            var nowMs = 0L
+            var deviceType = type
+            val volumes = mutableListOf<Float>()
+            var unsafe = 0
+            val controller =
+                PlaybackRouteController(
+                    routeGuard = guard,
+                    clockMs = { nowMs },
+                    readRoutedDevice = { RoutedOutput(deviceType, 11) },
+                    setTrackVolume = volumes::add,
+                    onUnsafeRoute = { unsafe++ },
+                )
+            assertTrue(controller.isRouteReady())
+            assertEquals(480, controller.writeGuarded { 480 })
+            assertEquals(1f, volumes.last())
+
+            nowMs = 10L
+            deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            assertEquals(0, controller.writeGuarded { error("$kind fallback must not write to speaker") })
+            assertEquals(0f, volumes.last())
+            assertEquals(1, unsafe)
+            assertFalse(controller.isRouteReady())
+        }
+    }
+
+    @Test fun systemRouteWiredOrUsbFallbackWithoutCallbacksImmediatelyBlocksBuiltInWrite() {
+        for (type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET)) {
+            val guard = BluetoothPlaybackGuard()
+            var nowMs = 0L
+            var deviceType = type
+            val volumes = mutableListOf<Float>()
+            var unsafe = 0
+            val controller =
+                PlaybackRouteController(
+                    routeGuard = guard,
+                    clockMs = { nowMs },
+                    readRoutedDevice = { RoutedOutput(deviceType, 11) },
+                    setTrackVolume = volumes::add,
+                    onUnsafeRoute = { unsafe++ },
+                )
+            assertTrue(controller.isRouteReady())
+            assertEquals(480, controller.writeGuarded { 480 })
+            assertEquals(1f, volumes.last())
+
+            nowMs = 10L
+            deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            assertEquals(0, controller.writeGuarded { error("system fallback must not write to speaker") })
+            assertEquals(0f, volumes.last())
+            assertEquals(1, unsafe)
+            assertFalse(controller.isRouteReady())
+        }
+    }
+
+    @Test fun systemRouteThatOnlyEverUsedSpeakerKeepsAllowingBuiltInOutput() {
+        val guard = BluetoothPlaybackGuard()
+        var nowMs = 0L
+        val volumes = mutableListOf<Float>()
+        var unsafe = 0
+        val controller =
+            PlaybackRouteController(
+                routeGuard = guard,
+                clockMs = { nowMs },
+                readRoutedDevice = { RoutedOutput(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 8) },
+                setTrackVolume = volumes::add,
+                onUnsafeRoute = { unsafe++ },
+            )
+        assertTrue(controller.isRouteReady())
+        assertEquals(480, controller.writeGuarded { 480 })
+        nowMs = 300L
+        assertEquals(480, controller.writeGuarded { 480 })
+        assertEquals(0, unsafe)
+        assertEquals(1f, volumes.last())
+        assertFalse(guard.expectsProtectedOutput())
+    }
+
+    @Test fun privateOutputProtectionSurvivesUnacknowledgedOrdinaryMuteAndNewOutput() {
+        val guard = BluetoothPlaybackGuard()
+        var deviceType = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        val first =
+            PlaybackRouteController(
+                routeGuard = guard,
+                clockMs = { 0L },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
+                setTrackVolume = {},
+                onUnsafeRoute = { error("Bluetooth playback must be allowed") },
+            )
+        assertTrue(first.isRouteReady())
+        first.muteImmediately()
+
+        // Ordinary unmute builds a new output without acknowledging the guard.
+        deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        var unsafe = 0
+        val replacement =
+            PlaybackRouteController(
+                routeGuard = guard,
+                clockMs = { 100L },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
+                setTrackVolume = {},
+                onUnsafeRoute = { unsafe++ },
+            )
+        assertFalse(replacement.isRouteReady())
+        assertEquals(1, unsafe)
+        assertEquals(0, replacement.writeGuarded { error("unmuted speaker must stay blocked") })
+
+        guard.acknowledgeSafetyMute()
+        val confirmed =
+            PlaybackRouteController(
+                routeGuard = guard,
+                clockMs = { 200L },
+                readRoutedDevice = { RoutedOutput(deviceType, 7) },
+                setTrackVolume = {},
+                onUnsafeRoute = { error("confirmed speaker output must be allowed") },
+            )
+        assertTrue(confirmed.isRouteReady())
+        assertEquals(480, confirmed.writeGuarded { 480 })
+    }
+
     private class ControlledOutput(
         private val controller: PlaybackRouteController,
     ) : PlaybackOutput {

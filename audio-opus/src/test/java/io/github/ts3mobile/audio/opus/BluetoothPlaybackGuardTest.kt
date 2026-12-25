@@ -3,6 +3,8 @@ package io.github.ts3mobile.audio.opus
 import android.media.AudioDeviceInfo
 import android.media.AudioTrack
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BluetoothPlaybackGuardTest {
@@ -78,6 +80,45 @@ class BluetoothPlaybackGuardTest {
         guard.select(8, false)
         assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, guard.evaluate(media, oldRevision))
         assertEquals(PlaybackRouteDecision.ALLOW, guard.evaluate(speaker))
+    }
+
+    @Test fun systemRouteProtectsSeenWiredAndUsbOutputsFromBuiltInFallback() {
+        for (type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET)) {
+            val auto = BluetoothPlaybackGuard()
+            val headset = RoutedOutput(type, 11)
+            assertEquals(PlaybackRouteDecision.ALLOW, auto.evaluate(headset))
+            assertEquals(PlaybackRouteDecision.MUTE, auto.evaluate(speaker))
+            assertEquals(PlaybackRouteDecision.MUTE, auto.evaluate(earpiece))
+            assertEquals(headset, auto.protectedOutput())
+        }
+    }
+
+    @Test fun systemRouteOnSpeakerOnlyNeverLatchesPrivateProtection() {
+        val auto = BluetoothPlaybackGuard()
+        assertEquals(PlaybackRouteDecision.ALLOW, auto.evaluate(speaker))
+        assertEquals(PlaybackRouteDecision.ALLOW, auto.evaluate(earpiece))
+        assertFalse(auto.expectsProtectedOutput())
+        assertEquals(PlaybackRouteDecision.ALLOW, auto.evaluate(RoutedOutput(AudioDeviceInfo.TYPE_WIRED_HEADSET, 11)))
+        assertEquals(PlaybackRouteDecision.MUTE, auto.evaluate(speaker))
+    }
+
+    @Test fun explicitWiredAndUsbRoutesRequireLiveChecksAndBlockBuiltInFallback() {
+        val privateOutputs =
+            listOf(
+                AudioRouteKind.WIRED to AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioRouteKind.USB to AudioDeviceInfo.TYPE_USB_HEADSET,
+            )
+        for ((kind, type) in privateOutputs) {
+            val wiredGuard = BluetoothPlaybackGuard()
+            assertTrue(wiredGuard.select(11, requireBluetooth = false, selectedKind = kind))
+            assertTrue(wiredGuard.requiresLiveRouteCheck())
+            assertEquals(PlaybackRouteDecision.WAIT_FOR_BLUETOOTH, wiredGuard.evaluate(speaker))
+            assertEquals(PlaybackRouteDecision.ALLOW, wiredGuard.evaluate(RoutedOutput(type, 11)))
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker))
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(earpiece))
+            wiredGuard.acknowledgeSafetyMute()
+            assertEquals(PlaybackRouteDecision.MUTE, wiredGuard.evaluate(speaker))
+        }
     }
 
     @Test fun aFreshBluetoothAttemptWaitsWithoutReusingTheRetiredOutputsConfirmation() {

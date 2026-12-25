@@ -230,9 +230,12 @@ internal class TeamSpeakService : Service(), ConnectionCoordinatorHost {
                 }
             }
         audioRouter =
-            AudioDeviceRouter(applicationContext, ::onAudioRoutingChanged) {
-                audioPlayer.hasProtectedBluetoothOutput() || audioFeedback.hasProtectedOutput()
-            }
+            AudioDeviceRouter(
+                context = applicationContext,
+                onRoutingChanged = ::onAudioRoutingChanged,
+                hasProtectedPlayback = { audioPlayer.hasProtectedOutput() || audioFeedback.hasProtectedOutput() },
+                protectedPlayback = { audioPlayer.protectedOutput() },
+            )
         participantAudio.start(serviceScope)
         audioFeedback.start(serviceScope, state)
         microphoneTrial.watchSession()

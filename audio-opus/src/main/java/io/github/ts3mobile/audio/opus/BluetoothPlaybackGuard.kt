@@ -9,37 +9,57 @@ internal class RoutedOutput(val type: Int, val id: Int) {
 
 internal enum class PlaybackRouteDecision { ALLOW, WAIT_FOR_BLUETOOTH, MUTE }
 
+/** Private outputs that must not silently fall back to the built-in speaker or earpiece. */
+internal val AudioRouteKind.isProtectedOutput: Boolean
+    get() = this == AudioRouteKind.BLUETOOTH || this == AudioRouteKind.WIRED || this == AudioRouteKind.USB
+
 /** Shared across talkspurts, so recreating an AudioTrack cannot bypass protection. */
 internal class BluetoothPlaybackGuard {
     private var routeId = SYSTEM_AUDIO_ROUTE_ID
-    private var required = false
+    private var requiredKind: AudioRouteKind? = null
     private var bluetoothCall = false
     private var bluetoothSeen = false
+    private var privateSeen = false
+    private var lastProtectedOutput: RoutedOutput? = null
     private var generation = 0L
 
     @Synchronized
     fun revision(): Long = generation
 
     @Synchronized
-    fun expectsBluetooth(): Boolean = required || bluetoothSeen
+    fun expectsBluetooth(): Boolean = requiredKind == AudioRouteKind.BLUETOOTH || bluetoothSeen
+
+    @Synchronized
+    fun expectsProtectedOutput(): Boolean = requiredKind != null || privateSeen || bluetoothSeen
 
     @Synchronized
     fun expectsBluetoothCall(): Boolean = bluetoothCall
 
-    /** Auto system routes and Bluetooth-protected routes must sample live to detect silent transitions. */
     @Synchronized
-    fun requiresLiveRouteCheck(): Boolean = required || bluetoothSeen || routeId == SYSTEM_AUDIO_ROUTE_ID
+    fun protectedOutput(): RoutedOutput? = lastProtectedOutput
 
+    /** Auto system routes and protected routes must sample live to detect silent transitions. */
+    @Synchronized
+    fun requiresLiveRouteCheck(): Boolean =
+        requiredKind != null || privateSeen || bluetoothSeen || routeId == SYSTEM_AUDIO_ROUTE_ID
+
+    /** Only a confirmed router unmute may retire fallback protection observed for an automatic route. */
     @Synchronized
     fun acknowledgeSafetyMute() {
-        if (!required) bluetoothSeen = false
+        lastProtectedOutput = null
+        if (requiredKind == null) {
+            bluetoothSeen = false
+            privateSeen = false
+        }
     }
 
     /** A new, explicitly requested Bluetooth attempt must not inherit the retired track's route. */
     @Synchronized
     fun beginBluetoothAttempt() {
-        if (!required) return
+        if (requiredKind == null) return
         bluetoothSeen = false
+        privateSeen = false
+        lastProtectedOutput = null
         generation++
     }
 
@@ -48,12 +68,21 @@ internal class BluetoothPlaybackGuard {
         routeId: Int,
         requireBluetooth: Boolean,
         bluetoothCall: Boolean = false,
+        selectedKind: AudioRouteKind = if (requireBluetooth) AudioRouteKind.BLUETOOTH else AudioRouteKind.SYSTEM,
     ): Boolean {
-        if (this.routeId == routeId && required == requireBluetooth && this.bluetoothCall == bluetoothCall) return false
+        val nextRequired =
+            when {
+                requireBluetooth -> AudioRouteKind.BLUETOOTH
+                routeId != SYSTEM_AUDIO_ROUTE_ID && selectedKind.isProtectedOutput -> selectedKind
+                else -> null
+            }
+        if (this.routeId == routeId && requiredKind == nextRequired && this.bluetoothCall == bluetoothCall) return false
         this.routeId = routeId
-        required = requireBluetooth
+        requiredKind = nextRequired
         this.bluetoothCall = bluetoothCall
         bluetoothSeen = false
+        privateSeen = false
+        lastProtectedOutput = null
         generation++
         return true
     }
@@ -65,16 +94,53 @@ internal class BluetoothPlaybackGuard {
         timedOut: Boolean = false,
     ): PlaybackRouteDecision {
         if (revision != generation) return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
-        val matchesPort = !required || routeId == SYSTEM_AUDIO_ROUTE_ID || actual?.id == routeId
-        if (actual?.kind == AudioRouteKind.BLUETOOTH && matchesPort &&
-            (!bluetoothCall || actual.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-        ) {
-            if (required || routeId == SYSTEM_AUDIO_ROUTE_ID) bluetoothSeen = true
+        val required = requiredKind
+        val kind = actual?.kind
+        val matchesPort = required == null || routeId == SYSTEM_AUDIO_ROUTE_ID || actual?.id == routeId
+        val requiredMatched =
+            when (required) {
+                null -> false
+                AudioRouteKind.BLUETOOTH ->
+                    actual?.kind == AudioRouteKind.BLUETOOTH && matchesPort &&
+                        (!bluetoothCall || actual.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+                AudioRouteKind.WIRED, AudioRouteKind.USB -> kind == required && matchesPort
+                else -> false
+            }
+        if (requiredMatched) {
+            if (required == AudioRouteKind.BLUETOOTH) bluetoothSeen = true
+            privateSeen = true
+            if (actual != null && kind != null && kind.isProtectedOutput) lastProtectedOutput = actual
             return PlaybackRouteDecision.ALLOW
         }
-        if (timedOut && (required || bluetoothSeen)) return PlaybackRouteDecision.MUTE
-        if (actual == null && (required || bluetoothSeen)) return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
-        if (bluetoothSeen) return PlaybackRouteDecision.MUTE
-        return if (required) PlaybackRouteDecision.WAIT_FOR_BLUETOOTH else PlaybackRouteDecision.ALLOW
+        if (required != null) {
+            if (timedOut) return PlaybackRouteDecision.MUTE
+            if (actual == null) return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
+            if (privateSeen || bluetoothSeen) return PlaybackRouteDecision.MUTE
+            return PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
+        }
+        if (routeId != SYSTEM_AUDIO_ROUTE_ID) {
+            // An explicit non-protected route (such as speaker) intentionally allows built-in output.
+            return PlaybackRouteDecision.ALLOW
+        }
+        if (actual == null) {
+            return if (privateSeen || bluetoothSeen) {
+                PlaybackRouteDecision.WAIT_FOR_BLUETOOTH
+            } else {
+                PlaybackRouteDecision.ALLOW
+            }
+        }
+        if (kind != null && kind.isProtectedOutput) {
+            if (kind == AudioRouteKind.BLUETOOTH &&
+                (!bluetoothCall || actual.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            ) {
+                bluetoothSeen = true
+            }
+            privateSeen = true
+            lastProtectedOutput = actual
+            return PlaybackRouteDecision.ALLOW
+        }
+        if (timedOut && (privateSeen || bluetoothSeen)) return PlaybackRouteDecision.MUTE
+        if (privateSeen || bluetoothSeen) return PlaybackRouteDecision.MUTE
+        return PlaybackRouteDecision.ALLOW
     }
 }
