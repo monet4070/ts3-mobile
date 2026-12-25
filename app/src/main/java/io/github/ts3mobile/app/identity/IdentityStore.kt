@@ -227,8 +227,7 @@ internal class IdentityStore(
         )
     }
 
-    private fun valid(encrypted: String?): String? =
-        encrypted?.let { (readMaterial(it) as? MaterialRead.Ready)?.material }
+    private fun valid(encrypted: String?): String? = encrypted?.let { (readMaterial(it) as? MaterialRead.Ready)?.material }
 
     private fun decode(encrypted: String): String =
         when (val read = readMaterial(encrypted)) {

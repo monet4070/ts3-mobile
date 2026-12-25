@@ -227,12 +227,14 @@ internal fun PushToTalkButton(
         pressed = true
         dispatch(true)
     }
+
     // The lift always reaches the idempotent dispatcher, even after a service-side
     // revocation cleared [pressed], so the microphone can never stay latched open.
     fun release() {
         if (pressed) pressed = false
         dispatch(false)
     }
+
     fun change(down: Boolean) {
         if (down) press() else release()
     }
