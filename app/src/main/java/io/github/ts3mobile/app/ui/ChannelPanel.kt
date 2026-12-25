@@ -91,7 +91,6 @@ import io.github.ts3mobile.protocol.Ts3Participant
 import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 
-@OptIn(ExperimentalFoundationApi::class)
 internal fun mirroredGuideX(
     x: Float,
     width: Float,
@@ -109,6 +108,7 @@ internal fun guideBranchEndX(
     return if (rtl) width - ltrEnd else ltrEnd
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChannelList(
     state: TeamSpeakServiceState,

@@ -60,7 +60,6 @@ class Ts3jSessionClient : Ts3SessionClient {
      * reported for the current generation, so [transportConnected] cannot report
      * the same event a second time as an unexplained transport loss.
      */
-
     @Volatile
     private var failureReported = false
 
