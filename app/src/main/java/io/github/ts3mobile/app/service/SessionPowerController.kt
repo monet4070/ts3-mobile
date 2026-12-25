@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.service
 
 import io.github.ts3mobile.protocol.ConnectionPhase
+import io.github.ts3mobile.protocol.sanitizedFailureTypes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -72,6 +73,9 @@ internal class SessionPowerController(
     private val isSessionActive: () -> Boolean = { true },
     private val wifiLock: SessionWifiLock? = null,
     private val onWifiLockError: (RuntimeException) -> Unit = {},
+    private val onCpuLockError: (RuntimeException) -> Unit = { error ->
+        System.err.println("TS3_AUDIO: CPU wake lock failed: ${error.sanitizedFailureTypes()}")
+    },
 ) : AutoCloseable {
     private var enabled = false
     private var phase = ConnectionPhase.DISCONNECTED
@@ -126,8 +130,10 @@ internal class SessionPowerController(
         try {
             if (lease > 0L) cpuLock.acquire(lease) else releaseIfHeld()
         } catch (error: RuntimeException) {
+            onCpuLockError(error)
             updateWifiLock(false)
-            throw error
+            reportHeldState()
+            return 0L
         }
         val wifiNeeded = lease > 0L && phase == ConnectionPhase.CONNECTED && speechActive && wifiConnected && cpuLock.isHeld
         val wifiReleasePending = updateWifiLock(wifiNeeded)

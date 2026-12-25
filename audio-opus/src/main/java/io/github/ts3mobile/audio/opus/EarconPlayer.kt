@@ -130,7 +130,8 @@ class EarconPlayer internal constructor(
                         preferred = preferredDevice,
                         kind = routing.selectedRoute.kind,
                         bluetoothCall = routing.selectedRoute.bluetoothCall,
-                        availableBluetooth = routing.routes.any { it.kind == AudioRouteKind.BLUETOOTH },
+                        availableBluetooth =
+                            routing.routes.any { it.kind == AudioRouteKind.BLUETOOTH && !it.bluetoothCall },
                         blocked = routing.switching || routing.safetyMuted,
                     )
                 val cancelled =
@@ -230,9 +231,9 @@ class EarconPlayer internal constructor(
             synchronized(lock) {
                 Quad(active, activeClip, pendingNormal.toList(), pendingRealtime)
             }
-        val activeDisallowed = currentClip != null && !currentClip.shouldPlay()
-        val realtimeDisallowed = realtimeSnapshot != null && !realtimeSnapshot.shouldPlay()
-        val disallowedNormals = normalSnapshot.filterNot { it.shouldPlay() }.toSet()
+        val activeDisallowed = currentClip != null && !safeShouldPlay(currentClip)
+        val realtimeDisallowed = realtimeSnapshot != null && !safeShouldPlay(realtimeSnapshot)
+        val disallowedNormals = normalSnapshot.filterNot(::safeShouldPlay).toSet()
 
         val toRelease =
             synchronized(lock) {
@@ -300,27 +301,40 @@ class EarconPlayer internal constructor(
         var warm: WarmOutput? = null
         try {
             while (true) {
-                when (val action = nextWorkerAction(warm)) {
-                    WorkerAction.Exit -> return
-                    is WorkerAction.Play -> warm = playWithWarm(warm, action.clip)
-                    is WorkerAction.ProactiveWarm -> {
-                        warm = openWarmOutput(warm, action.route, action.routeRevision, clip = null)
-                        if (warm == null) {
-                            synchronized(lock) {
-                                if (generation == action.routeRevision && pendingRealtime == null && pendingNormal.isEmpty()) {
-                                    warmUpBlockedRevision = action.routeRevision
+                val action = nextWorkerAction(warm)
+                try {
+                    when (action) {
+                        WorkerAction.Exit -> return
+                        is WorkerAction.Play -> warm = playWithWarm(warm, action.clip)
+                        is WorkerAction.ProactiveWarm -> {
+                            warm = openWarmOutput(warm, action.route, action.routeRevision, clip = null)
+                            if (warm == null) {
+                                synchronized(lock) {
+                                    if (generation == action.routeRevision && pendingRealtime == null &&
+                                        pendingNormal.isEmpty()
+                                    ) {
+                                        warmUpBlockedRevision = action.routeRevision
+                                    }
                                 }
                             }
                         }
-                    }
-                    WorkerAction.MaintainWarm -> {
-                        val current = warm ?: continue
-                        if (!maintainWarmStep(current)) {
-                            releaseWarm(current)
+                        WorkerAction.MaintainWarm -> {
+                            val current = warm ?: continue
+                            if (!maintainWarmStep(current)) {
+                                releaseWarm(current)
+                                warm = null
+                            }
+                        }
+                        WorkerAction.ReleaseWarm -> {
+                            releaseWarm(warm)
                             warm = null
                         }
                     }
-                    WorkerAction.ReleaseWarm -> {
+                } catch (error: InterruptedException) {
+                    throw error
+                } catch (error: Throwable) {
+                    logWorkerFailure("earcon worker action failed", error)
+                    if (action is WorkerAction.Play) {
                         releaseWarm(warm)
                         warm = null
                     }
@@ -331,6 +345,33 @@ class EarconPlayer internal constructor(
         } finally {
             releaseWarm(warm)
         }
+    }
+
+    private fun safeShouldPlay(clip: QueuedClip): Boolean =
+        try {
+            clip.shouldPlay()
+        } catch (error: InterruptedException) {
+            throw error
+        } catch (error: Throwable) {
+            logWorkerFailure("earcon cue guard failed", error)
+            false
+        }
+
+    private fun safePcmProvider(clip: QueuedClip): ShortArray? =
+        try {
+            clip.pcmProvider()
+        } catch (error: InterruptedException) {
+            throw error
+        } catch (error: Throwable) {
+            logWorkerFailure("earcon cue provider failed", error)
+            null
+        }
+
+    private fun logWorkerFailure(
+        stage: String,
+        error: Throwable,
+    ) {
+        System.err.println("TS3_AUDIO: $stage: ${error.sanitizedFailureTypes()}")
     }
 
     private fun nextWorkerAction(warm: WarmOutput?): WorkerAction {
@@ -408,13 +449,13 @@ class EarconPlayer internal constructor(
         existingWarm: WarmOutput?,
         clip: QueuedClip,
     ): WarmOutput? {
-        if (!clip.shouldPlay()) return existingWarm
+        if (!safeShouldPlay(clip)) return existingWarm
         val cached = synchronized(samples) { samples[clip.cacheKey] }
         val pcm =
-            cached ?: clip.pcmProvider().also { decoded ->
+            cached ?: safePcmProvider(clip)?.also { decoded ->
                 if (decoded.isNotEmpty()) synchronized(samples) { samples.putIfAbsent(clip.cacheKey, decoded) }
-            }
-        if (pcm.isEmpty() || clip.isExpired() || !clip.shouldPlay()) return existingWarm
+            } ?: return existingWarm
+        if (pcm.isEmpty() || clip.isExpired() || !safeShouldPlay(clip)) return existingWarm
         if (synchronized(lock) { closed || muted || clip.routeRevision != generation }) return existingWarm
 
         val reusable =
@@ -732,16 +773,17 @@ class EarconPlayer internal constructor(
                 val kind = actual?.let(AudioRouteDevices::routeKindForDeviceType)
                 val sco = actual == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                 val bluetooth = kind == AudioRouteKind.BLUETOOTH
+                val bluetoothMedia = bluetooth && !sco
                 val privateWired = kind == AudioRouteKind.WIRED || kind == AudioRouteKind.USB
                 val routeAllowed =
                     when {
                         actual == null -> false
                         requested.bluetoothCall -> sco
-                        requested.bluetooth -> bluetooth
+                        requested.bluetooth -> bluetoothMedia
                         requested.id != SYSTEM_AUDIO_ROUTE_ID -> kind == requested.kind
-                        confirmedBluetooth -> bluetooth
-                        requested.expectsBluetooth -> bluetooth || privateWired
-                        else -> true
+                        confirmedBluetooth -> bluetoothMedia
+                        requested.expectsBluetooth -> bluetoothMedia || privateWired
+                        else -> !sco
                     }
                 val wasConfirmed = routeConfirmed || confirmedBluetooth || audible || started
                 when {
@@ -758,7 +800,7 @@ class EarconPlayer internal constructor(
                     }
                     else -> {
                         routeConfirmed = true
-                        if (bluetooth) confirmedBluetooth = true
+                        if (bluetoothMedia) confirmedBluetooth = true
                         if (started && !audible) {
                             audible = true
                             shouldRaiseVolume = true
@@ -770,7 +812,7 @@ class EarconPlayer internal constructor(
         toRelease?.release()
         if (unsafe) onUnsafeRoute()
         if (shouldRaiseVolume) {
-            if (clip != null && (clip.isExpired() || !clip.shouldPlay())) {
+            if (clip != null && (clip.isExpired() || !safeShouldPlay(clip))) {
                 synchronized(lock) {
                     if (active === track && activeGeneration == clipGen) {
                         activeClip = null

@@ -236,6 +236,31 @@ class Ts3jChannelFilesTest {
             }
         }
 
+    @Test fun uncertainListingIsScopedToChannelAndPathUntilStaleDrainExpires() {
+        var nowNanos = 0L
+        val replies = Ts3jChannelFileReplies(clockNanos = { nowNanos })
+        var respondFirst = false
+        val files =
+            client(replies, timeout = 20) { command ->
+                val channelId = command.get("cid").value.toInt()
+                val path = command.get("path").value
+                if (channelId == 7 && path == "/first" && !respondFirst) {
+                    TextSendOutcome.Accepted
+                } else {
+                    replies.accept("notifyfilelistfinished", mapOf("cid" to channelId.toString(), "path" to path))
+                    TextSendOutcome.Accepted
+                }
+            }
+        assertEquals(ChannelFileResult.Failed(ChannelFileFailure.TIMED_OUT), files.list(7, "/first") { true })
+        assertEquals(ChannelFileResult.Success(emptyList<ChannelFileEntry>()), files.list(7, "/second") { true })
+        assertEquals(ChannelFileResult.Success(emptyList<ChannelFileEntry>()), files.list(8, "/first") { true })
+        assertEquals(ChannelFileResult.Failed(ChannelFileFailure.RECONNECT_REQUIRED), files.list(7, "/first") { true })
+
+        nowNanos += 5_000_000_001L
+        respondFirst = true
+        assertEquals(ChannelFileResult.Success(emptyList<ChannelFileEntry>()), files.list(7, "/first") { true })
+    }
+
     private fun client(
         replies: Ts3jChannelFileReplies,
         timeout: Long = 1_000,

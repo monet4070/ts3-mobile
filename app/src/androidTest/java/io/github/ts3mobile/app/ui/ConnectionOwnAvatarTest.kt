@@ -10,6 +10,9 @@ import io.github.ts3mobile.app.ConnectionFormState
 import io.github.ts3mobile.app.Ts3MobileApplication
 import io.github.ts3mobile.app.appearance.OwnAvatarCache
 import io.github.ts3mobile.app.ui.theme.Ts3MobileTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -38,6 +41,34 @@ class ConnectionOwnAvatarTest {
 
                 cache.clear("voice.example.org", 9987, null)
                 assertNull(OwnAvatarCache(dir).read("voice.example.org", 9987, null))
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test fun concurrentSavesLeaveOneValidThumbnailWithoutTempFiles() =
+        runBlocking {
+            val dir = File(rule.activity.cacheDir, "own-avatar-concurrent-${System.nanoTime()}")
+            try {
+                val cache = OwnAvatarCache(dir)
+                val colors = listOf(Color.RED, Color.GREEN, Color.BLUE)
+                colors.map { color ->
+                    async(Dispatchers.IO) {
+                        val source = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+                        try {
+                            cache.save("voice.example.org", 9987, null, source)
+                        } finally {
+                            source.recycle()
+                        }
+                    }
+                }.awaitAll()
+                val reloaded = OwnAvatarCache(dir).read("voice.example.org", 9987, null)
+                assertNotNull(reloaded)
+                assertTrue(reloaded!!.width <= 128 && reloaded.height <= 128)
+                assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+                cache.clear("voice.example.org", 9987, null)
+                assertNull(OwnAvatarCache(dir).read("voice.example.org", 9987, null))
+                assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
             } finally {
                 dir.deleteRecursively()
             }

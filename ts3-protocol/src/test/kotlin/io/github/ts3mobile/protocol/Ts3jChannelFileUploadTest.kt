@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
@@ -152,6 +153,31 @@ class Ts3jChannelFileUploadTest {
                     assertEquals(if (status == null) listOf("/file") else emptyList(), deleted)
                     worker.await()
                 }
+            }
+        }
+
+    @Test fun delayedRejectionAfterTcpFinIsReportedAsFailure() =
+        runBlocking {
+            val replies = Ts3jChannelFileReplies()
+            ServerSocket(0, 1, fixtureIpv4Loopback).use { server ->
+                val worker =
+                    async(Dispatchers.IO) {
+                        server.soTimeout = 3_000
+                        server.accept().use { socket ->
+                            socket.soTimeout = 3_000
+                            socket.getInputStream().readBytes()
+                        }
+                        delay(15)
+                        replies.accept("notifystatusfiletransfer", mapOf("serverftfid" to "81", "status" to "2068"))
+                    }
+                val transport =
+                    transport(replies) { command ->
+                        replies.accept("notifystartupload", offer(command, server.localPort))
+                        TextSendOutcome.Accepted
+                    }
+                val result = runInterruptible(Dispatchers.IO) { upload(transport, staged(byteArrayOf(1, 2, 3))) }
+                worker.await()
+                assertEquals(ChannelFileResult.Failed(ChannelFileFailure.QUOTA_EXCEEDED), result)
             }
         }
 
