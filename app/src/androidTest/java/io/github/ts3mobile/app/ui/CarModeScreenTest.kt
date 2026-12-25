@@ -151,7 +151,7 @@ class CarModeScreenTest {
         val channels = (1..300).map { id -> Ts3Channel(id, 0, id - 1, "Channel $id", 0, false, id == 1) }
         fixture.state.value =
             fixture.state.value.copy(
-                snapshot = fixture.state.value.snapshot.copy(channels = channels, currentChannelId = 1),
+                snapshot = fixture.state.value.snapshot.copy(channels = channels),
             )
         rule.setContent { fixture.Render() }
         openCarModeFromMoreMenu()
