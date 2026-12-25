@@ -370,7 +370,6 @@ internal class MicrophoneController(
     }
 
     suspend fun stopSerialized() {
-        captureFence.set(CaptureFence.from(state.value))
         pushToTalkVisit.set(null)
         floating.disarm()
         voiceSource.disable()

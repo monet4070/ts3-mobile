@@ -104,7 +104,7 @@ class BackgroundRuntimeControllerTest {
                 state,
                 MutableStateFlow(true),
                 MutableStateFlow(DefaultNetworkState.Unknown),
-                SessionGeneration(),
+                SessionGeneration().apply { beginSession() },
                 { _, _ -> },
                 cpuLock = cpuLock,
             )
