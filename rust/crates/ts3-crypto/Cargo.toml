@@ -1,0 +1,20 @@
+[package]
+name = "ts3-crypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aes.workspace = true
+base64.workspace = true
+curve25519-dalek.workspace = true
+eax.workspace = true
+md-5.workspace = true
+num-bigint.workspace = true
+p256.workspace = true
+rand.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
