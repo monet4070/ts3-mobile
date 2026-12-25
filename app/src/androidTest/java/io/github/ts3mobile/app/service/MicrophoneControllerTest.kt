@@ -312,6 +312,30 @@ class MicrophoneControllerTest {
             assertEquals(0, fixture.capture.starts)
         }
 
+    @Test fun pushToTalkReleaseStillStopsAfterRouteInvalidationTransientCallbacks() =
+        Fixture().use { fixture ->
+            val source = fixture.bindFloatingSource()
+            fixture.controller.setAppVisible(true)
+            fixture.controller.setPushToTalkPressed(true)
+            assertTrue(fixture.state.value.isTransmitting)
+            assertTrue(source.isTransmitting)
+
+            fixture.capture.invalidating = { fixture.capture.speech(false) }
+            fixture.controller.invalidateRouting()
+            assertFalse(fixture.state.value.isTransmitting)
+            assertNull(source.pollEncodedFrame())
+
+            fixture.capture.invalidating = { fixture.capture.speech(true) }
+            fixture.controller.invalidateRouting()
+            assertTrue(fixture.state.value.isTransmitting)
+
+            fixture.controller.setPushToTalkPressed(false)
+            assertFalse(fixture.state.value.isTransmitting)
+            assertFalse(fixture.state.value.isCapturing)
+            assertFalse(fixture.capture.isCapturing)
+            assertNull(source.pollEncodedFrame())
+        }
+
     @Test fun offReturnsOnMainWhileStopBlocksAndQuickOnWaitsForOldCapture() {
         Fixture(Dispatchers.IO).use { fixture ->
             val entered = CountDownLatch(1)
@@ -571,6 +595,7 @@ class MicrophoneControllerTest {
         var stopRelease: CountDownLatch? = null
         var beforeStop: () -> Unit = {}
         var beforeStart: () -> Unit = {}
+        var invalidating: () -> Unit = {}
         var settings = MicrophoneSettings()
         private var gated = false
 
@@ -591,6 +616,7 @@ class MicrophoneControllerTest {
 
         override fun invalidateRouting() {
             routeInvalidations++
+            invalidating()
         }
 
         override fun start() {

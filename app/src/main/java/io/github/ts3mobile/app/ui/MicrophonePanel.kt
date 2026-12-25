@@ -206,7 +206,9 @@ internal fun PushToTalkButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     var wasTransmitting by remember { mutableStateOf(false) }
+    val currentEnabled by rememberUpdatedState(enabled)
     val currentChange by rememberUpdatedState(onPushToTalkChanged)
+    val dispatch = rememberPushToTalkDispatcher { currentChange(it) }
     val audibleTransmitting = enabled && isTransmitting && !talkPowerBlocked
     val label =
         stringResource(
@@ -220,22 +222,28 @@ internal fun PushToTalkButton(
             },
         )
 
+    fun press() {
+        if (pressed || !currentEnabled) return
+        pressed = true
+        dispatch(true)
+    }
+    // The lift always reaches the idempotent dispatcher, even after a service-side
+    // revocation cleared [pressed], so the microphone can never stay latched open.
+    fun release() {
+        if (pressed) pressed = false
+        dispatch(false)
+    }
     fun change(down: Boolean) {
-        val next = down && enabled
-        if (next == pressed) return
-        pressed = next
-        currentChange(next)
+        if (down) press() else release()
     }
     LaunchedEffect(enabled) {
-        if (!enabled && pressed) change(false)
+        if (!enabled && pressed) release()
     }
     LaunchedEffect(isTransmitting) {
-        if (wasTransmitting && !isTransmitting && pressed) {
-            pressed = false
-        }
+        if (wasTransmitting && !isTransmitting && pressed) release()
         wasTransmitting = isTransmitting
     }
-    if (pressed) ReleasePushToTalkEffect { change(false) }
+    if (pressed) ReleasePushToTalkEffect { release() }
     val motionReduced = LocalStage.current.reduceMotion || !ValueAnimator.areAnimatorsEnabled()
     val durationMs =
         when {
@@ -254,11 +262,11 @@ internal fun PushToTalkButton(
                 role = Role.Button
                 contentDescription = label
                 onClick {
-                    if (isTransmitting && !pressed) currentChange(false) else change(!pressed)
+                    if (isTransmitting && !pressed) release() else change(!pressed)
                     true
                 }
             }
-            .onFocusChanged { if (!it.hasFocus && pressed) change(false) }
+            .onFocusChanged { if (!it.hasFocus && pressed) release() }
             .onKeyEvent {
                 if (it.key != Key.Spacebar && it.key != Key.Enter && it.key != Key.DirectionCenter) return@onKeyEvent false
                 change(it.type == KeyEventType.KeyDown)

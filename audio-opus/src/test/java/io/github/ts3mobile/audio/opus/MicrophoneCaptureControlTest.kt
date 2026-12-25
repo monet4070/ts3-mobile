@@ -9,6 +9,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MicrophoneCaptureControlTest {
+    @Test fun routeResetPreservesTransmissionOnlyForAlwaysOpenCapture() {
+        val pushToTalk = MicrophoneCaptureControl(1L, preserveSpeechOnRouteReset = { true })
+        pushToTalk.frames.publish(pushToTalk.frames.revision(), listOf(byteArrayOf(1)), true)
+        assertTrue(pushToTalk.observeRoute(7, AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        assertNull(pushToTalk.frames.poll())
+        assertTrue(pushToTalk.frames.isTransmitting())
+
+        val volumeGate = MicrophoneCaptureControl(2L, preserveSpeechOnRouteReset = { false })
+        volumeGate.frames.publish(volumeGate.frames.revision(), listOf(byteArrayOf(1)), true)
+        assertTrue(volumeGate.observeRoute(8, AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        assertNull(volumeGate.frames.poll())
+        assertFalse(volumeGate.frames.isTransmitting())
+    }
+
     @Test fun observedScoLossRevokesQueuedAndPartialAudioBeforeTheHeadsetReturns() {
         val control = MicrophoneCaptureControl(1L)
         val assembler = CaptureInputAssembler()

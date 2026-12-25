@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal class MicrophoneCaptureControl(
     val generation: Long,
     onTransmissionChanged: () -> Unit = {},
+    private val preserveSpeechOnRouteReset: () -> Boolean = { false },
 ) {
     val running = AtomicBoolean(true)
     val frames = CaptureVoiceBuffer(onTransmissionChanged)
@@ -46,7 +47,7 @@ internal class MicrophoneCaptureControl(
     }
 
     fun invalidateRoute() {
-        frames.reset()
+        frames.reset(preserveSpeech = preserveSpeechOnRouteReset())
         routeRevision.incrementAndGet()
         echoState = EchoCancellationState.PENDING
     }
