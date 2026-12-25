@@ -162,15 +162,16 @@ class Ts3jSessionClient : Ts3SessionClient {
                 created.setVoiceHandler(voiceReceiver::voice)
                 created.setWhisperHandler(voiceReceiver::whisper)
                 created.addListener(createEventAdapter(created, token, connectionAttempt))
-                if (generation.withCurrent(token) {
+                val registered =
+                    generation.withCurrent(token) {
                         socket = created
                         failureReported = false
                         snapshotStore.clear()
                         created.setMicrophone(voiceSource?.toMicrophone(token, created))
                         socketAssigned = true
                         true
-                    } != true
-                ) {
+                    } == true
+                if (!registered) {
                     runCatching { created.close() }
                     return
                 }

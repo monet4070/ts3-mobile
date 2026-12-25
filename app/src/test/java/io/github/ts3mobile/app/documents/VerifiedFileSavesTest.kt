@@ -178,7 +178,12 @@ class VerifiedFileSavesTest {
                 )
             val owner = Any()
             lateinit var request: DocumentPickerRequest
-            assertTrue(saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, {}) { request = it; true })
+            assertTrue(
+                saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, {}) {
+                    request = it
+                    true
+                },
+            )
             assertTrue(saves.accept(request.id, "target"))
             runCurrent()
 
@@ -204,10 +209,12 @@ class VerifiedFileSavesTest {
                 )
             val owner = Any()
             lateinit var request: DocumentPickerRequest
-            assertTrue(saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, { result = it }) {
-                request = it
-                true
-            })
+            assertTrue(
+                saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, { result = it }) {
+                    request = it
+                    true
+                },
+            )
             assertTrue(saves.accept(request.id, "target"))
             runCurrent()
             assertFalse(saves.available)
