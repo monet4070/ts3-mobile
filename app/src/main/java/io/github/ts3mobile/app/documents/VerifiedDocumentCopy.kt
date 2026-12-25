@@ -39,6 +39,8 @@ internal fun copyVerifiedDocument(
         DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE
     } catch (_: IllegalArgumentException) {
         DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE
+    } catch (_: RuntimeException) {
+        DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE
     }
 }
 

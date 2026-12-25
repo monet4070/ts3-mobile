@@ -240,6 +240,33 @@ class IdentityExportControllerTest {
             assertEquals(IdentityExportStatus.READY, replacement.state.value.status)
         }
 
+    @Test fun failedRefreshAfterSuccessClearsStaleSnapshotAndExportedState() =
+        runTest {
+            var fail = false
+            val identitySnapshot = snapshot()
+            val controller =
+                IdentityExportController(
+                    backgroundScope,
+                    { material },
+                    { if (fail) throw IllegalStateException("fixture storage unavailable") else identitySnapshot },
+                    StandardTestDispatcher(testScheduler),
+                ) { text, passphrase ->
+                    PreparedIdentityBackup.prepare(text, passphrase, codec)
+                }
+            controller.refresh()
+            runCurrent()
+            assertEquals(IdentityExportStatus.READY, controller.state.value.status)
+            assertNotNull(controller.state.value.snapshot)
+
+            fail = true
+            controller.refresh()
+            runCurrent()
+            assertEquals(IdentityExportStatus.IDENTITY_UNAVAILABLE, controller.state.value.status)
+            assertNull(controller.state.value.snapshot)
+            assertNull(controller.state.value.exported)
+            controller.close()
+        }
+
     private fun TestScope.controller(read: suspend () -> String = { material }): IdentityExportController =
         IdentityExportController(backgroundScope, read, { snapshot() }, StandardTestDispatcher(testScheduler)) { text, passphrase ->
             PreparedIdentityBackup.prepare(text, passphrase, codec)

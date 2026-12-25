@@ -3,6 +3,7 @@ package io.github.ts3mobile.app.documents
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -106,20 +107,39 @@ internal class VerifiedFileSaves<Target : Any>(
             else -> {
                 operation = current.copy(phase = Phase.WRITING)
                 scope.launch {
-                    val result = copy(current.document, target)
-                    val writing = operation?.takeIf { it.phase == Phase.WRITING && it.pickerId == requestId } ?: return@launch
-                    if (result == DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE && writing.document.isCurrent() &&
-                        !isExpired(writing) && writing.failedTargets.size < MAX_RETRIES
-                    ) {
-                        retainForRetry(writing.copy(failedTargets = writing.failedTargets + target), result)
-                    } else {
-                        val finalResult =
-                            when {
-                                result != DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE -> result
-                                writing.document.isCurrent() -> DocumentSaveResult.SOURCE_UNAVAILABLE_WITH_TARGET
-                                else -> DocumentSaveResult.SESSION_CHANGED_WITH_TARGET
+                    try {
+                        val result =
+                            try {
+                                copy(current.document, target)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE
                             }
-                        complete(writing, finalResult)
+                        val writing =
+                            operation?.takeIf { it.phase == Phase.WRITING && it.pickerId == requestId }
+                                ?: return@launch
+                        if (result == DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE && writing.document.isCurrent() &&
+                            !isExpired(writing) && writing.failedTargets.size < MAX_RETRIES
+                        ) {
+                            retainForRetry(writing.copy(failedTargets = writing.failedTargets + target), result)
+                        } else {
+                            val finalResult =
+                                when {
+                                    result != DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE -> result
+                                    writing.document.isCurrent() -> DocumentSaveResult.SOURCE_UNAVAILABLE_WITH_TARGET
+                                    else -> DocumentSaveResult.SESSION_CHANGED_WITH_TARGET
+                                }
+                            complete(writing, finalResult)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        val writing =
+                            operation?.takeIf { it.phase == Phase.WRITING && it.pickerId == requestId }
+                        if (writing != null) complete(writing, DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE)
+                        throw cancelled
+                    } finally {
+                        val stuck = operation?.takeIf { it.phase == Phase.WRITING && it.pickerId == requestId }
+                        if (stuck != null) complete(stuck, DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE)
                     }
                 }
             }

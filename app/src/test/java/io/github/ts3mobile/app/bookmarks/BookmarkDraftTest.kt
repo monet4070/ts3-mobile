@@ -104,4 +104,16 @@ class BookmarkDraftTest {
         assertEquals("new-server", saved.password)
         assertEquals("new-channel", saved.channelPassword)
     }
+    @Test fun changingEitherPartOfTheEndpointClearsIdentityBinding() {
+        val bound = draft.copy(entry = original.copy(identityProfileId = "fixture-profile"))
+        (listOf("other.example.com", " ") to "host").let { (hosts, _) ->
+            hosts.forEach { host -> assertNull(bound.withEndpoint(host = host).toBookmark().identityProfileId) }
+        }
+        assertNull(bound.withEndpoint(port = "9988").toBookmark().identityProfileId)
+        val equivalent = bound.withEndpoint(host = " VOICE.EXAMPLE.COM ", port = "09987")
+        assertEquals("fixture-profile", equivalent.toBookmark().identityProfileId)
+        val restored = bound.withEndpoint(host = "other.example.com").withEndpoint(host = original.host)
+        assertNull(restored.toBookmark().identityProfileId)
+    }
+
 }
