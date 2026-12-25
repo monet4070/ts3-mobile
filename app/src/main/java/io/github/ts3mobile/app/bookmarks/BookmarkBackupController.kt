@@ -63,10 +63,10 @@ internal data class BookmarkBackupState(
         get() =
             pickerSlotBusy ||
                 status in
-                    setOf(
-                        BookmarkBackupStatus.SELECTING_EXPORT,
-                        BookmarkBackupStatus.SELECTING_IMPORT,
-                    )
+                setOf(
+                    BookmarkBackupStatus.SELECTING_EXPORT,
+                    BookmarkBackupStatus.SELECTING_IMPORT,
+                )
 }
 
 /**
