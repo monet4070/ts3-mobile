@@ -117,6 +117,7 @@ internal class ReconnectEngine(
     private suspend fun loop(owner: Recovery) {
         val epoch = owner.epoch
         var handoffRetryUsed = false
+        var skipNextBackoff = false
         while (isEpochActive(epoch)) {
             if (!host.networkAvailable.value) {
                 if (!publish(epoch, UserMessage.WaitingForNetwork)) return
@@ -125,7 +126,9 @@ internal class ReconnectEngine(
             if (!isEpochActive(epoch)) return
 
             val attempt = reconnectAttempt.get() + 1
-            if (!handoffRetryUsed) {
+            if (skipNextBackoff) {
+                skipNextBackoff = false
+            } else {
                 val delayMs = host.reconnectPolicy.delayForAttempt(attempt)
                 if (!publish(epoch, UserMessage.ReconnectScheduled(delayMs / 1_000, attempt))) return
                 delay(delayMs)
@@ -141,6 +144,7 @@ internal class ReconnectEngine(
                 AttemptResult.Success -> {
                     if (!continueAfterSuccess(owner) || !delegate.suspendAudioForReconnect(epoch)) return
                     handoffRetryUsed = false
+                    skipNextBackoff = false
                 }
                 AttemptResult.Stale -> return
                 is AttemptResult.Failed -> {
@@ -149,7 +153,11 @@ internal class ReconnectEngine(
                         if (!publish(epoch, UserMessage.HandoffIdentityWait(RECOMMENDED_RETRY_WAIT_SECONDS))) return
                         delay(RECOMMENDED_RETRY_WAIT_SECONDS * 1_000L)
                         handoffRetryUsed = true
-                    } else if (!result.retryable || handoffRetryUsed) {
+                        skipNextBackoff = true
+                    } else if (
+                        !result.retryable ||
+                        (handoffRetryUsed && result.status.category == ConnectionFailureCategory.CLONES_LIMIT)
+                    ) {
                         delegate.finishTerminalFailure(result.status, epoch, result.message)
                         return
                     } else if (!delegate.suspendAudioForReconnect(epoch)) {

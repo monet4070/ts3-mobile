@@ -166,6 +166,7 @@ internal fun OwnAvatarDialog(
     val busy = session.busy
     val prepared = session.prepared
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!busy && !picking) onDismiss() },
         title = { FeatureTitle(UiIcon.User, stringResource(R.string.own_avatar_title)) },
         text = {

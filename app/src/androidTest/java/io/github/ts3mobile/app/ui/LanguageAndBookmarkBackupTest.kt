@@ -1,5 +1,9 @@
 package io.github.ts3mobile.app.ui
 
+import android.app.LocaleManager
+import android.content.Context
+import android.os.Build
+import android.os.LocaleList
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,10 +30,13 @@ import io.github.ts3mobile.app.bookmarks.BookmarkState
 import io.github.ts3mobile.app.bookmarks.ServerBookmark
 import io.github.ts3mobile.app.settings.AppLanguage
 import io.github.ts3mobile.app.settings.AppLocaleController
+import io.github.ts3mobile.app.settings.LOCALE_MIGRATION_KEY
+import io.github.ts3mobile.app.settings.LOCALE_PREFS_NAME
 import io.github.ts3mobile.app.settings.readCurrentAppLanguage
 import io.github.ts3mobile.app.ui.theme.Ts3MobileTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -286,6 +293,43 @@ class LanguageAndBookmarkBackupTest {
             assertEquals(AppLanguage.FOLLOW_SYSTEM, controller.language.value)
         } finally {
             controller.select(context, original)
+        }
+    }
+
+    @Test
+    fun legacyStoredLanguageMigratesOnceToPlatformLocale() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        val context = rule.activity.applicationContext
+        val manager = context.getSystemService(LocaleManager::class.java) ?: return
+        val preferences = context.getSharedPreferences(LOCALE_PREFS_NAME, Context.MODE_PRIVATE)
+        val originalLocales = manager.applicationLocales
+        val hadLanguage = preferences.contains("language")
+        val previousLanguage = preferences.getString("language", null)
+        val hadMigration = preferences.contains(LOCALE_MIGRATION_KEY)
+        val previousMigration = preferences.getBoolean(LOCALE_MIGRATION_KEY, false)
+        try {
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
+            preferences.edit()
+                .remove(LOCALE_MIGRATION_KEY)
+                .putString("language", "en")
+                .commit()
+
+            assertEquals(AppLanguage.EN, readCurrentAppLanguage(context))
+            assertEquals("en", manager.applicationLocales.get(0).toLanguageTag())
+            assertTrue(preferences.getBoolean(LOCALE_MIGRATION_KEY, false))
+
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
+            assertEquals(AppLanguage.FOLLOW_SYSTEM, readCurrentAppLanguage(context))
+        } finally {
+            manager.applicationLocales = originalLocales
+            val editor = preferences.edit()
+            if (hadLanguage) editor.putString("language", previousLanguage) else editor.remove("language")
+            if (hadMigration) {
+                editor.putBoolean(LOCALE_MIGRATION_KEY, previousMigration)
+            } else {
+                editor.remove(LOCALE_MIGRATION_KEY)
+            }
+            editor.commit()
         }
     }
 

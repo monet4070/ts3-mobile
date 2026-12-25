@@ -138,6 +138,7 @@ internal fun ParticipantDetailsDialog(
         }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { FeatureTitle(UiIcon.User, stringResource(R.string.member_details_title)) },
         text = {

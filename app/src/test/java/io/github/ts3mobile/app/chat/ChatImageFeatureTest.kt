@@ -1,6 +1,7 @@
 package io.github.ts3mobile.app.chat
 
 import io.github.ts3mobile.app.settings.ChatImagePreviewMode
+import io.github.ts3mobile.app.ui.chatImageSampleSize
 import io.github.ts3mobile.app.ui.generateChatImageFileName
 import io.github.ts3mobile.protocol.MAX_TEXT_INPUT_BYTES
 import io.github.ts3mobile.protocol.TextTarget
@@ -55,6 +56,14 @@ class ChatImageFeatureTest {
         assertTrue(name.endsWith("_ab12.jpg"))
         assertTrue(name.isChannelFileName())
         assertTrue(name.isPreviewableImageName())
+    }
+
+    @Test
+    fun largeImagesAreSampledDownToTheOutputEdgeTarget() {
+        assertEquals(2, chatImageSampleSize(4_096, 4_096))
+        assertEquals(4, chatImageSampleSize(8_192, 4_096))
+        assertEquals(1, chatImageSampleSize(2_048, 2_048))
+        assertEquals(1, chatImageSampleSize(0, 100))
     }
 
     @Test

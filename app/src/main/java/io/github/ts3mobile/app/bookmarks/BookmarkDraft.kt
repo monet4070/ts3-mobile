@@ -16,7 +16,7 @@ internal data class BookmarkDraft(
         val samePort = port == this.port || (previousPort != null && previousPort == port.toIntOrNull())
         if (sameBookmarkHost(entry.host, host) && samePort) return edited
         return edited.copy(
-            entry = edited.entry.copy(password = "", channelPassword = ""),
+            entry = edited.entry.copy(password = "", channelPassword = "", identityProfileId = null),
             channel = "",
             selection = null,
             clearedPasswords = clearedPasswords || entry.password.isNotEmpty() || entry.channelPassword.isNotEmpty(),

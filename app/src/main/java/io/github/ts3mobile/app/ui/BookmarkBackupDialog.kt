@@ -91,6 +91,7 @@ internal fun BookmarkBackupDialog(
         bookmarkState.entries.count { it.rememberPasswords && (it.password.isNotEmpty() || it.channelPassword.isNotEmpty()) }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!busy) closeDialog() },
         title = { FeatureTitle(UiIcon.Archive, stringResource(R.string.bookmark_backup_title)) },
         text = {

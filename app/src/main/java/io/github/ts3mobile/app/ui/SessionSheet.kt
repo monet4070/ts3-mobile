@@ -73,6 +73,7 @@ internal fun LiveMicrophoneBar() {
 internal fun SessionSheet(
     title: String,
     onDismiss: () -> Unit,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -94,8 +95,13 @@ internal fun SessionSheet(
                 IconButton(onClick = onDismiss) { AppIcon(UiIcon.Close, stringResource(R.string.action_close)) }
             }
             LiveMicrophoneBar()
+            val contentModifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
+                contentModifier,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 content = content,
             )

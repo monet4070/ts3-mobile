@@ -21,6 +21,15 @@ class StageCropAndIndentTest {
         assertTrue(panned.y < 0.5f && panned.y > 0f)
     }
 
+    @Test fun mirroredGuideCoordinatesFollowRtlLayoutDirection() {
+        assertEquals(25f, mirroredGuideX(25f, 320f, rtl = false), 0f)
+        assertEquals(295f, mirroredGuideX(25f, 320f, rtl = true), 0f)
+        assertEquals(39f, guideBranchEndX(25f, 14f, 100f, 320f, rtl = false), 0f)
+        assertEquals(281f, guideBranchEndX(25f, 14f, 100f, 320f, rtl = true), 0f)
+        assertEquals(100f, guideBranchEndX(95f, 14f, 100f, 320f, rtl = false), 0f)
+        assertEquals(220f, guideBranchEndX(95f, 14f, 100f, 320f, rtl = true), 0f)
+    }
+
     @Test fun deepSubchannelIndentLeavesRoomForNicknamesOn320DpScreens() {
         val deepNarrow = channelParticipantIndent(depth = 6, screenWidthDp = 320)
         // 320dp - startPadding - 17dp status - 8dp gap - 48dp poke - 6dp end - 26dp 1 icon >= 115dp for nickname & badge.

@@ -97,6 +97,7 @@ internal fun ChannelFilesDialog(
 
     val locked = transfer.locked || upload.locked || manageBusy
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!transfer.saving && !upload.locked && !manageBusy) dismiss() },
         title = { FeatureTitle(UiIcon.Folder, stringResource(R.string.channel_files_probe_title)) },
         text = {

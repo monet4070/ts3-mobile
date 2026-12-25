@@ -2192,6 +2192,53 @@ class ConnectionCoordinatorTest {
         assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
     }
 
+    @Test
+    fun aNormalRetryableFailureAfterTheDelayedTwentyOneWaitStillRetries() {
+        prepareIdentityRefusalOnRecovery()
+        host.session.livenessResult = false
+        coordinator.onNetworkChanged(availableNetwork(2))
+        host.advance()
+        assertEquals(UserMessage.HandoffIdentityWait(RECOMMENDED_RETRY_WAIT_SECONDS), host.state.value.statusMessage)
+        assertEquals(2, host.session.connectCalls)
+
+        val retryTimes = mutableListOf<Long>()
+        host.session.connectAction = {
+            retryTimes += host.testScope.testScheduler.currentTime
+            if (retryTimes.size == 1) {
+                throw IOException("temporary network reset")
+            }
+        }
+        advance(RECOMMENDED_RETRY_WAIT_SECONDS * 1_000L)
+        host.advance()
+        assertEquals(4, host.session.connectCalls)
+        assertEquals(2, retryTimes.size)
+        assertEquals(10L, retryTimes[1] - retryTimes[0])
+        assertEquals(ConnectionPhase.CONNECTED, host.state.value.status.phase)
+    }
+
+    @Test
+    fun cancellationDuringConnectClosesTheCreatedSession() {
+        host.session.connectAction = { throw kotlinx.coroutines.CancellationException("fixture cancellation") }
+        coordinator.beginConnection(CONFIG)
+        host.advance()
+
+        assertEquals(1, host.session.connectCalls)
+        assertEquals(1, host.session.closeCalls)
+    }
+
+    @Test
+    fun terminalStatusIsPublishedBeforeBlockingCaptureRelease() {
+        connectEstablished()
+        var phaseDuringCaptureStop: ConnectionPhase? = null
+        host.microphoneStopAction = { phaseDuringCaptureStop = host.state.value.status.phase }
+
+        host.session.listener!!.onStatusChanged(ConnectionStatus(ConnectionPhase.DISCONNECTED, retryable = false))
+        host.advance()
+
+        assertEquals(ConnectionPhase.DISCONNECTED, phaseDuringCaptureStop)
+        assertEquals(ConnectionPhase.DISCONNECTED, host.state.value.status.phase)
+    }
+
     private fun prepareIdentityRefusalOnRecovery() {
         host.network.value = true
         coordinator.onNetworkChanged(availableNetwork(1))

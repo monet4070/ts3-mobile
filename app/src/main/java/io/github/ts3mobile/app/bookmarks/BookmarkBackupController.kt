@@ -47,6 +47,7 @@ internal data class BookmarkBackupState(
     val exportedWithPasswords: Boolean = false,
     val preview: BookmarkImportPreview? = null,
     val importedSummary: BookmarkImportPreview? = null,
+    val pickerSlotBusy: Boolean = false,
 ) {
     val working: Boolean
         get() =
@@ -60,7 +61,8 @@ internal data class BookmarkBackupState(
 
     val pickerOutstanding: Boolean
         get() =
-            status in
+            pickerSlotBusy ||
+                status in
                 setOf(
                     BookmarkBackupStatus.SELECTING_EXPORT,
                     BookmarkBackupStatus.SELECTING_IMPORT,
@@ -92,8 +94,10 @@ internal class BookmarkBackupController(
     private var job: Job? = null
     private var pendingExport: PreparedBookmarkBackup? = null
     private var pendingExportToken: Long? = null
+    private var exportPickerClaimed = false
     private var pendingImportPassphrase: CharArray? = null
     private var pendingImportToken: Long? = null
+    private var importPickerClaimed = false
     private var pendingImportEntries: List<ServerBookmark>? = null
     private var closed = false
 
@@ -102,7 +106,9 @@ internal class BookmarkBackupController(
         passphrase: CharArray,
         confirmation: CharArray,
     ) {
-        if (closed || mutableState.value.working || mutableState.value.pickerOutstanding) {
+        if (closed || mutableState.value.working || mutableState.value.pickerOutstanding ||
+            hasOutstandingPickerSlot()
+        ) {
             passphrase.fill('\u0000')
             confirmation.fill('\u0000')
             return
@@ -165,17 +171,20 @@ internal class BookmarkBackupController(
 
     fun claimCreateDocumentRequest(token: Long): Boolean {
         if (!current(token) || pendingExportToken != token || mutableState.value.createDocumentRequest != token) return false
-        mutableState.value = mutableState.value.copy(createDocumentRequest = null)
+        exportPickerClaimed = true
+        mutableState.value = mutableState.value.copy(createDocumentRequest = null, pickerSlotBusy = true)
         return true
     }
 
     fun onExportDocumentPicked(document: BackupDocument?) {
         val token = pendingExportToken ?: return
         pendingExportToken = null
+        exportPickerClaimed = false
         val prepared = pendingExport
         pendingExport = null
         if (!current(token) || prepared == null) {
             prepared?.close()
+            mutableState.value = mutableState.value.copy(pickerSlotBusy = hasOutstandingPickerSlot())
             return
         }
         if (document == null) {
@@ -221,7 +230,9 @@ internal class BookmarkBackupController(
     }
 
     fun startImport(passphrase: CharArray) {
-        if (closed || mutableState.value.working || mutableState.value.pickerOutstanding) {
+        if (closed || mutableState.value.working || mutableState.value.pickerOutstanding ||
+            hasOutstandingPickerSlot()
+        ) {
             passphrase.fill('\u0000')
             return
         }
@@ -247,17 +258,20 @@ internal class BookmarkBackupController(
 
     fun claimOpenDocumentRequest(token: Long): Boolean {
         if (!current(token) || pendingImportToken != token || mutableState.value.openDocumentRequest != token) return false
-        mutableState.value = mutableState.value.copy(openDocumentRequest = null)
+        importPickerClaimed = true
+        mutableState.value = mutableState.value.copy(openDocumentRequest = null, pickerSlotBusy = true)
         return true
     }
 
     fun onImportDocumentPicked(document: BackupDocument?) {
         val token = pendingImportToken ?: return
         pendingImportToken = null
+        importPickerClaimed = false
         val secret = pendingImportPassphrase
         pendingImportPassphrase = null
         if (!current(token) || secret == null) {
             secret?.fill('\u0000')
+            mutableState.value = mutableState.value.copy(pickerSlotBusy = hasOutstandingPickerSlot())
             return
         }
         if (document == null) {
@@ -351,18 +365,12 @@ internal class BookmarkBackupController(
 
     fun reset() {
         if (closed) return
-        generation++
-        job?.cancel()
-        clearSensitiveState()
-        mutableState.value = BookmarkBackupState(status = BookmarkBackupStatus.IDLE)
+        abandonPending(BookmarkBackupStatus.IDLE)
     }
 
     fun cancel() {
         if (closed) return
-        generation++
-        job?.cancel()
-        clearSensitiveState()
-        mutableState.value = BookmarkBackupState(status = BookmarkBackupStatus.CANCELLED)
+        abandonPending(BookmarkBackupStatus.CANCELLED)
     }
 
     override fun close() {
@@ -373,15 +381,44 @@ internal class BookmarkBackupController(
         closed = true
     }
 
+    private fun abandonPending(status: BookmarkBackupStatus) {
+        generation++
+        job?.cancel()
+        val keepExportSlot = exportPickerClaimed && pendingExportToken != null
+        val keepImportSlot = importPickerClaimed && pendingImportToken != null
+        pendingExport?.close()
+        pendingExport = null
+        pendingImportPassphrase?.fill('\u0000')
+        pendingImportPassphrase = null
+        pendingImportEntries = null
+        if (!keepExportSlot) {
+            pendingExportToken = null
+            exportPickerClaimed = false
+        }
+        if (!keepImportSlot) {
+            pendingImportToken = null
+            importPickerClaimed = false
+        }
+        mutableState.value =
+            BookmarkBackupState(
+                status = status,
+                pickerSlotBusy = hasOutstandingPickerSlot(),
+            )
+    }
+
     private fun clearSensitiveState() {
         pendingExport?.close()
         pendingExport = null
         pendingExportToken = null
+        exportPickerClaimed = false
         pendingImportPassphrase?.fill('\u0000')
         pendingImportPassphrase = null
         pendingImportToken = null
+        importPickerClaimed = false
         pendingImportEntries = null
     }
+
+    private fun hasOutstandingPickerSlot(): Boolean = pendingExportToken != null || pendingImportToken != null
 
     private fun current(token: Long): Boolean = !closed && generation == token
 
@@ -389,7 +426,9 @@ internal class BookmarkBackupController(
         token: Long,
         state: BookmarkBackupState,
     ) {
-        if (current(token)) mutableState.value = state
+        if (current(token)) {
+            mutableState.value = state.copy(pickerSlotBusy = hasOutstandingPickerSlot())
+        }
     }
 
     private fun isValidPassphrase(passphrase: CharArray): Boolean =

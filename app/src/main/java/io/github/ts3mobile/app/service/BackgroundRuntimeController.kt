@@ -11,6 +11,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import io.github.ts3mobile.audio.opus.PlaybackStatus
 import io.github.ts3mobile.protocol.sanitizedFailureTypes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,7 +98,12 @@ internal class BackgroundRuntimeController(
                     .distinctUntilChanged()
                     .collect { (playback, available, wifiConnected) ->
                         val (phase, enabled, speechActive) = playback
-                        powerController.update(enabled, phase, available, speechActive, wifiConnected)
+                        try {
+                            powerController.update(enabled, phase, available, speechActive, wifiConnected)
+                        } catch (error: Throwable) {
+                            if (error is CancellationException) throw error
+                            reportPowerFailure(error)
+                        }
                     }
             }
     }
@@ -107,14 +113,29 @@ internal class BackgroundRuntimeController(
         state.update { it.copy(backgroundRuntime = it.backgroundRuntime.copy(keepCpuAwake = enabled)) }
     }
 
-    fun startManualSession() =
-        powerController.startManualSession(
-            enabled = state.value.backgroundRuntime.keepCpuAwake,
-            networkAvailable = networkAvailable.value && !sessionGeneration.isDisconnectRequested,
-        )
+    fun startManualSession() {
+        try {
+            powerController.startManualSession(
+                enabled = state.value.backgroundRuntime.keepCpuAwake,
+                networkAvailable = networkAvailable.value && !sessionGeneration.isDisconnectRequested,
+            )
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            reportPowerFailure(error)
+        }
+    }
 
     fun releaseForDisconnect() {
-        powerController.update(false, state.value.status.phase, false)
+        try {
+            powerController.update(false, state.value.status.phase, false)
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            reportPowerFailure(error)
+        }
+    }
+
+    private fun reportPowerFailure(error: Throwable) {
+        System.err.println("TS3_AUDIO: background power update failed: ${error.sanitizedFailureTypes()}")
     }
 
     fun refresh() {

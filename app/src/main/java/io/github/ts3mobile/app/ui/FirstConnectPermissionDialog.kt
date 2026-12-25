@@ -123,6 +123,7 @@ internal fun FirstConnectPermissionDialog(
         }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { FeatureTitle(UiIcon.Shield, stringResource(R.string.first_connect_perm_title)) },
         text = {

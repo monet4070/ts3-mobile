@@ -20,6 +20,7 @@ internal fun CommunityNoticeDialog(
     onDismiss: () -> Unit,
 ) {
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { FeatureTitle(UiIcon.Info, stringResource(R.string.community_notice_title)) },
         text = {

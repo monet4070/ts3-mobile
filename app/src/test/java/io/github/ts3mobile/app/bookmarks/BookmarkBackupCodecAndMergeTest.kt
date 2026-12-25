@@ -288,6 +288,80 @@ class BookmarkBackupCodecAndMergeTest {
             controller.close()
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun lateExportPickerAfterCancelCannotApplyToANewExport() =
+        runTest {
+            val stored = mutableListOf(sampleBookmark(id = "s-1", name = "Alpha", host = "alpha.example.invalid"))
+            val controller =
+                BookmarkBackupController(
+                    scope = this,
+                    readBookmarks = { stored.toList() },
+                    importBookmarks = { incoming -> planBookmarkImport(stored, incoming).preview },
+                    io = Dispatchers.Unconfined,
+                    codec = codec,
+                )
+            val pass = "backup passphrase 123".toCharArray()
+            controller.startExport(includePasswords = true, passphrase = pass.copyOf(), confirmation = pass.copyOf())
+            advanceUntilIdle()
+            val oldToken = checkNotNull(controller.state.value.createDocumentRequest)
+            assertTrue(controller.claimCreateDocumentRequest(oldToken))
+            controller.cancel()
+            assertEquals(BookmarkBackupStatus.CANCELLED, controller.state.value.status)
+            assertTrue(controller.state.value.pickerOutstanding)
+
+            controller.startExport(includePasswords = true, passphrase = pass.copyOf(), confirmation = pass.copyOf())
+            advanceUntilIdle()
+            assertEquals(BookmarkBackupStatus.CANCELLED, controller.state.value.status)
+            assertNull(controller.state.value.createDocumentRequest)
+
+            controller.onExportDocumentPicked(InMemoryBackupDocument())
+            advanceUntilIdle()
+            assertEquals(BookmarkBackupStatus.CANCELLED, controller.state.value.status)
+            assertFalse(controller.state.value.pickerOutstanding)
+
+            controller.startExport(includePasswords = true, passphrase = pass.copyOf(), confirmation = pass.copyOf())
+            advanceUntilIdle()
+            val newToken = checkNotNull(controller.state.value.createDocumentRequest)
+            assertTrue(newToken > oldToken)
+            assertTrue(controller.claimCreateDocumentRequest(newToken))
+            val document = InMemoryBackupDocument()
+            controller.onExportDocumentPicked(document)
+            advanceUntilIdle()
+            assertEquals(BookmarkBackupStatus.EXPORT_VERIFIED, controller.state.value.status)
+            controller.close()
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun lateImportPickerAfterCancelCannotReplaceANewImportPassphraseSlot() =
+        runTest {
+            val controller =
+                BookmarkBackupController(
+                    scope = this,
+                    readBookmarks = { emptyList() },
+                    importBookmarks = { incoming -> planBookmarkImport(emptyList(), incoming).preview },
+                    io = Dispatchers.Unconfined,
+                    codec = codec,
+                )
+            controller.startImport("backup passphrase 123".toCharArray())
+            val oldToken = checkNotNull(controller.state.value.openDocumentRequest)
+            assertTrue(controller.claimOpenDocumentRequest(oldToken))
+            controller.cancel()
+            assertTrue(controller.state.value.pickerOutstanding)
+
+            controller.startImport("another passphrase 456".toCharArray())
+            assertNull(controller.state.value.openDocumentRequest)
+            controller.onImportDocumentPicked(InMemoryBackupDocument())
+            assertEquals(BookmarkBackupStatus.CANCELLED, controller.state.value.status)
+            assertFalse(controller.state.value.pickerOutstanding)
+
+            controller.startImport("another passphrase 456".toCharArray())
+            val newToken = checkNotNull(controller.state.value.openDocumentRequest)
+            assertTrue(newToken > oldToken)
+            controller.close()
+        }
+
     private class InMemoryBackupDocument(private val corruptOnRead: Boolean = false) : BackupDocument {
         var bytes: ByteArray = ByteArray(0)
 

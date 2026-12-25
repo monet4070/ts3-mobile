@@ -10,6 +10,8 @@ import java.nio.channels.Selector
 import java.nio.channels.SocketChannel
 import java.util.concurrent.TimeUnit
 
+private const val POST_EOF_STATUS_GRACE_MS = 400L
+
 internal class UploadTimeouts(
     val connectMs: Long = 3_000,
     val idleWriteMs: Long = 20_000,
@@ -100,16 +102,32 @@ internal fun SocketChannel.sendUpload(
         selection.interestOps(SelectionKey.OP_READ)
         val response = ByteBuffer.allocate(1)
         val confirmationDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeouts.confirmationMs)
-        while (true) {
+        var eofSeen = false
+        while (!eofSeen) {
             val waitMs = remaining(confirmationDeadline)
             if (acknowledged()) break
             when (read(response)) {
-                -1 -> break
+                -1 -> eofSeen = true
                 0 -> {
                     selector.select(waitMs)
                     selector.selectedKeys().clear()
                 }
                 else -> throw FileReplyFailure(ChannelFileFailure.INVALID_RESPONSE)
+            }
+        }
+        if (eofSeen) {
+            val graceDeadline =
+                minOf(
+                    confirmationDeadline,
+                    deadline,
+                    System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(POST_EOF_STATUS_GRACE_MS),
+                )
+            while (!acknowledged()) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (!current()) throw FileReplyFailure(ChannelFileFailure.SESSION_CHANGED)
+                val left = graceDeadline - System.nanoTime()
+                if (left <= 0L) break
+                Thread.sleep(minOf(10L, TimeUnit.NANOSECONDS.toMillis(left).coerceAtLeast(1L)))
             }
         }
         acknowledged()

@@ -648,6 +648,47 @@ class EarconPlayerRouteGuardTest {
         assertTrue("Condition did not become true within $timeoutMs ms", predicate())
     }
 
+    @Test
+    fun throwingCueGuardAndProviderDoNotKillTheWorker() {
+        val output = Output(type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        val outputs = ArrayDeque(listOf(output))
+        val unsafe = AtomicInteger()
+        EarconPlayer({ unsafe.incrementAndGet() }, { _, _ -> outputs.removeFirst() }).use { player ->
+            player.updateRouting(bluetoothAvailable, null)
+            player.play("throwing-guard", shouldPlay = { throw IllegalStateException("fixture guard") }) {
+                error("guard failure must not decode")
+            }
+            player.play("throwing-provider") { throw UnsatisfiedLinkError("fixture decoder") }
+            player.play(EarconTone.PTT_START)
+
+            assertTrue(output.released.await(2, TimeUnit.SECONDS))
+            assertEquals(EarconSynthesizer.synthesize(EarconTone.PTT_START).size, output.audibleFrames)
+            assertEquals(0, unsafe.get())
+        }
+    }
+
+    @Test
+    fun scoOnlyCommunicationRouteDoesNotBlockSystemSpeakerCueOrTripSafetyMute() {
+        val scoOnlyRouting =
+            AudioRoutingState(
+                routes =
+                    listOf(
+                        AudioRoutingState.SystemRoute,
+                        AudioRouteOption(4, AudioRouteKind.BLUETOOTH, bluetoothCall = true),
+                    ),
+            )
+        val output = Output(type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        val unsafe = AtomicInteger()
+        EarconPlayer({ unsafe.incrementAndGet() }, { _, _ -> output }).use { player ->
+            player.updateRouting(scoOnlyRouting, null)
+            player.play(EarconTone.PTT_START)
+
+            assertTrue(output.released.await(2, TimeUnit.SECONDS))
+            assertEquals(EarconSynthesizer.synthesize(EarconTone.PTT_START).size, output.audibleFrames)
+            assertEquals(0, unsafe.get())
+        }
+    }
+
     private class Output(
         private val accepted: Boolean = true,
         @Volatile var type: Int? = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,

@@ -19,6 +19,7 @@ import io.github.ts3mobile.app.service.HapticFeedbackPlayer
 import io.github.ts3mobile.app.service.QuickTileBridge
 import io.github.ts3mobile.app.service.SessionDiagnosticWriter
 import io.github.ts3mobile.app.settings.AppLocaleController
+import io.github.ts3mobile.app.settings.migrateLegacyAppLocaleIfNeeded
 import io.github.ts3mobile.app.settings.participantAudioPreferences
 import io.github.ts3mobile.app.settings.playbackPreferences
 import io.github.ts3mobile.app.settings.readCurrentAppLanguage
@@ -39,6 +40,7 @@ class Ts3MobileApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        migrateLegacyAppLocaleIfNeeded(this)
         audioDiagnosticScope.launch {
             if (UpdateInstallerRuntime.hasCacheArtifacts(this@Ts3MobileApplication)) {
                 updateInstaller.cleanCache()

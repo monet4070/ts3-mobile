@@ -70,6 +70,22 @@ class IdentityManagementScreenTest {
         rule.onNodeWithText("Create encrypted backup").assertIsNotEnabled()
     }
 
+    @Test
+    fun unavailableRefreshStatusDisablesExportEvenWithAStaleSummary() {
+        val summary = Ts3IdentitySummary("synthetic-uid", 0, 1)
+        val state =
+            IdentityExportState(
+                IdentitySnapshot(summary, null, false, "fixture"),
+                IdentityExportStatus.IDENTITY_UNAVAILABLE,
+            )
+        rule.setContent {
+            Ts3MobileTheme {
+                IdentityManagementScreen(state, IdentityUseState.IDLE, { _, _ -> error("must not export") }, {}, {}, {})
+            }
+        }
+        rule.onNodeWithText("Create encrypted backup").performScrollTo().assertIsNotEnabled()
+    }
+
     @Test fun unreadableStoredIdentityIsNotMisreportedAsAnIdentityNeverCreated() {
         val state = IdentityExportState(IdentitySnapshot(null, null, true, "fixture"), IdentityExportStatus.READY)
         rule.setContent { Ts3MobileTheme { IdentityManagementScreen(state, IdentityUseState.IDLE, { _, _ -> }, {}, {}, {}) } }

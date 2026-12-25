@@ -1,6 +1,10 @@
 package io.github.ts3mobile.app.documents
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -161,6 +165,77 @@ class VerifiedFileSavesTest {
             assertFalse(Files.exists(source))
             assertTrue(saves.available)
         }
+
+    @Test fun unexpectedCopyFailureResetsWritingAndAllowsANewSave() =
+        runTest {
+            val source = directory.newFile().toPath()
+            Files.write(source, byteArrayOf(1, 2, 3))
+            val saves =
+                VerifiedFileSaves<String>(
+                    backgroundScope,
+                    copy = { _, _ -> throw IllegalStateException("fixture provider failure") },
+                    discard = ::removeVerifiedStaging,
+                )
+            val owner = Any()
+            lateinit var request: DocumentPickerRequest
+            assertTrue(
+                saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, {}) {
+                    request = it
+                    true
+                },
+            )
+            assertTrue(saves.accept(request.id, "target"))
+            runCurrent()
+
+            assertEquals(DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE, saves.issue(owner))
+            assertTrue(saves.canRetry(owner))
+            saves.discardRetry(owner)
+            assertTrue(saves.available)
+            assertFalse(Files.exists(source))
+        }
+
+    @Test fun cancelledCopyResetsWritingSlotAndReportsIncompleteTarget() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val source = directory.newFile().toPath()
+            Files.write(source, byteArrayOf(1, 2, 3))
+            var result: DocumentSaveResult? = null
+            val saves =
+                VerifiedFileSaves<String>(
+                    scope,
+                    copy = { _, _ -> kotlinx.coroutines.awaitCancellation() },
+                    discard = ::removeVerifiedStaging,
+                )
+            val owner = Any()
+            lateinit var request: DocumentPickerRequest
+            assertTrue(
+                saves.start(owner, VerifiedDocument("fixture.bin", source) { true }, { result = it }) {
+                    request = it
+                    true
+                },
+            )
+            assertTrue(saves.accept(request.id, "target"))
+            runCurrent()
+            assertFalse(saves.available)
+
+            scope.cancel()
+            runCurrent()
+
+            assertTrue(saves.available)
+            assertEquals(DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE, result)
+            assertFalse(Files.exists(source))
+        }
+
+    @Test fun providerRuntimeExceptionMapsToIncompleteTarget() {
+        val source = directory.newFile().toPath()
+        Files.write(source, byteArrayOf(1, 2, 3))
+        val result =
+            copyVerifiedDocument(VerifiedDocument("fixture.bin", source) { true }) {
+                throw IllegalStateException("fixture provider failure")
+            }
+        assertEquals(DocumentSaveResult.TARGET_MAY_BE_INCOMPLETE, result)
+    }
 
     private fun prefixThenFail(prefix: ByteArrayOutputStream) =
         object : OutputStream() {

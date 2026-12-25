@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -143,6 +144,21 @@ class CarModeScreenTest {
         rule.onNodeWithText("Release to stop").assertIsDisplayed()
         rule.onNodeWithTag("car_ptt_pad").performTouchInput { up() }
         rule.runOnIdle { assertEquals(listOf(true, false, true, false), fixture.transmission) }
+    }
+
+    @Test fun largeChannelListUsesLazyRowsAndScrollsToTheLastChannel() {
+        val fixture = UiFixture(connected = true)
+        val channels = (1..300).map { id -> Ts3Channel(id, 0, id - 1, "Channel $id", 0, false, id == 1) }
+        fixture.state.value =
+            fixture.state.value.copy(
+                snapshot = fixture.state.value.snapshot.copy(channels = channels),
+            )
+        rule.setContent { fixture.Render() }
+        openCarModeFromMoreMenu()
+        rule.onNodeWithTag("car_channel_switcher").performClick()
+        rule.onNodeWithText("Switch Channel").assertIsDisplayed()
+        rule.onNodeWithTag("car_channel_picker_list").performScrollToNode(hasText("# Channel 300"))
+        rule.onNodeWithText("# Channel 300").assertIsDisplayed()
     }
 
     @Test fun channelOptionsSwitchOpenAndProtectedChannels() {
