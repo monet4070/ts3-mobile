@@ -101,14 +101,15 @@ internal class IdentitySecurityController(
                 repository.improveSecurityWithMaintenance { material, summary ->
                     startLevel = summary.securityLevel
                     finalLevel = summary.securityLevel
-                    publishIfCurrent(token) {
+                    publishIfCurrent(
+                        token,
                         IdentitySecurityState(
                             status = IdentitySecurityStatus.RUNNING,
                             startLevel = startLevel,
                             currentLevel = startLevel,
                             targetLevel = targetLevel,
-                        )
-                    }
+                        ),
+                    )
                     if (summary.securityLevel >= targetLevel) {
                         reachedTarget = true
                         return@improveSecurityWithMaintenance null
