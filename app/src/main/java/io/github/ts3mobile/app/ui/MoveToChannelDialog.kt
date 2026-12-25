@@ -56,6 +56,7 @@ internal fun MoveToChannelDialog(
         }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!submitting) onDismiss() },
         title = {
             FeatureTitle(

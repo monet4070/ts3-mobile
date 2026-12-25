@@ -41,6 +41,7 @@ internal fun BookmarkListDialog(
 ) {
     val available = !state.loading && !state.busy
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

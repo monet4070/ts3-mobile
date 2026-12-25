@@ -42,6 +42,7 @@ internal fun SessionSearchDialog(
     val focus = LocalFocusManager.current
     val results = remember(state.snapshot, query) { searchSession(state.snapshot, query) }
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.discovery_title)) },
         text = {

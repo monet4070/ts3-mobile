@@ -40,6 +40,7 @@ internal fun PresenceDialog(
             !state.presence.pending
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = {
             Text(

@@ -98,6 +98,7 @@ private fun ChatImageSendDialog(
     var linkCopied by remember(link) { mutableStateOf(false) }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = { if (!uploading && !sending) close() },
         title = { FeatureTitle(UiIcon.Image, stringResource(R.string.chat_send_image_title)) },
         text = {

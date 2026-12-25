@@ -2,13 +2,14 @@ package io.github.ts3mobile.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -37,8 +39,7 @@ internal fun CarChannelPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val joinableChannels = remember(channels) { channels.filter { ChannelSpacer.parse(it.name, it.parentId) == null } }
-    val countsByChannel = remember(participants) { participants.groupingBy { it.channelId }.eachCount() }
-    SessionSheet(stringResource(R.string.car_mode_switch_channel), onDismiss) {
+    SessionSheet(stringResource(R.string.car_mode_switch_channel), onDismiss, scrollable = false) {
         if (joinableChannels.isEmpty()) {
             Text(
                 stringResource(R.string.car_mode_no_channels),
@@ -48,11 +49,14 @@ internal fun CarChannelPickerSheet(
             )
             return@SessionSheet
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            joinableChannels.forEach { channel ->
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).testTag("car_channel_picker_list"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(joinableChannels, key = { it.id }) { channel ->
                 val isCurrent = channel.id == currentChannelId
                 val isSwitchingTo = channel.id == switchingChannelId
-                val count = countsByChannel[channel.id] ?: 0
+                val count = participants.count { it.channelId == channel.id }
                 val trailingText =
                     if (isSwitchingTo) {
                         stringResource(R.string.car_mode_channel_switching)

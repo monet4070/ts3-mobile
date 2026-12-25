@@ -300,7 +300,9 @@ class MicrophoneTrialTest {
         private val startedLatch: CountDownLatch? = null,
         private val closeGate: CompletableDeferred<Unit>? = null,
     ) : MicrophoneTrialSource {
-        @Volatile override var isCapturing = false
+
+        @Volatile
+        override var isCapturing = false
         override val isSilenced = false
         val closes = AtomicInteger(0)
 

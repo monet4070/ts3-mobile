@@ -58,6 +58,7 @@ internal fun ChannelDetailsDialog(
     val description = details?.description?.takeIf { it.isNotBlank() }
 
     InputDialog(
+        scrollable = false,
         onDismissRequest = onDismiss,
         title = { FeatureTitle(UiIcon.Info, displayName) },
         text = {

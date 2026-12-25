@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.appearance.LocalStage
@@ -91,6 +92,23 @@ import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
+internal fun mirroredGuideX(
+    x: Float,
+    width: Float,
+    rtl: Boolean,
+): Float = if (rtl) width - x else x
+
+internal fun guideBranchEndX(
+    guideX: Float,
+    branchLength: Float,
+    contentLimit: Float,
+    width: Float,
+    rtl: Boolean,
+): Float {
+    val ltrEnd = (guideX + branchLength).coerceAtMost(contentLimit)
+    return if (rtl) width - ltrEnd else ltrEnd
+}
+
 @Composable
 internal fun ChannelList(
     state: TeamSpeakServiceState,
@@ -396,10 +414,16 @@ internal fun ChannelList(
                             drawContent()
                             if (isCurrent) {
                                 val barWidth = 3.dp.toPx()
+                                val barX =
+                                    mirroredGuideX(
+                                        barWidth / 2f,
+                                        size.width,
+                                        layoutDirection == LayoutDirection.Rtl,
+                                    )
                                 drawLine(
                                     color = accentColor,
-                                    start = Offset(barWidth / 2f, 0f),
-                                    end = Offset(barWidth / 2f, size.height),
+                                    start = Offset(barX, 0f),
+                                    end = Offset(barX, size.height),
                                     strokeWidth = barWidth,
                                 )
                             }
@@ -413,8 +437,10 @@ internal fun ChannelList(
                                 .background(channelRowBg)
                                 .drawBehind {
                                     val stroke = 1.dp.toPx()
+                                    val rtl = layoutDirection == LayoutDirection.Rtl
                                     for (level in 0 until row.depth) {
-                                        val x = (25 + level * 32).coerceAtMost(137).dp.toPx()
+                                        val rawX = (25 + level * 32).coerceAtMost(137).dp.toPx()
+                                        val x = mirroredGuideX(rawX, size.width, rtl)
                                         val isInnermost = level == row.depth - 1
                                         drawLine(
                                             color = guideColor.copy(alpha = if (isInnermost) 0.92f else 0.55f),
@@ -424,10 +450,19 @@ internal fun ChannelList(
                                         )
                                         if (isInnermost) {
                                             val midY = size.height / 2f
+                                            val branchLength = 14.dp.toPx()
+                                            val branchEnd =
+                                                guideBranchEndX(
+                                                    guideX = rawX,
+                                                    branchLength = branchLength,
+                                                    contentLimit = rawX + branchLength,
+                                                    width = size.width,
+                                                    rtl = rtl,
+                                                )
                                             drawLine(
                                                 color = guideColor.copy(alpha = 0.92f),
                                                 start = Offset(x, midY),
-                                                end = Offset(x + 14.dp.toPx(), midY),
+                                                end = Offset(branchEnd, midY),
                                                 strokeWidth = stroke,
                                             )
                                         }

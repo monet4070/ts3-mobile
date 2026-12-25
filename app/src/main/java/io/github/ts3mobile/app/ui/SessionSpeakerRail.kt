@@ -38,9 +38,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -116,11 +117,20 @@ internal fun SessionLiveSpeakerRail(
                     Modifier
                         .widthIn(min = 58.dp, max = 68.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .then(if (!isOwn) Modifier.clickable { onSelectPeer(peerKey) } else Modifier)
-                        .clearAndSetSemantics {
+                        .then(
+                            if (!isOwn) {
+                                Modifier.clickable(onClickLabel = actionDesc, role = Role.Button) {
+                                    onSelectPeer(peerKey)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .semantics(mergeDescendants = true) {
                             contentDescription = actionDesc
                             if (spokenStatus != null) stateDescription = spokenStatus
                             if (!isOwn) role = Role.Button
+                            selected = isSelected
                         },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
