@@ -9,6 +9,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InviteEntryTest {
+    @Test fun externalQaSchemeDoesNotChangePastedInviteHandling() {
+        val entry = InviteEntry()
+        val scheme = "ts3server-perfqa"
+        val link = fixtureInvite("qa.example.invalid?cid=7", scheme)
+        entry.acceptExternal(link, scheme)
+        assertEquals(7, (entry.preview.value as InvitePreview.Target).invite.channelId)
+        entry.accept(link)
+        assertSame(InvitePreview.Invalid, entry.preview.value)
+    }
+
     @Test fun activeSessionAndRepeatedDeliveryRequireOneFreshConfirmation() {
         val entry = InviteEntry()
         val calls = mutableListOf<ServerConfig>()

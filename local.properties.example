@@ -26,8 +26,9 @@ sdk.dir=C:\\Android\\Sdk
 # Default TS3j comes from libs/ts3j. For a verified rebuild use this CLI override alone:
 # ./gradlew -Pts3jSourceRepository=/path/to/local/source/maven :ts3-protocol:test :app:assembleRelease
 
-# Read-only channel files QA (Debug only, omitted = false):
-# ./gradlew -PchannelFilesProbe=true :app:assembleDebug
+# Channel files are enabled in Debug and Release. There is no channelFilesProbe override.
+# Deep links use ts3server by default. Debug audioComparison uses ts3server-audioqa
+# and performanceQa uses ts3server-perfqa. Pasted and shared invites keep ts3server.
 # Explicit loopback server interoperability probe (omitted = skip):
 # ./gradlew -Pts3LocalFileProbePort=19987 :ts3-protocol:test --tests '*LocalChannelFilesProbeTest'
 

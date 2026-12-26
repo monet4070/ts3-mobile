@@ -17,7 +17,14 @@ internal class InviteEntry {
     val preview = mutablePreview.asStateFlow()
 
     fun accept(text: String) {
-        val invite = ServerInvite.parse(text)
+        acceptExternal(text, ServerInvite.SCHEME)
+    }
+
+    fun acceptExternal(
+        text: String,
+        scheme: String,
+    ) {
+        val invite = ServerInvite.parse(text, scheme)
         if (invite != null && (mutablePreview.value as? InvitePreview.Target)?.invite == invite) return
         mutablePreview.value = invite?.let(InvitePreview::Target) ?: InvitePreview.Invalid
     }

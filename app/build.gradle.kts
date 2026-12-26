@@ -8,6 +8,13 @@ plugins {
 val audioComparison = providers.gradleProperty("audioComparison").orNull?.toBooleanStrict() ?: false
 val performanceQa = providers.gradleProperty("performanceQa").orNull?.toBooleanStrict() ?: false
 
+val debugInviteScheme =
+    when {
+        performanceQa -> "ts3server-perfqa"
+        audioComparison -> "ts3server-audioqa"
+        else -> "ts3server"
+    }
+
 android {
     namespace = "io.github.ts3mobile.app"
     compileSdk = 35
@@ -24,24 +31,25 @@ android {
         resValue("bool", "channel_files_probe_enabled", "true")
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["inviteScheme"] = "ts3server"
+        buildConfigField("String", "INVITE_SCHEME", "\"ts3server\"")
         buildConfigField("boolean", "AUDIO_COMPARISON", "false")
     }
 
     buildTypes {
         debug {
+            manifestPlaceholders["inviteScheme"] = debugInviteScheme
+            buildConfigField("String", "INVITE_SCHEME", "\"$debugInviteScheme\"")
             resValue("bool", "desktop_identity_import_enabled", "true")
             if (audioComparison) {
                 applicationIdSuffix = ".audioqa"
                 versionNameSuffix = "-audioqa"
                 manifestPlaceholders["appLabel"] = "TS3 Mobile Audio QA"
-                manifestPlaceholders["inviteScheme"] = "ts3server-audioqa"
                 buildConfigField("boolean", "AUDIO_COMPARISON", "true")
             }
             if (performanceQa) {
                 applicationIdSuffix = ".perfqa"
                 versionNameSuffix = "-perfqa"
                 manifestPlaceholders["appLabel"] = "TS3 Mobile Performance QA"
-                manifestPlaceholders["inviteScheme"] = "ts3server-perfqa"
             }
         }
         release {
