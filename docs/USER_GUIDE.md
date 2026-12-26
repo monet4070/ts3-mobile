@@ -85,6 +85,8 @@ Under **Settings → Sound cues and haptics**, choose sound with haptics, haptic
 
 ## Car mode
 
+If reconnection places you in another channel or the network check is unverified, a separate notice shows the current channel even while you listen, mute playback or speak. Check the channel before using PTT. No extra confirmation is required.
+
 **Development builds only.** While parked, connect to a server and open **More options → Car mode**. The screen stays awake while in the foreground. In landscape, choose **Swap** to move the talk pad closer to you. The pad stays at the bottom in portrait and returns to your chosen side in landscape.
 
 - Tap once to start and again to stop. Use the trigger control in the top bar to switch to hold-to-talk. You can cancel while the microphone is starting. A red pad means transmission is confirmed. Use one finger to tap to start. When holding to talk, lifting the original finger or sliding it off the pad ends the press even if another finger remains on the pad.

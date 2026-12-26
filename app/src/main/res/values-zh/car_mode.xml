@@ -53,4 +53,5 @@
     <plurals name="car_mode_more_speakers">
         <item quantity="other">另有 %1$d 人发言</item>
     </plurals>
+    <string name="car_recovery_unverified">连接尚未核实 · %1$s</string>
 </resources>

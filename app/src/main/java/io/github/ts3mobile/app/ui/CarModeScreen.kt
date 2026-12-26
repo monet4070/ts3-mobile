@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,10 +26,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.service.RecoveryStep
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
+import io.github.ts3mobile.app.service.recoveryStep
 import io.github.ts3mobile.protocol.ConnectionPhase
 
 private enum class CarSheet { CHANNELS, MODE, OUTPUT }
@@ -94,6 +104,7 @@ internal fun CarModeScreen(
                     if (state.audioRouting.safetyMuted) open(CarSheet.OUTPUT) else onPlaybackMutedChange(!state.playbackMuted)
                 },
             )
+            CarRecoveryWarning(state)
             Surface(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
@@ -142,4 +153,27 @@ private fun CarScreenEffects(release: () -> Unit) {
         }
     }
     ReleasePushToTalkEffect { currentRelease() }
+}
+
+@Composable
+private fun CarRecoveryWarning(state: TeamSpeakServiceState) {
+    val step = state.recoveryStep
+    if (step != RecoveryStep.DIFFERENT && step != RecoveryStep.UNVERIFIED) return
+    val id = state.snapshot.currentChannelId
+    val channel =
+        state.snapshot.channels.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() }
+            ?: id?.let { "#$it" } ?: stringResource(R.string.recovery_channel_unknown)
+    val message = if (step == RecoveryStep.DIFFERENT) R.string.recovery_different else R.string.car_recovery_unverified
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("car_recovery").semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+    ) {
+        Text(
+            stringResource(message, channel),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

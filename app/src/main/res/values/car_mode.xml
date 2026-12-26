@@ -55,4 +55,5 @@
         <item quantity="one">%1$d other speaker</item>
         <item quantity="other">%1$d more speaking</item>
     </plurals>
+    <string name="car_recovery_unverified">Connection not yet verified · %1$s</string>
 </resources>
