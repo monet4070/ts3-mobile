@@ -16,6 +16,9 @@ use ts3_wire::{
     INIT1_MAC,
 };
 
+const FLOOD_BATCH_SIZE: usize = 30;
+const FLOOD_BATCHES: usize = 20;
+
 #[derive(Clone, Copy)]
 enum Scenario {
     QuotaFinBeforeUdp,
@@ -278,24 +281,28 @@ async fn spawn_server(
                                         Scenario::SaturatedEventsThenLeave
                                     ) =>
                                 {
-                                    for index in 0..600 {
+                                    if parsed.first_row().and_then(|row| row.get("msg")) == Some("leave") {
                                         send_cmd(
                                             &udp,
                                             peer,
                                             &cipher,
                                             &mut srv_cmd_id,
-                                            &format!("notifytextmessage targetmode=2 msg=spam{index}"),
+                                            "notifyclientleftview clid=10 reasonid=8",
                                         )
                                         .await;
+                                    } else {
+                                        for index in 0..FLOOD_BATCH_SIZE {
+                                            send_cmd(
+                                                &udp,
+                                                peer,
+                                                &cipher,
+                                                &mut srv_cmd_id,
+                                                &format!("notifytextmessage targetmode=2 msg=spam{index}"),
+                                            )
+                                            .await;
+                                        }
+                                        send_cmd(&udp, peer, &cipher, &mut srv_cmd_id, &ok_reply).await;
                                     }
-                                    send_cmd(
-                                        &udp,
-                                        peer,
-                                        &cipher,
-                                        &mut srv_cmd_id,
-                                        "notifyclientleftview clid=10 reasonid=8",
-                                    )
-                                    .await;
                                 }
                                 "ftgetfilelist"
                                     if matches!(
@@ -995,10 +1002,33 @@ async fn saturated_event_channel_still_delivers_connected_snapshot_and_terminal_
 
     let addr = spawn_server(Scenario::SaturatedEventsThenLeave, None).await;
     let (client, mut events) = connect_client(addr).await;
+    // The initial snapshot can precede our own channel membership notification.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while client.current_snapshot().await.current_channel_id() != Some(1) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("mock server did not establish channel membership");
+
+    // Keep the UI receiver stalled through all 600 messages. Each ordered reply
+    // proves that the previous batch crossed UDP before sending the next one.
+    for batch in 0..FLOOD_BATCHES {
+        let before = events.len();
+        let outcome = client
+            .send_text_message(TextTarget::Channel, "flood", Duration::from_secs(2))
+            .await;
+        assert_eq!(outcome, TextSendOutcome::Accepted);
+        if batch == 0 {
+            assert!(events.len() >= before + FLOOD_BATCH_SIZE);
+        }
+        if batch == FLOOD_BATCHES - 1 {
+            assert_eq!(events.len(), before, "payload queue never saturated");
+        }
+    }
     let _ = client
-        .send_text_message(TextTarget::Channel, "flood", Duration::from_millis(200))
+        .send_text_message(TextTarget::Channel, "leave", Duration::from_secs(2))
         .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
 
     let mut saw_connected = false;
     let mut saw_snapshot = false;
