@@ -12,10 +12,13 @@ import io.github.ts3mobile.protocol.ConnectionStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -73,8 +76,10 @@ class OfflineAudioDiagnosticsTest {
                 )
             } finally {
                 release.countDown()
-                retiringScope.cancel()
-                processScope.cancel()
+                withContext(NonCancellable) {
+                    retiringScope.coroutineContext.job.cancelAndJoin()
+                    processScope.coroutineContext.job.cancelAndJoin()
+                }
                 directory.deleteRecursively()
             }
         }
