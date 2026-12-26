@@ -817,6 +817,7 @@ class Ts3jSessionClient : Ts3SessionClient {
                         serverGroupIcons = connected?.serverGroupIcons ?: emptyMap(),
                         channelGroupIcons = connected?.channelGroupIcons ?: emptyMap(),
                         serverGroups = connected?.serverGroups ?: emptyMap(),
+                        channelGroups = connected?.channelGroups ?: emptyMap(),
                     )
                 snapshotDelivery.enqueue { deliverSnapshot(target, snapshot) }
             } ?: return

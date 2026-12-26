@@ -263,16 +263,22 @@ class Ts3jSessionClientTest {
         val groupsPublished = CountDownLatch(1)
         val recorder = RecordingListener()
         val group = Ts3GroupInfo(12, "Fixture member", null)
+        val channelGroup = Ts3GroupInfo(5, "Channel Admin", null)
         val socket = FakeSocket()
         socket.beforeGroupLists = { isCurrent ->
             queryStarted.countDown()
             check(releaseQuery.await(3, SECONDS))
-            if (isCurrent()) socket.serverGroups = mapOf(group.id to group)
+            if (isCurrent()) {
+                socket.serverGroups = mapOf(group.id to group)
+                socket.channelGroups = mapOf(channelGroup.id to channelGroup)
+            }
         }
         val listener =
             object : Ts3SessionListener by recorder {
                 override fun onSnapshotChanged(snapshot: SessionSnapshot) {
-                    if (snapshot.serverGroups[group.id] == group) groupsPublished.countDown()
+                    if (snapshot.serverGroups[group.id] == group && snapshot.channelGroups[channelGroup.id] == channelGroup) {
+                        groupsPublished.countDown()
+                    }
                 }
             }
         Ts3jSessionClient(Ts3jClientSocketFactory { socket }).use { client ->
@@ -1273,6 +1279,7 @@ class Ts3jSessionClientTest {
         var beforeSubscription: () -> Unit = {}
         var beforeGroupLists: (() -> Boolean) -> Unit = {}
         override var serverGroups: Map<Int, Ts3GroupInfo> = emptyMap()
+        override var channelGroups: Map<Int, Ts3GroupInfo> = emptyMap()
 
         override fun requestGroupLists(canSubmit: () -> Boolean) = beforeGroupLists(canSubmit)
 
