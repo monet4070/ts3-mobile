@@ -1056,3 +1056,74 @@ async fn stop_active_sync_wakes_in_flight_command_waiter() {
     ));
     assert!(!client.is_transport_connected_sync());
 }
+
+async fn connect_with_full_event_queue() -> (
+    Ts3SessionClient,
+    tokio::sync::mpsc::Receiver<ts3_session::SessionEvent>,
+) {
+    let addr = spawn_server(Scenario::MismatchedQueryIds, None).await;
+    let (client, events) = Ts3SessionClient::new();
+    let cfg = ServerConfig {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+        nickname: "ReviewFixture".into(),
+        password: String::new(),
+        default_channel_id: None,
+        channel_password: String::new(),
+    };
+    let mut invalid = cfg.clone();
+    invalid.host.clear();
+    let ini = LocalIdentity::generate(0).unwrap().export_ini();
+    // Login emits Connecting, Connected and the initial snapshot.
+    for _ in 0..events.max_capacity() - 3 {
+        assert!(client.connect(invalid.clone(), &ini).await.is_err());
+    }
+    let result = tokio::time::timeout(Duration::from_secs(10), client.connect(cfg, &ini))
+        .await
+        .unwrap();
+    assert!(result.is_ok());
+    assert_eq!(events.len(), events.max_capacity());
+    (client, events)
+}
+
+async fn bounded_leave(client: &Ts3SessionClient) {
+    let outcome = tokio::time::timeout(
+        Duration::from_millis(500),
+        client.disconnect_bounded(Duration::from_millis(50), None),
+    )
+    .await
+    .expect("disconnect exceeded its budget waiting for event capacity");
+    assert_eq!(outcome, DisconnectOutcome::TimedOut);
+    assert!(!client.is_transport_connected_sync());
+}
+
+#[tokio::test]
+async fn bounded_disconnect_with_stalled_receiver() {
+    let (client, _events) = connect_with_full_event_queue().await;
+    bounded_leave(&client).await;
+}
+
+#[tokio::test]
+async fn bounded_disconnect_delivers_terminal_status_to_slow_receiver() {
+    let (client, mut events) = connect_with_full_event_queue().await;
+    let consumer = async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        events.recv().await.unwrap();
+    };
+    tokio::join!(bounded_leave(&client), consumer);
+    let mut terminal = false;
+    while let Ok(event) = events.try_recv() {
+        if let ts3_session::SessionEvent::StatusChanged(status) = event {
+            terminal = status.phase == ts3_session::ConnectionPhase::Disconnected;
+        }
+    }
+    assert!(terminal);
+}
+
+#[tokio::test]
+async fn bounded_disconnect_with_closed_receiver() {
+    let addr = spawn_server(Scenario::MismatchedQueryIds, None).await;
+    let (client, events) = connect_client(addr).await;
+    drop(events);
+    bounded_leave(&client).await;
+}

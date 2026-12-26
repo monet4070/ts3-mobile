@@ -129,6 +129,7 @@ public actor ReconnectEngine {
         delegate: any ReconnectDelegate
     ) async {
         var handoffRetryUsed = false
+        var skipNextBackoff = false
         var serverCooldownFloorMs: UInt64 = 0
 
         while !Task.isCancelled, await delegate.isEpochActive(epoch) {
@@ -140,7 +141,9 @@ public actor ReconnectEngine {
             }
 
             let nextAttempt = attemptCount + 1
-            if !handoffRetryUsed {
+            if skipNextBackoff {
+                skipNextBackoff = false
+            } else {
                 let policyDelay = policy.delayMs(forAttempt: nextAttempt, randomUnit: Double.random(in: 0.0...1.0))
                 let delayMs = max(policyDelay, serverCooldownFloorMs)
                 serverCooldownFloorMs = 0
@@ -181,7 +184,9 @@ public actor ReconnectEngine {
                         return
                     }
                     handoffRetryUsed = true
-                } else if !ReconnectPolicy.isRetryable(status) || handoffRetryUsed {
+                    skipNextBackoff = true
+                } else if !ReconnectPolicy.isRetryable(status)
+                    || (handoffRetryUsed && status.category == .clonesLimit) {
                     await delegate.onReconnectStageChanged(.idle, epoch: epoch)
                     await delegate.onTerminalFailure(status, epoch: epoch)
                     return

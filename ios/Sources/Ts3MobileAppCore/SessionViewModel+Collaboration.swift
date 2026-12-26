@@ -124,8 +124,22 @@ extension SessionViewModel {
     }
 
     public func kickClient(clientId: Int32, expectedUid: String?, scope: FfiKickScope, reason: String) {
+        kickClient(clientId: clientId, expectedUid: expectedUid, scope: scope, reason: reason, confirmation: nil)
+    }
+
+    func kickClient(
+        clientId: Int32, expectedUid: String?, scope: FfiKickScope, reason: String,
+        confirmation: KickConfirmation?
+    ) {
+        let epoch = coordinator.connectionEpoch
         Task { [weak self] in
             guard let self else { return }
+            guard self.coordinator.connectionEpoch == epoch,
+                confirmation?.matches(self.snapshot, epoch: epoch) != false
+            else {
+                self.lastActionNotice = "The member or session changed. Review the action again."
+                return
+            }
             let outcome = await self.coordinator.bridge.kickClient(
                 FfiKickClientRequest(
                     clientId: clientId,
@@ -134,6 +148,7 @@ extension SessionViewModel {
                     reason: reason
                 )
             )
+            guard self.coordinator.connectionEpoch == epoch else { return }
             self.lastActionNotice = "Kick client: \(outcome.status)"
         }
     }
@@ -311,30 +326,26 @@ extension SessionViewModel {
     }
 
     public func deleteChannelEntry(named name: String) {
-        guard let chId = ownChannelId else { return }
-        let generation = fileRequestGeneration
-        let directory = currentFileDirectory
-        let epoch = coordinator.connectionEpoch
-        let remotePath = joinedRemotePath(directory: directory, name: name)
+        if let target = prepareDeletion(named: name) { confirmDeletion(target) }
+    }
+
+    func confirmDeletion(_ target: FileDeletion) {
         Task { [weak self] in
             guard let self else { return }
-            guard self.fileRequestGeneration == generation,
-                  self.coordinator.connectionEpoch == epoch,
-                  self.ownChannelId == chId,
-                  self.currentFileDirectory == directory
-            else {
-                self.fileErrorBanner = "File list changed; retry the delete."
+            guard self.isCurrent(target) else {
+                self.fileErrorBanner = "File list changed. Review the delete again."
                 return
             }
             do {
                 try await self.coordinator.bridge.deleteChannelFile(
-                    channelId: chId,
-                    remotePath: remotePath,
-                    channelPassword: self.coordinator.channelPassword(for: chId)
+                    channelId: target.channelId,
+                    remotePath: self.joinedRemotePath(directory: target.directory, name: target.name),
+                    channelPassword: self.coordinator.channelPassword(for: target.channelId)
                 )
-                self.refreshChannelFiles()
+                if self.isCurrent(target) { self.refreshChannelFiles() }
             } catch {
-                self.fileErrorBanner = "Delete failed: \(error.localizedDescription)"
+                guard self.isCurrent(target) else { return }
+                self.fileErrorBanner = "Delete failed. Refresh the file list and check permissions."
             }
         }
     }

@@ -31,6 +31,8 @@ private final class FixtureIdentityStore: IdentityStore, @unchecked Sendable {
 private final class CoreLifecycleLink: SessionLink {
     var snapshot = CoreLifecycleLink.makeSnapshot(channel: 1)
     var online = false
+    var connectGate: CoreGate?
+    var disconnectCalls = 0
 
     static func makeSnapshot(channel: Int32) -> FfiSessionSnapshot {
         FfiSessionSnapshot(
@@ -67,6 +69,9 @@ private final class CoreLifecycleLink: SessionLink {
     }
 
     func connect(config: FfiServerConfig, identityMaterial: String) async throws -> FfiSessionSnapshot {
+        let gate = connectGate
+        connectGate = nil
+        await gate?.wait()
         online = true
         return snapshot
     }
@@ -77,6 +82,7 @@ private final class CoreLifecycleLink: SessionLink {
         return FfiControlOutcome(status: .accepted, errorCode: nil)
     }
     func disconnect(timeoutMs: UInt64, reason: String?) async -> FfiDisconnectOutcome {
+        disconnectCalls += 1
         online = false
         return .serverConfirmed
     }
@@ -487,4 +493,76 @@ final class SessionViewModelTests: XCTestCase {
         await coordinator.close()
     }
 
+
+    func testConfirmationBoundToFileListingAndMemberUid() async throws {
+        let link = CoreLifecycleLink()
+        let coordinator = SessionCoordinator(
+            bridge: VoiceSessionBridge(autoStartAudio: false), link: link,
+            identityStore: InMemoryIdentityStore(),
+            bookmarkStore: ServerBookmarkStore(secrets: InMemorySecretStore()),
+            reconnectPolicy: ReconnectPolicy()
+        )
+        let config = FfiServerConfig(
+            host: "voice.example.invalid", port: 9987, nickname: "Fixture",
+            password: "", defaultChannelId: nil, channelPassword: ""
+        )
+        _ = try await coordinator.connect(config: config, identityMaterial: "fixture")
+        let vm = SessionViewModel(coordinator: coordinator)
+        let deletion = try XCTUnwrap(vm.prepareDeletion(named: "entry"))
+        XCTAssertTrue(vm.isCurrent(deletion))
+        vm.invalidateFileRefresh()
+        XCTAssertFalse(vm.isCurrent(deletion))
+        let refreshed = try XCTUnwrap(vm.prepareDeletion(named: "entry"))
+        vm.currentFileDirectory = "/other"
+        XCTAssertFalse(vm.isCurrent(refreshed))
+
+        var snapshot = link.snapshot
+        snapshot.ownClientId = 11
+        let target = KickConfirmation(
+            participant: snapshot.participants[0], scope: .channel, reason: "", epoch: 1
+        )
+        XCTAssertTrue(target.matches(snapshot, epoch: 1))
+        XCTAssertFalse(target.matches(snapshot, epoch: 2))
+        snapshot.participants[0].channelId = 2
+        XCTAssertFalse(target.matches(snapshot, epoch: 1))
+        snapshot.participants[0].channelId = 1
+        snapshot.participants[0].uniqueIdentifier = "another-member"
+        XCTAssertFalse(target.matches(snapshot, epoch: 1))
+        await coordinator.close()
+    }
+
+    func testOldConnectionCannotOverwriteNewValidationError() async throws {
+        let link = CoreLifecycleLink()
+        let gate = CoreGate()
+        link.connectGate = gate
+        let coordinator = SessionCoordinator(
+            bridge: VoiceSessionBridge(autoStartAudio: false), link: link,
+            identityStore: InMemoryIdentityStore(),
+            bookmarkStore: ServerBookmarkStore(secrets: InMemorySecretStore()),
+            reconnectPolicy: ReconnectPolicy()
+        )
+        let vm = SessionViewModel(coordinator: coordinator)
+        vm.host = "voice.example.invalid"
+        vm.identityMaterial = "fixture"
+        vm.connect()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !(await gate.isWaiting()) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let suspended = await gate.isWaiting()
+        XCTAssertTrue(suspended)
+        vm.portText = "0"
+        vm.connect()
+        let validationError = vm.statusBanner
+        XCTAssertNotNil(validationError)
+        await gate.resume()
+        while link.disconnectCalls == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertGreaterThan(link.disconnectCalls, 0)
+        XCTAssertFalse(vm.isConnecting)
+        XCTAssertEqual(vm.statusBanner, validationError)
+        XCTAssertNil(vm.snapshot)
+        await coordinator.close()
+    }
 }

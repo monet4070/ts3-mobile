@@ -32,6 +32,7 @@ public final class SessionCoordinator: ObservableObject {
     private let reconnectEngine: ReconnectEngine
     private let voiceFailureGate = VoiceReadFailureGate()
     private var epoch: UInt64 = 0
+    private var observationEpoch: UInt64 = 0
     private var networkAvailable: Bool = true
     private var networkGeneration: UInt64 = 1
     private var networkWaiters: [CheckedContinuation<Void, Never>] = []
@@ -78,9 +79,28 @@ public final class SessionCoordinator: ObservableObject {
         let adapter = CoordinatorReconnectAdapter(coordinator: self)
         self.reconnectAdapter = adapter
 
-        self.bridge.setObserver { [weak self] event in
+        observeBridge()
+    }
+
+    // Capture the owner before hopping to MainActor. Replacing the observer cannot
+    // revoke callbacks already submitted to the main queue.
+    private func observeBridge() {
+        let owner = epoch
+        let observation = observationEpoch
+        let acceptsChat = linkState == .online
+        bridge.setObserver { [weak self] event in
             Task { @MainActor [weak self] in
-                self?.handleBridgeEvent(event)
+                guard let self else { return }
+                switch event {
+                case .networkTransition:
+                    // The path monitor survives automatic recovery, including its initial offline event.
+                    guard observation == self.observationEpoch else { return }
+                    self.handleBridgeEvent(event)
+                case .textMessage, .poke:
+                    if acceptsChat { self.handleBridgeEvent(event, from: owner) }
+                default:
+                    self.handleBridgeEvent(event, from: owner)
+                }
             }
         }
     }
@@ -88,9 +108,16 @@ public final class SessionCoordinator: ObservableObject {
     public func connect(config: FfiServerConfig, identityMaterial: String) async throws
         -> FfiSessionSnapshot
     {
-        _ = await endSession()
+        try Task.checkCancellation()
+        let replacing = linkState != .inactive
+        resetSessionState()
         let currentEpoch = epoch
+        if replacing {
+            _ = await link.disconnect(timeoutMs: 500, reason: nil)
+            guard epoch == currentEpoch, !Task.isCancelled else { throw CancellationError() }
+        }
         await reconnectEngine.cancel()
+        guard epoch == currentEpoch, !Task.isCancelled else { throw CancellationError() }
         await reconnectEngine.resetAttemptCount()
         guard epoch == currentEpoch, !Task.isCancelled else { throw CancellationError() }
         bridge.ensureNetworkObservation()
@@ -139,7 +166,9 @@ public final class SessionCoordinator: ObservableObject {
 
     private func resetSessionState() {
         epoch += 1
+        observationEpoch &+= 1
         linkState = .inactive
+        observeBridge()
         bridge.stopNetworkObservation()
         bridge.setAwaitingLogin(true)
         missedRecoveryTarget = false
@@ -163,14 +192,16 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     private func disconnectStaleAttemptIfNeeded() async {
-        guard linkState == .inactive || linkState == .recovering else { return }
+        guard linkState == .inactive else { return }
         _ = await link.disconnect(timeoutMs: 500, reason: nil)
     }
 
     private func teardownInBackground() {
         resetSessionState()
+        let owner = epoch
         Task { [weak self] in
-            _ = await self?.link.disconnect(timeoutMs: 500, reason: nil)
+            guard let self, self.epoch == owner else { return }
+            _ = await self.link.disconnect(timeoutMs: 500, reason: nil)
         }
     }
 
@@ -241,6 +272,13 @@ public final class SessionCoordinator: ObservableObject {
     public func importEncryptedBackup(container: Data, passphrase: String) async throws
         -> FfiIdentitySummary
     {
+        let material = try await decryptIdentity(container: container, passphrase: passphrase)
+        let summary = try inspectIdentity(material: material)
+        try identityStore.saveIdentityMaterial(material)
+        return summary
+    }
+
+    package func decryptIdentity(container: Data, passphrase: String) async throws -> String {
         let codec = backupCodec
         let plain = try await Task.detached(priority: .userInitiated) {
             try codec.decrypt(container: container, passphrase: passphrase)
@@ -248,9 +286,7 @@ public final class SessionCoordinator: ObservableObject {
         guard let material = String(data: plain, encoding: .utf8) else {
             throw IdentityBackupFailure.invalidFormat
         }
-        let summary = try inspectIdentity(material: material)
-        try identityStore.saveIdentityMaterial(material)
-        return summary
+        return material
     }
 
     public func close() async {
@@ -269,6 +305,7 @@ public final class SessionCoordinator: ObservableObject {
 
     private func finishLogin(_ snap: FfiSessionSnapshot, password: String) {
         linkState = .online
+        observeBridge()
         channel = ChannelRecovery(snap, password: password)
         applySnapshot(snap)
         connectionStatus = status(.connected)
@@ -283,6 +320,11 @@ public final class SessionCoordinator: ObservableObject {
         }
         snapshot = snap
         flattenedChannels = flattenChannelTree(channels: snap.channels)
+    }
+
+    func handleBridgeEvent(_ event: VoiceSessionEvent, from owner: UInt64) {
+        guard owner == epoch else { return }
+        handleBridgeEvent(event)
     }
 
     func handleBridgeEvent(_ event: VoiceSessionEvent) {
@@ -313,9 +355,11 @@ public final class SessionCoordinator: ObservableObject {
                 refreshMembership()
             }
         case .textMessage(let msg):
+            guard linkState == .online else { return }
             messages.append(ChatMessageRecord(event: msg))
             if messages.count > 500 { messages.removeFirst(messages.count - 500) }
         case .poke(let poke):
+            guard linkState == .online else { return }
             pokes.append(PokeRecord(event: poke))
             if pokes.count > 100 { pokes.removeFirst(pokes.count - 100) }
         case .ownChannelMoved:
@@ -365,6 +409,7 @@ public final class SessionCoordinator: ObservableObject {
         epoch += 1
         let candidate = epoch
         linkState = .recovering
+        observeBridge()
         bridge.ensureNetworkObservation()
         bridge.setAwaitingLogin(true)
         snapshot = nil

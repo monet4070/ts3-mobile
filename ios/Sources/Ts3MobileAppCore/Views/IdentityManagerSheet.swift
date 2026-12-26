@@ -31,6 +31,7 @@ public struct IdentityManagerSheet: View {
     @ObservedObject var viewModel: SessionViewModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var pendingIdentity: IdentityReplacement?
     @State private var targetLevel: Double = 16
     @State private var showIniImporter = false
     @State private var showBackupImporter = false
@@ -58,7 +59,7 @@ public struct IdentityManagerSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     Button("Generate New Level-10 Identity") {
-                        Task { await viewModel.regenerateIdentity(securityLevel: 10) }
+                        Task { pendingIdentity = await viewModel.previewGeneratedIdentity(securityLevel: 10) }
                     }
                     .disabled(viewModel.isGeneratingIdentity || viewModel.isImprovingSecurity)
                 }
@@ -152,6 +153,16 @@ public struct IdentityManagerSheet: View {
                 }
             }
         }
+        .alert(item: $pendingIdentity) { preview in
+            Alert(
+                title: Text("Replace saved identity?"),
+                message: Text(preview.confirmationMessage),
+                primaryButton: .destructive(Text("Save Identity")) {
+                    viewModel.confirmIdentity(preview)
+                },
+                secondaryButton: .cancel()
+            )
+        }
         .fileImporter(isPresented: $showIniImporter, allowedContentTypes: [.data, .plainText]) { result in
             if case .success(let url) = result {
                 let accessed = url.startAccessingSecurityScopedResource()
@@ -160,7 +171,7 @@ public struct IdentityManagerSheet: View {
                     let data = try IdentityBackupCodec.readBoundedFile(
                         at: url, maxBytes: IdentityBackupCodec.maxDesktopIniFileBytes
                     )
-                    viewModel.importDesktopIni(data: data)
+                    pendingIdentity = viewModel.previewDesktopIni(data)
                 } catch IdentityBackupFailure.resourceLimit {
                     viewModel.identityMessage = "Selected desktop INI exceeds the 64 KiB import limit."
                 } catch {
@@ -198,15 +209,17 @@ public struct IdentityManagerSheet: View {
                 Form {
                     Section("Decrypt TS3M Backup") {
                         SecureField("Passphrase", text: $backupPassphrase)
-                        Button("Decrypt & Import") {
+                        Button("Decrypt & Review") {
                             let data = pendingImportData
+                            let passphrase = backupPassphrase
+                            backupPassphrase = ""
                             pendingImportData = nil
                             showImportPassphraseSheet = false
                             guard let data else { return }
                             Task { @MainActor in
                                 isProcessingBackup = true
                                 defer { isProcessingBackup = false }
-                                await viewModel.importEncryptedBackup(data: data, passphrase: backupPassphrase)
+                                pendingIdentity = await viewModel.previewBackup(data, passphrase: passphrase)
                             }
                         }
                         .disabled(isProcessingBackup || !IdentityBackupCodec.isValidPassphrase(backupPassphrase))

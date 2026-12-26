@@ -53,6 +53,7 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
     private var encoder: OpusVoiceEncoder?
+    private var captureAdmission = CaptureAdmission()
     private var assembler = PcmFrameAssembler()
     private var vad = VoiceActivityDetector()
     private var transmitMode: TransmitMode = .pushToTalk
@@ -95,48 +96,26 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
 
     public func setTransmitting(_ active: Bool) {
         stateLock.lock()
-        let wasActive = pttActive
+        defer { stateLock.unlock() }
+        guard pttActive != active else { return }
         pttActive = active
-        let mode = transmitMode
-        let handler = onEncodedFrame
-        stateLock.unlock()
-
-        if mode == .pushToTalk && wasActive && !active {
-            flushEndMarkerAsync(handler: handler)
-        }
+        if transmitMode == .pushToTalk { invalidateCaptureLocked() }
     }
 
-    /// Forces the current talkspurt closed without leaving PTT latched after interruptions or backgrounding.
+    /// Forces the current talkspurt closed on interruptions or backgrounding.
     public func stopTransmitting() {
-        stateLock.lock()
-        let wasTransmitting = pttActive || transmitMode == .voiceActivation
-        pttActive = false
-        let handler = onEncodedFrame
-        stateLock.unlock()
-        captureQueue.async { [weak self] in
-            guard let self else { return }
-            self.vad.reset()
-            if wasTransmitting && self.assembler.finishTalkspurt() {
-                handler?(Data())
-            }
+        stateLock.withLock {
+            pttActive = false
+            invalidateCaptureLocked()
         }
     }
 
     public func setTransmitMode(_ mode: TransmitMode) {
-        stateLock.lock()
-        let changed = transmitMode != mode
-        transmitMode = mode
-        if mode == .pushToTalk {
-            pttActive = false
-        }
-        let handler = onEncodedFrame
-        stateLock.unlock()
-
-        if changed {
-            captureQueue.async { [weak self] in
-                self?.vad.reset()
-            }
-            flushEndMarkerAsync(handler: handler)
+        stateLock.withLock {
+            let changed = transmitMode != mode || (mode == .pushToTalk && pttActive)
+            transmitMode = mode
+            if mode == .pushToTalk { pttActive = false }
+            if changed { invalidateCaptureLocked() }
         }
     }
 
@@ -147,26 +126,22 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
     }
 
     public func setInputMuted(_ muted: Bool) {
-        stateLock.lock()
-        let changed = inputMuted != muted
-        inputMuted = muted
-        let handler = onEncodedFrame
-        stateLock.unlock()
-
-        if changed && muted {
-            captureQueue.async { [weak self] in
-                self?.vad.reset()
-            }
-            flushEndMarkerAsync(handler: handler)
+        stateLock.withLock {
+            guard inputMuted != muted else { return }
+            inputMuted = muted
+            invalidateCaptureLocked()
         }
     }
 
-    private func flushEndMarkerAsync(handler: EncodedFrameHandler?) {
+    // Enqueue the boundary before the next tap can acquire its ticket. No handler
+    // runs on the caller's stack while holding the state lock.
+    private func invalidateCaptureLocked() {
+        captureAdmission.invalidate()
+        let handler = onEncodedFrame
         captureQueue.async { [weak self] in
             guard let self else { return }
-            if self.assembler.finishTalkspurt() {
-                handler?(Data())
-            }
+            self.vad.reset()
+            if self.assembler.finishTalkspurt() { handler?(Data()) }
         }
     }
 
@@ -203,6 +178,7 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
             return
         }
         lifecycleGeneration &+= 1
+        captureAdmission.invalidate()
         let generation = lifecycleGeneration
         let route = outputRoute
         stateLock.unlock()
@@ -267,7 +243,9 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
                 }
                 let bufferSize = AVAudioFrameCount(max(256, Int(hwFormat.sampleRate * 0.020)))
                 inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: hwFormat) { [weak self] buffer, _ in
-                    self?.handleCapturedBuffer(buffer, converter: converter, targetFormat: format)
+                    self?.handleCapturedBuffer(
+                        buffer, converter: converter, targetFormat: format, generation: generation
+                    )
                 }
                 installedTap = true
             }
@@ -336,6 +314,7 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
     private func stopOnControlQueue() {
         stateLock.lock()
         lifecycleGeneration &+= 1
+        captureAdmission.invalidate()
         let activeEngine = engine
         let hadCaptureTap = hasCaptureTap
         let wasTransmitting = pttActive || transmitMode == .voiceActivation
@@ -424,8 +403,18 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
     private func handleCapturedBuffer(
         _ inputBuffer: AVAudioPCMBuffer,
         converter: AVAudioConverter,
-        targetFormat: AVAudioFormat
+        targetFormat: AVAudioFormat,
+        generation: UInt64
     ) {
+        let ticket = stateLock.withLock { () -> UInt64? in
+            guard running, hasCaptureTap, lifecycleGeneration == generation else { return nil }
+            return captureAdmission.begin()
+        }
+        guard let ticket else { return }
+        var queued = false
+        defer {
+            if !queued { stateLock.withLock { captureAdmission.finish() } }
+        }
         let ratio = targetFormat.sampleRate / max(1.0, inputBuffer.format.sampleRate)
         let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * ratio)) + 32
         guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
@@ -452,9 +441,15 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
         let count = Int(converted.frameLength)
         let durationMs = max(1, (count * 1_000) / Ts3AudioFormat.sampleRate)
         let samplesCopy = Array(UnsafeBufferPointer(start: channelData[0], count: count))
+        queued = true
         captureQueue.async { [weak self] in
             guard let self else { return }
+            defer { self.stateLock.withLock { self.captureAdmission.finish() } }
             self.stateLock.lock()
+            guard self.captureAdmission.accepts(ticket) else {
+                self.stateLock.unlock()
+                return
+            }
             let mode = self.transmitMode
             let ptt = self.pttActive
             let muted = self.inputMuted
@@ -488,6 +483,9 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
             if let enc {
                 for pcmFrame in result.frames {
                     if let encoded = try? enc.encode(pcm: pcmFrame) {
+                        guard self.stateLock.withLock({ self.captureAdmission.accepts(ticket) }) else {
+                            return
+                        }
                         frameHandler?(encoded)
                     }
                 }
@@ -559,6 +557,7 @@ public final class AppleVoiceAudioEngine: @unchecked Sendable {
         type: AVAudioSession.InterruptionType,
         generation: UInt64
     ) {
+        guard stateLock.withLock({ lifecycleGeneration == generation }) else { return }
         if type == .began {
             stopTransmitting()
             return

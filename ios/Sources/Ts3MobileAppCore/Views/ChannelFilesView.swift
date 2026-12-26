@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 public struct ChannelFilesView: View {
     @ObservedObject var viewModel: SessionViewModel
+    @State private var pendingDeletion: FileDeletion?
     @State private var showUploadPicker = false
     @State private var overwriteExisting = false
     @State private var showCreateFolder = false
@@ -145,9 +146,9 @@ public struct ChannelFilesView: View {
                                 .controlSize(.small)
                             }
                         }
-                        .swipeActions {
+                        .swipeActions(allowsFullSwipe: false) {
                             Button(role: .destructive) {
-                                viewModel.deleteChannelEntry(named: entry.name)
+                                pendingDeletion = viewModel.prepareDeletion(named: entry.name)
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -155,6 +156,14 @@ public struct ChannelFilesView: View {
                     }
                 }
             }
+        }
+        .alert(item: $pendingDeletion) { target in
+            Alert(
+                title: Text("Delete \(target.name)?"),
+                message: Text("This removes the entry from the channel for everyone."),
+                primaryButton: .destructive(Text("Delete")) { viewModel.confirmDeletion(target) },
+                secondaryButton: .cancel()
+            )
         }
         .onAppear {
             if viewModel.fileEntries.isEmpty {

@@ -40,21 +40,8 @@ extension SessionViewModel {
     }
 
     public func regenerateIdentity(securityLevel: UInt32 = 10) async {
-        guard !isGeneratingIdentity else { return }
-        isGeneratingIdentity = true
-        identityMessage = nil
-        defer { isGeneratingIdentity = false }
-        do {
-            let material = try await generateIdentityAsync(securityLevel: securityLevel)
-            let summary = try inspectIdentity(material: material)
-            try coordinator.identityStore.saveIdentityMaterial(material)
-            identityMaterial = material
-            identitySummary = summary
-            identityMessage = "Generated new Level-\(summary.securityLevel) identity."
-        } catch is CancellationError {
-            identityMessage = "Identity generation cancelled."
-        } catch {
-            identityMessage = "Identity generation failed."
+        if let preview = await previewGeneratedIdentity(securityLevel: securityLevel) {
+            confirmIdentity(preview)
         }
     }
 
@@ -126,26 +113,7 @@ extension SessionViewModel {
     }
 
     public func importDesktopIni(data: Data) {
-        guard data.count <= IdentityBackupCodec.maxDesktopIniFileBytes else {
-            identityMessage = "Desktop INI exceeds the 64 KiB import limit."
-            return
-        }
-        do {
-            let normalized = try normalizeDesktopIdentityIni(bytes: data)
-            let summary = try inspectIdentity(material: normalized)
-            try coordinator.identityStore.saveIdentityMaterial(normalized)
-            identityMaterial = normalized
-            identitySummary = summary
-            identityMessage = "Imported desktop INI (Level \(summary.securityLevel))."
-        } catch let ffiError as FfiError {
-            if case .InvalidIdentity(let desktopErr) = ffiError, desktopErr == .backupFileSelected {
-                identityMessage = "Selected file is an encrypted TS3M backup; use Encrypted Backup Import instead."
-            } else {
-                identityMessage = "Invalid desktop identity INI file."
-            }
-        } catch {
-            identityMessage = "Failed to import desktop INI."
-        }
+        if let preview = previewDesktopIni(data) { confirmIdentity(preview) }
     }
 
     public func exportEncryptedBackupData(passphrase: String) async throws -> Data {
@@ -153,21 +121,8 @@ extension SessionViewModel {
     }
 
     public func importEncryptedBackup(data: Data, passphrase: String) async {
-        guard data.count <= IdentityBackupCodec.maxFileBytes else {
-            identityMessage = "Backup import failed: resourceLimit."
-            return
-        }
-        do {
-            let summary = try await coordinator.importEncryptedBackup(
-                container: data, passphrase: passphrase
-            )
-            identityMaterial = try coordinator.identityStore.loadIdentityMaterial()
-            identitySummary = summary
-            identityMessage = "Imported encrypted backup (Level \(summary.securityLevel))."
-        } catch let failure as IdentityBackupFailure {
-            identityMessage = "Backup import failed: \(failure.rawValue)."
-        } catch {
-            identityMessage = "Backup import failed."
+        if let preview = await previewBackup(data, passphrase: passphrase) {
+            confirmIdentity(preview)
         }
     }
 }
