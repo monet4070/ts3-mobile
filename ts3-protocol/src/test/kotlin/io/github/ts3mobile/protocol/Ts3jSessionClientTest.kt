@@ -34,6 +34,40 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class Ts3jSessionClientTest {
+    @Test fun serverDisconnectSupersedesQueuedSnapshotsBehindASlowCallback() {
+        val socket = FakeSocket()
+        val recorder = RecordingListener()
+        val order = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val listener =
+            object : Ts3SessionListener by recorder {
+                override fun onStatusChanged(status: ConnectionStatus) {
+                    order += "status:" + status.phase
+                }
+
+                override fun onSnapshotChanged(snapshot: SessionSnapshot) {
+                    order += "snapshot:" + snapshot.currentChannelId
+                    if (snapshot.currentChannelId == 10) {
+                        entered.countDown()
+                        release.await(3, SECONDS)
+                    }
+                }
+            }
+        val client = Ts3jSessionClient(Ts3jClientSocketFactory { socket })
+        client.connect(testConfig(), Ts3IdentityCodec.generate(), listener)
+        order.clear()
+        val thread = Thread { socket.fireClientJoin(clientId = 7, channelId = 10, nickname = "Fixture") }
+        thread.start()
+        assertTrue(entered.await(2, SECONDS))
+        socket.fireClientJoin(clientId = 7, channelId = 30, nickname = "Fixture")
+        socket.fireDisconnected(reasonId = 3)
+        release.countDown()
+        thread.join(3000)
+        client.close()
+        assertEquals(listOf("snapshot:10", "status:DISCONNECTED", "snapshot:null"), order.toList())
+    }
+
     @Test
     fun serverDisconnectPublishesStatusBeforeTheEmptySnapshot() {
         val socket = FakeSocket()

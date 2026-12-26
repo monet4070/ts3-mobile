@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import io.github.ts3mobile.app.R
 import io.github.ts3mobile.app.service.MicrophoneMode
+import io.github.ts3mobile.app.service.NetworkCheck
 import io.github.ts3mobile.app.service.TeamSpeakServiceState
 import io.github.ts3mobile.audio.opus.AudioRouteKind
 import io.github.ts3mobile.audio.opus.AudioRouteOption
@@ -96,6 +97,37 @@ class CarModeScreenTest {
         rule.onNodeWithTag("car_mode_back").performClick()
         rule.onNodeWithTag("car_current_tx_card").assertDoesNotExist()
         rule.onNodeWithText("Channels").assertIsDisplayed()
+    }
+
+    @Test fun recoveryWarningStaysVisibleWithTheCurrentChannelAcrossVoiceStates() {
+        val fixture = UiFixture(connected = true)
+        rule.setContent { fixture.Render() }
+        openCarModeFromMoreMenu()
+        val initial = fixture.state.value
+        val channel = initial.snapshot.channels.first { it.id == initial.snapshot.currentChannelId }.name
+        val changed = rule.activity.getString(R.string.recovery_different, channel)
+        val unverified = rule.activity.getString(R.string.car_recovery_unverified, channel)
+        for (warning in listOf(changed, unverified)) {
+            val state =
+                initial.copy(
+                    channelBeforeReconnect = if (warning == changed) 999 else null,
+                    networkCheck = if (warning == unverified) NetworkCheck.NOT_SUBMITTED else null,
+                )
+            val variants =
+                listOf(
+                    state.copy(activeSpeakerIds = setOf(2)) to R.string.car_mode_talking,
+                    state.copy(playbackMuted = true) to R.string.car_mode_muted,
+                    state.copy(isTransmitting = true) to R.string.car_mode_live_tx,
+                )
+            for ((variant, label) in variants) {
+                rule.runOnIdle { fixture.state.value = variant }
+                rule.onNodeWithText(warning).assertIsDisplayed()
+                rule.onNodeWithText(rule.activity.getString(label)).assertIsDisplayed()
+                rule.onNodeWithTag("car_ptt_pad").assertIsDisplayed()
+            }
+        }
+        rule.runOnIdle { fixture.state.value = initial }
+        rule.onNodeWithTag("car_recovery").assertDoesNotExist()
     }
 
     @Test fun tapToToggleAndHoldToTalkShowPreparingUntilConfirmedTransmitting() {

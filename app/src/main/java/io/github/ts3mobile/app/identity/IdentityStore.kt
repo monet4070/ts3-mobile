@@ -188,9 +188,17 @@ internal class IdentityStore(
             checkNotNull(result)
         }
 
+    // A temporary provider failure is not evidence that a different identity should be restored.
+    private fun recoveryMaterial(encrypted: String?): String? =
+        when (val read = encrypted?.let(::readMaterial)) {
+            is MaterialRead.Ready -> read.material
+            MaterialRead.KeyUnavailable -> fail(IdentityFailure.STORAGE_FAILED)
+            MaterialRead.Corrupt, MaterialRead.KeyMissing, null -> null
+        }
+
     private fun recoverPending(preferences: MutablePreferences) {
         val expected = preferences[PENDING] ?: return
-        val active = valid(preferences[ACTIVE])
+        val active = recoveryMaterial(preferences[ACTIVE])
         if (active != null && digest(active.toByteArray(Charsets.UTF_8)) == expected) {
             preferences.remove(PENDING)
             preferences.remove(UPGRADE_PREVIOUS)
@@ -200,7 +208,7 @@ internal class IdentityStore(
         if (upgradePrevious != null) {
             // An in-place upgrade may only return to its own previous active identity;
             // ROLLBACK can belong to a different UID from an earlier replacement.
-            if (valid(upgradePrevious) == null) fail(IdentityFailure.UNREADABLE)
+            if (recoveryMaterial(upgradePrevious) == null) fail(IdentityFailure.UNREADABLE)
             preferences[ACTIVE]?.let { preferences[EVIDENCE] = it }
             preferences[ACTIVE] = upgradePrevious
             preferences.remove(PENDING)
@@ -208,7 +216,7 @@ internal class IdentityStore(
             return
         }
         val rollback = preferences[ROLLBACK]
-        if (valid(rollback) == null) fail(IdentityFailure.UNREADABLE)
+        if (recoveryMaterial(rollback) == null) fail(IdentityFailure.UNREADABLE)
         preferences[ACTIVE]?.let { preferences[EVIDENCE] = it }
         preferences[ACTIVE] = checkNotNull(rollback)
         preferences.remove(PENDING)

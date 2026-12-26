@@ -27,9 +27,7 @@ class Ts3jSessionClient : Ts3SessionClient {
     private val clockNanos: () -> Long
     private val generation = SessionGenerationGate()
     private val snapshotStore = SessionSnapshotStore()
-    private val snapshotDelivery = Any()
-    private val snapshotQueue = ArrayDeque<QueuedSnapshot>()
-    private var snapshotDelivering = false
+    private val snapshotDelivery = SnapshotDelivery()
     private val sessionWorkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Accessed only inside the generation gate.
@@ -71,12 +69,6 @@ class Ts3jSessionClient : Ts3SessionClient {
 
     @Volatile
     private var closed = false
-
-    private data class QueuedSnapshot(
-        val token: Long,
-        val listener: Ts3SessionListener,
-        val snapshot: SessionSnapshot,
-    )
 
     override fun connect(
         config: ServerConfig,
@@ -671,6 +663,7 @@ class Ts3jSessionClient : Ts3SessionClient {
 
     /** Called inside the generation gate. Cancellation interrupts an in-flight optional query. */
     private fun detachSocket(): Ts3jClientSocket? {
+        snapshotDelivery.invalidate()
         groupRefresh?.cancel()
         groupRefresh = null
         bulkSnapshot?.cancel()
@@ -758,27 +751,26 @@ class Ts3jSessionClient : Ts3SessionClient {
                 failureReported = true
                 detachSocket()
                 snapshotStore.clear()
-                delivery to listener
+                delivery
             } ?: return
         runCatching { client.close() }
-        val (delivery, targetListener) = outcome
-        if (delivery == ConnectionAttemptGate.FailureDelivery.EMIT_NOW && targetListener != null) {
-            runCatching { targetListener.onStatusChanged(status) }
-            runCatching { targetListener.onSnapshotChanged(SessionSnapshot.Empty) }
-        }
+        if (outcome == ConnectionAttemptGate.FailureDelivery.EMIT_NOW) emitServerDisconnectedStatus(token, status)
     }
 
     private fun emitServerDisconnectedStatus(
         token: Long,
         status: ConnectionStatus,
     ) {
-        val targetListener =
+        val drain =
             generation.withCurrent(token) {
-                failureReported = true
-                listener
+                val target = listener ?: return@withCurrent false
+                snapshotDelivery.enqueue {
+                    runCatching { target.onStatusChanged(status) }
+                        .onFailure { logFailure("disconnect callback failed", it) }
+                    if (generation.isCurrent(token)) deliverSnapshot(target, SessionSnapshot.Empty)
+                }
             } ?: return
-        runCatching { targetListener.onStatusChanged(status) }
-        runCatching { targetListener.onSnapshotChanged(SessionSnapshot.Empty) }
+        if (drain) snapshotDelivery.drain()
     }
 
     private fun scheduleBulkSnapshot(
@@ -809,49 +801,34 @@ class Ts3jSessionClient : Ts3SessionClient {
 
     private fun publishSnapshot(
         token: Long,
-        expectedSocket: Ts3jClientSocket? = null,
+        expectedSocket: Ts3jClientSocket,
     ) {
-        val first =
-            synchronized(snapshotDelivery) {
-                val pending =
-                    generation.withCurrent(token) {
-                        if (expectedSocket != null && socket !== expectedSocket) return@withCurrent null
-                        val connected = socket?.takeIf { it.isConnected }
-                        listener to
-                            snapshotStore.snapshot().copy(
-                                ownClientId = connected?.clientId,
-                                serverIcon = connected?.serverIcon,
-                                serverUid = connected?.serverUid,
-                                welcomeMessage = connected?.welcomeMessage,
-                                serverGroupIcons = connected?.serverGroupIcons ?: emptyMap(),
-                                channelGroupIcons = connected?.channelGroupIcons ?: emptyMap(),
-                                serverGroups = connected?.serverGroups ?: emptyMap(),
-                                channelGroups = connected?.channelGroups ?: emptyMap(),
-                            )
-                    } ?: return@synchronized null
-                val target = pending.first ?: return@synchronized null
-                snapshotQueue.addLast(QueuedSnapshot(token, target, pending.second))
-                if (snapshotDelivering) return@synchronized null
-                snapshotDelivering = true
-                snapshotQueue.removeFirst()
+        val drain =
+            generation.withCurrent(token) {
+                if (socket !== expectedSocket) return@withCurrent false
+                val target = listener ?: return@withCurrent false
+                val connected = expectedSocket.takeIf { it.isConnected }
+                val snapshot =
+                    snapshotStore.snapshot().copy(
+                        ownClientId = connected?.clientId,
+                        serverIcon = connected?.serverIcon,
+                        serverUid = connected?.serverUid,
+                        welcomeMessage = connected?.welcomeMessage,
+                        serverGroupIcons = connected?.serverGroupIcons ?: emptyMap(),
+                        channelGroupIcons = connected?.channelGroupIcons ?: emptyMap(),
+                        serverGroups = connected?.serverGroups ?: emptyMap(),
+                    )
+                snapshotDelivery.enqueue { deliverSnapshot(target, snapshot) }
             } ?: return
-        var next: QueuedSnapshot? = first
-        while (next != null) {
-            val queued = next
-            if (generation.isCurrent(queued.token)) {
-                runCatching { queued.listener.onSnapshotChanged(queued.snapshot) }
-                    .onFailure { logFailure("snapshot callback failed", it) }
-            }
-            next =
-                synchronized(snapshotDelivery) {
-                    if (snapshotQueue.isEmpty()) {
-                        snapshotDelivering = false
-                        null
-                    } else {
-                        snapshotQueue.removeFirst()
-                    }
-                }
-        }
+        if (drain) snapshotDelivery.drain()
+    }
+
+    private fun deliverSnapshot(
+        target: Ts3SessionListener,
+        snapshot: SessionSnapshot,
+    ) {
+        runCatching { target.onSnapshotChanged(snapshot) }
+            .onFailure { logFailure("snapshot callback failed", it) }
     }
 
     private fun emitStatus(

@@ -2,6 +2,15 @@
 
 This document describes the **TS3 Mobile** source architecture (including 1.5.0 unreleased additions on top of 1.4.0). See the [releases index](docs/release/README.md) for published builds and [1.4.0 verification status](docs/release/CANDIDATE_STATUS_2026-12-10.md) for device and artifact coverage.
 
+## Session recovery invariants
+
+An unavailable identity key aborts pending recovery without changing any stored material.
+Only a confirmed invalid active copy can trigger the existing recovery path.
+TS3j publishes snapshots and server disconnects through one consumer outside the
+session gate. Detaching the socket invalidates its pending snapshot. Slow listeners
+retain only the latest pending state, and the disconnect status precedes the empty snapshot.
+Car mode shows changed channels and unverified connections independently of voice activity.
+
 ## 1.5.0 channel confirmation and session commands ([ADR 0049](docs/decisions/0049-channel-voice-and-command-admission.md))
 
 The service treats server snapshots as the source of the local participant's location.
