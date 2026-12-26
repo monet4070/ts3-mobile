@@ -23,6 +23,15 @@ results from signed-device coverage.
 - Keep changes focused and follow the existing Kotlin and Compose style.
 - New protocol and audio behavior should include focused tests where practical.
 
+## Repository and platform checks
+
+The privacy gate checks tracked and non-ignored untracked text, including Unicode
+paths and Apple project settings. Binary plists are excluded. A read failure
+fails the check and reports the path without the file contents.
+The Rust workflow also builds the SwiftUI app for the arm64 simulator after
+testing the Swift package. Simulator launch and device checks remain separate.
+See the [iOS build guide](ios/README.md) for the local commands.
+
 ## Local checks
 
 Use JDK 17 and the Android/NDK versions listed in the README. Before submitting

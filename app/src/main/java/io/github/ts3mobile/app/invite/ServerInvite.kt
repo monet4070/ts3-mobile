@@ -22,7 +22,10 @@ internal data class ServerInvite(
         const val MAX_LENGTH = 4096
         private const val DEFAULT_PORT = 9987
 
-        fun parse(text: String): ServerInvite? {
+        fun parse(
+            text: String,
+            expectedScheme: String = SCHEME,
+        ): ServerInvite? {
             if (text.length > MAX_LENGTH) return null
             val uri =
                 try {
@@ -30,7 +33,7 @@ internal data class ServerInvite(
                 } catch (_: URISyntaxException) {
                     return null
                 }
-            if (!SCHEME.equals(uri.scheme, ignoreCase = true) || uri.rawUserInfo != null || uri.rawFragment != null) return null
+            if (!expectedScheme.equals(uri.scheme, ignoreCase = true) || uri.rawUserInfo != null || uri.rawFragment != null) return null
             val host = uri.host?.removeSurrounding("[", "]") ?: return null
             if (host.length > 253 || '%' in host) return null
             val authorityPort = uri.rawAuthority.removePrefix(uriHost(host))

@@ -11,6 +11,19 @@ internal fun fixtureInvite(
 ): String = "$scheme://$authorityAndQuery"
 
 class ServerInviteTest {
+    @Test fun qaDeepLinksRequireTheMatchingBuildSchemeAndKeepTheSameValidation() {
+        val host = "qa.example.invalid"
+        val audio = "ts3server-audioqa"
+        val perf = "ts3server-perfqa"
+        for (scheme in listOf(audio, perf)) {
+            val link = fixtureInvite("$host?cid=8", scheme)
+            assertNull(ServerInvite.parse(link))
+            assertEquals(ServerInvite(host, 9987, 8), ServerInvite.parse(link, scheme))
+            assertNull(ServerInvite.parse(link, if (scheme == audio) perf else audio))
+            assertNull(ServerInvite.parse(fixtureInvite("$host?port=0", scheme), scheme))
+        }
+    }
+
     @Test fun followsTeamSpeakPortAndChannelConventions() {
         assertEquals(ServerInvite("voice.example.invalid", 9987, null), ServerInvite.parse(fixtureInvite("voice.example.invalid")))
         assertEquals(

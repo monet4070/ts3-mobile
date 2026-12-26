@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import os
 import re
 import subprocess
 import sys
@@ -48,7 +49,10 @@ TEXT_EXTENSIONS = {
     ".kts",
     ".md",
     ".mjs",
+    ".pbxproj",
+    ".plist",
     ".properties",
+    ".xcconfig",
     ".pro",
     ".proto",
     ".ps1",
@@ -71,7 +75,7 @@ IPV4 = re.compile(r"(?<![0-9])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9])")
 IPV6_CANDIDATE = re.compile(
     r"\[[0-9A-Fa-f:.]{2,}\]|(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4}:){2,}[0-9A-Fa-f:.]{0,}"
 )
-HTTP_URL = re.compile(r"https?://([A-Za-z0-9._-]+)(?::\d+)?(?:[/?#]|$)", re.IGNORECASE)
+HTTP_URL = re.compile(r"https?://([A-Za-z0-9._-]+)(?::\d+)?(?=[/?#\s\"'<>\x60)\]}]|$)", re.IGNORECASE)
 
 SYNTHETIC_HOST_SUFFIXES = (
     ".example",
@@ -194,10 +198,11 @@ class ScanResult:
     sensitive_files: list[str] = field(default_factory=list)
     endpoint_files: list[str] = field(default_factory=list)
     secret_files: list[str] = field(default_factory=list)
+    unreadable_files: list[str] = field(default_factory=list)
 
     @property
     def failed(self) -> bool:
-        return bool(self.sensitive_files or self.endpoint_files or self.secret_files)
+        return bool(self.sensitive_files or self.endpoint_files or self.secret_files or self.unreadable_files)
 
 
 def is_sensitive_name(name: str) -> bool:
@@ -293,15 +298,14 @@ def has_hardcoded_secret(content: str) -> bool:
 
 def repository_paths(root: Path) -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root,
         capture_output=True,
-        text=True,
         check=False,
     )
     if result.returncode != 0:
         raise RuntimeError(f"git ls-files failed with exit code {result.returncode}")
-    return sorted(set(line for line in result.stdout.splitlines() if line))
+    return sorted({os.fsdecode(path) for path in result.stdout.split(b"\0") if path})
 
 
 def scan_paths(root: Path, paths: Iterable[str]) -> ScanResult:
@@ -316,12 +320,21 @@ def scan_paths(root: Path, paths: Iterable[str]) -> ScanResult:
         if extension not in TEXT_EXTENSIONS:
             continue
         absolute = root / relative
-        if not absolute.is_file():
-            continue
         try:
-            content = absolute.read_text(encoding="utf-8", errors="ignore")
+            raw = absolute.read_bytes()
         except OSError:
+            result.unreadable_files.append(relative)
             continue
+        if extension == ".plist" and raw.startswith(b"bplist00"):
+            continue
+        content = raw.decode("utf-8", errors="ignore")
+        if extension == ".plist":
+            # Exempt only the standard XML declaration, not other URLs in this file.
+            content = content.replace(
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                '"http' + '://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+                "",
+            )
         if has_endpoint_literal(content):
             result.endpoint_files.append(relative)
         if has_hardcoded_secret(content):
@@ -340,9 +353,12 @@ def format_result(result: ScanResult) -> str:
     if result.secret_files:
         lines.append("FAIL: potential hardcoded credentials were found in:")
         lines.extend(f"  {path}" for path in result.secret_files)
+    if result.unreadable_files:
+        lines.append("FAIL: could not read files selected for privacy scanning:")
+        lines.extend(f"  {path}" for path in result.unreadable_files)
     if result.failed:
         lines.append("Privacy scan failed. Review the listed paths without publishing matched content.")
-    return "\n".join(lines)
+    return "\n".join(line.replace("\r", r"\r").replace("\n", r"\n") for line in lines)
 
 
 def main(argv: list[str] | None = None) -> int:

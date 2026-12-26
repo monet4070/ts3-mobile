@@ -69,3 +69,9 @@ jobs:
         run: |
           ./ios/scripts/sync-xcframeworks.sh --skip-rust-build
           cd ios && swift test
+      - name: Build the iOS app for the arm64 simulator
+        working-directory: ${{ github.workspace }}
+        run: |
+          xcodebuild -project ios/Ts3MobileiOS.xcodeproj -scheme Ts3MobileiOS \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            -derivedDataPath "$RUNNER_TEMP/TS3DerivedData" CODE_SIGN_IDENTITY=- build

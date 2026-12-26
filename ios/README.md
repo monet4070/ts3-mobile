@@ -27,13 +27,13 @@ From the repository root on macOS (requires Rust 1.91+ with Apple targets and Xc
 ./ios/scripts/sync-xcframeworks.sh
 
 # 2. Run native macOS Swift 6 unit & integration tests (exercises real libopus 1.6.1 + Rust FFI)
-cd ios && swift test
+(cd ios && swift test)
 
 # 3. Compile & link the iOS/iPadOS app for arm64 device and simulator
 xcodebuild -project ios/Ts3MobileiOS.xcodeproj -scheme Ts3MobileiOS \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 xcodebuild -project ios/Ts3MobileiOS.xcodeproj -scheme Ts3MobileiOS \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- build
 ```
 
 ## Deploying to a Physical iPhone or iPad

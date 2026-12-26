@@ -648,8 +648,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun acceptEntryIntent(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW && ServerInvite.SCHEME.equals(intent.scheme, ignoreCase = true)) {
-            intent.dataString?.let(viewModel.inviteEntry::accept)
+        if (intent.action == Intent.ACTION_VIEW && BuildConfig.INVITE_SCHEME.equals(intent.scheme, ignoreCase = true)) {
+            intent.dataString?.let { viewModel.inviteEntry.acceptExternal(it, BuildConfig.INVITE_SCHEME) }
         } else {
             viewModel.chatNotificationEntry.accept(PrivateMessageNotificationIntent.token(intent))
         }
