@@ -16,6 +16,9 @@ use ts3_wire::{
     INIT1_MAC,
 };
 
+const FLOOD_BATCH_SIZE: usize = 30;
+const FLOOD_BATCHES: usize = 20;
+
 #[derive(Clone, Copy)]
 enum Scenario {
     QuotaFinBeforeUdp,
@@ -278,24 +281,28 @@ async fn spawn_server(
                                         Scenario::SaturatedEventsThenLeave
                                     ) =>
                                 {
-                                    for index in 0..600 {
+                                    if parsed.first_row().and_then(|row| row.get("msg")) == Some("leave") {
                                         send_cmd(
                                             &udp,
                                             peer,
                                             &cipher,
                                             &mut srv_cmd_id,
-                                            &format!("notifytextmessage targetmode=2 msg=spam{index}"),
+                                            "notifyclientleftview clid=10 reasonid=8",
                                         )
                                         .await;
+                                    } else {
+                                        for index in 0..FLOOD_BATCH_SIZE {
+                                            send_cmd(
+                                                &udp,
+                                                peer,
+                                                &cipher,
+                                                &mut srv_cmd_id,
+                                                &format!("notifytextmessage targetmode=2 msg=spam{index}"),
+                                            )
+                                            .await;
+                                        }
+                                        send_cmd(&udp, peer, &cipher, &mut srv_cmd_id, &ok_reply).await;
                                     }
-                                    send_cmd(
-                                        &udp,
-                                        peer,
-                                        &cipher,
-                                        &mut srv_cmd_id,
-                                        "notifyclientleftview clid=10 reasonid=8",
-                                    )
-                                    .await;
                                 }
                                 "ftgetfilelist"
                                     if matches!(
@@ -995,10 +1002,33 @@ async fn saturated_event_channel_still_delivers_connected_snapshot_and_terminal_
 
     let addr = spawn_server(Scenario::SaturatedEventsThenLeave, None).await;
     let (client, mut events) = connect_client(addr).await;
+    // The initial snapshot can precede our own channel membership notification.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while client.current_snapshot().await.current_channel_id() != Some(1) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("mock server did not establish channel membership");
+
+    // Keep the UI receiver stalled through all 600 messages. Each ordered reply
+    // proves that the previous batch crossed UDP before sending the next one.
+    for batch in 0..FLOOD_BATCHES {
+        let before = events.len();
+        let outcome = client
+            .send_text_message(TextTarget::Channel, "flood", Duration::from_secs(2))
+            .await;
+        assert_eq!(outcome, TextSendOutcome::Accepted);
+        if batch == 0 {
+            assert!(events.len() >= before + FLOOD_BATCH_SIZE);
+        }
+        if batch == FLOOD_BATCHES - 1 {
+            assert_eq!(events.len(), before, "payload queue never saturated");
+        }
+    }
     let _ = client
-        .send_text_message(TextTarget::Channel, "flood", Duration::from_millis(200))
+        .send_text_message(TextTarget::Channel, "leave", Duration::from_secs(2))
         .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
 
     let mut saw_connected = false;
     let mut saw_snapshot = false;
@@ -1055,4 +1085,75 @@ async fn stop_active_sync_wakes_in_flight_command_waiter() {
         TextSendOutcome::Unknown | TextSendOutcome::NotSent { .. }
     ));
     assert!(!client.is_transport_connected_sync());
+}
+
+async fn connect_with_full_event_queue() -> (
+    Ts3SessionClient,
+    tokio::sync::mpsc::Receiver<ts3_session::SessionEvent>,
+) {
+    let addr = spawn_server(Scenario::MismatchedQueryIds, None).await;
+    let (client, events) = Ts3SessionClient::new();
+    let cfg = ServerConfig {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+        nickname: "ReviewFixture".into(),
+        password: String::new(),
+        default_channel_id: None,
+        channel_password: String::new(),
+    };
+    let mut invalid = cfg.clone();
+    invalid.host.clear();
+    let ini = LocalIdentity::generate(0).unwrap().export_ini();
+    // Login emits Connecting, Connected and the initial snapshot.
+    for _ in 0..events.max_capacity() - 3 {
+        assert!(client.connect(invalid.clone(), &ini).await.is_err());
+    }
+    let result = tokio::time::timeout(Duration::from_secs(10), client.connect(cfg, &ini))
+        .await
+        .unwrap();
+    assert!(result.is_ok());
+    assert_eq!(events.len(), events.max_capacity());
+    (client, events)
+}
+
+async fn bounded_leave(client: &Ts3SessionClient) {
+    let outcome = tokio::time::timeout(
+        Duration::from_millis(500),
+        client.disconnect_bounded(Duration::from_millis(50), None),
+    )
+    .await
+    .expect("disconnect exceeded its budget waiting for event capacity");
+    assert_eq!(outcome, DisconnectOutcome::TimedOut);
+    assert!(!client.is_transport_connected_sync());
+}
+
+#[tokio::test]
+async fn bounded_disconnect_with_stalled_receiver() {
+    let (client, _events) = connect_with_full_event_queue().await;
+    bounded_leave(&client).await;
+}
+
+#[tokio::test]
+async fn bounded_disconnect_delivers_terminal_status_to_slow_receiver() {
+    let (client, mut events) = connect_with_full_event_queue().await;
+    let consumer = async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        events.recv().await.unwrap();
+    };
+    tokio::join!(bounded_leave(&client), consumer);
+    let mut terminal = false;
+    while let Ok(event) = events.try_recv() {
+        if let ts3_session::SessionEvent::StatusChanged(status) = event {
+            terminal = status.phase == ts3_session::ConnectionPhase::Disconnected;
+        }
+    }
+    assert!(terminal);
+}
+
+#[tokio::test]
+async fn bounded_disconnect_with_closed_receiver() {
+    let addr = spawn_server(Scenario::MismatchedQueryIds, None).await;
+    let (client, events) = connect_client(addr).await;
+    drop(events);
+    bounded_leave(&client).await;
 }

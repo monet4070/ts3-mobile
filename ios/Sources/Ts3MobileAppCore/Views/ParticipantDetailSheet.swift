@@ -11,6 +11,7 @@ public struct ParticipantDetailSheet: View {
     @State private var pmText: String = ""
     @State private var pokeReason: String = ""
     @State private var moveChannelId: Int32 = 0
+    @State private var pendingKick: KickConfirmation?
     @State private var kickReason: String = ""
 
     public init(viewModel: SessionViewModel, participant: FfiParticipant) {
@@ -121,22 +122,13 @@ public struct ParticipantDetailSheet: View {
 
                         TextField("Kick reason (optional)", text: $kickReason)
                         Button("Kick from Channel", role: .destructive) {
-                            viewModel.kickClient(
-                                clientId: participant.id,
-                                expectedUid: expectedUid,
-                                scope: .channel,
-                                reason: kickReason
-                            )
-                            dismiss()
+                            requestKick(.channel)
                         }
                         Button("Kick from Server", role: .destructive) {
-                            viewModel.kickClient(
-                                clientId: participant.id,
-                                expectedUid: expectedUid,
-                                scope: .server,
-                                reason: kickReason
-                            )
-                            dismiss()
+                            requestKick(.server)
+                        }
+                        if let notice = viewModel.lastActionNotice {
+                            Text(notice).font(.callout)
                         }
                     }
                 } else {
@@ -160,6 +152,13 @@ public struct ParticipantDetailSheet: View {
                 }
             }
         }
+        .alert(item: $pendingKick) { target in
+            Alert(
+                title: Text(target.title),
+                primaryButton: .destructive(Text("Kick")) { viewModel.confirmKick(target) },
+                secondaryButton: .cancel()
+            )
+        }
         .onAppear {
             gainValue = Double(viewModel.gainForParticipant(participant.id))
             moveChannelId = viewModel.ownChannelId ?? participant.channelId
@@ -168,5 +167,12 @@ public struct ParticipantDetailSheet: View {
             let res = await viewModel.fetchClientInfo(participant.id)
             details = res.details
         }
+    }
+
+    private func requestKick(_ scope: FfiKickScope) {
+        pendingKick = KickConfirmation(
+            participant: participant, scope: scope, reason: kickReason,
+            epoch: viewModel.coordinator.connectionEpoch
+        )
     }
 }

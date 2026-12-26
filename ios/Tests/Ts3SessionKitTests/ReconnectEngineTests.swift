@@ -138,4 +138,39 @@ final class ReconnectEngineTests: XCTestCase {
         XCTAssertEqual(sleeps, [1_000, 10_000])
         XCTAssertTrue(terminal.isEmpty)
     }
+
+    func testHandoffResumesBackoffAfterTransientFailureAndStopsOnSecondClonesLimit() async {
+        let clones = FfiConnectionStatus(
+            phase: .error, detail: nil, retryable: true, category: .clonesLimit,
+            serverErrorCode: 521, retryAfterSeconds: nil
+        )
+        let transient = FfiConnectionStatus(
+            phase: .error, detail: nil, retryable: true, category: .unclassified,
+            serverErrorCode: nil, retryAfterSeconds: nil
+        )
+        for lastAttempt in [ReconnectAttemptOutcome.succeeded, .failed(clones)] {
+            let delegate = MockReconnectDelegate(outcomes: [.failed(clones), .failed(transient), lastAttempt])
+            await delegate.setNetworkAvailable(true, bumpGeneration: true)
+            let recorder = SleepRecorder()
+            let engine = ReconnectEngine(
+                policy: ReconnectPolicy(delaysMs: [1_000, 2_000, 4_000]),
+                sleepMillis: { await recorder.record($0) }
+            )
+            await engine.launch(epoch: 1, lostNetworkGeneration: 1, delegate: delegate)
+            for _ in 0..<40 {
+                if !(await engine.isActive) { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let attempts = await delegate.attemptsPerformed
+            let terminal = await delegate.terminalFailures
+            let delays = await recorder.recordedMs
+            XCTAssertEqual(attempts, 3)
+            XCTAssertEqual(delays, [1_000, 10_000, 4_000])
+            if case .succeeded = lastAttempt {
+                XCTAssertTrue(terminal.isEmpty)
+            } else {
+                XCTAssertEqual(terminal.map(\.serverErrorCode), [521])
+            }
+        }
+    }
 }

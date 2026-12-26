@@ -41,6 +41,7 @@ public final class VoiceReceivePipeline: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        guard !outputMuted else { return }
         guard encodedData.count <= ReceivePolicy.maxPacketBytes else {
             packetsDroppedBudget += 1
             return
@@ -111,7 +112,10 @@ public final class VoiceReceivePipeline: @unchecked Sendable {
     public func setOutputMuted(_ isMuted: Bool) {
         lock.lock()
         defer { lock.unlock() }
+        guard outputMuted != isMuted else { return }
         outputMuted = isMuted
+        realtimeRing.setMuted(isMuted)
+        if isMuted { clearPlayoutLocked() }
     }
 
     /// Renders `sampleCount` 48 kHz mono Int16 samples mixed across all active speakers.
@@ -184,6 +188,20 @@ public final class VoiceReceivePipeline: @unchecked Sendable {
     public func reset() {
         lock.lock()
         defer { lock.unlock() }
+        muted.removeAll()
+        gains.removeAll()
+        prioritySpeakers.removeAll()
+        clearPlayoutLocked()
+    }
+
+    /// A channel move within a live session keeps the same participant ID namespace.
+    package func resetForChannelChange() {
+        lock.lock()
+        defer { lock.unlock() }
+        clearPlayoutLocked()
+    }
+
+    private func clearPlayoutLocked() {
         talkers.removeAll(keepingCapacity: true)
         mixer.reset()
         totalBufferedBytes = 0

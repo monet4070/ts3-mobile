@@ -149,8 +149,16 @@ public final class ServerBookmarkStore: @unchecked Sendable {
     public func loadBookmarks() throws -> [ServerBookmark] {
         lock.lock()
         defer { lock.unlock() }
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
-        let data = try Data(contentsOf: fileURL)
+        return try loadBookmarksLocked()
+    }
+
+    private func loadBookmarksLocked() throws -> [ServerBookmark] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
         return try JSONDecoder().decode([ServerBookmark].self, from: data)
     }
 
@@ -161,7 +169,7 @@ public final class ServerBookmarkStore: @unchecked Sendable {
     ) throws {
         lock.lock()
         defer { lock.unlock() }
-        var list = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([ServerBookmark].self, from: $0) } ?? []
+        var list = try loadBookmarksLocked()
         if let idx = list.firstIndex(where: { $0.id == bookmark.id }) {
             list[idx] = bookmark
         } else {
@@ -178,9 +186,22 @@ public final class ServerBookmarkStore: @unchecked Sendable {
     }
 
     public func delete(id: UUID) throws {
+        try delete(id: id, expected: nil)
+    }
+
+    package enum DeletionFailure: Error { case changedBookmark }
+
+    package func deleteIfUnchanged(_ bookmark: ServerBookmark) throws {
+        try delete(id: bookmark.id, expected: bookmark)
+    }
+
+    private func delete(id: UUID, expected: ServerBookmark?) throws {
         lock.lock()
         defer { lock.unlock() }
-        var list = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([ServerBookmark].self, from: $0) } ?? []
+        var list = try loadBookmarksLocked()
+        if let expected, list.first(where: { $0.id == id }) != expected {
+            throw DeletionFailure.changedBookmark
+        }
         list.removeAll { $0.id == id }
         try writeAtomically(list)
         try secrets.deleteSecret(account: serverPasswordKey(id))

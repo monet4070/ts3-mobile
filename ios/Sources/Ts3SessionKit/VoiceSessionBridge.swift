@@ -162,7 +162,7 @@ public final class VoiceSessionBridge: @unchecked Sendable {
             do {
                 try audioControl.start(enableCapture: true)
             } catch {
-                await rollbackStaleConnect(generation, force: true)
+                await rollbackStaleConnect(generation)
                 throw error
             }
         }
@@ -203,13 +203,9 @@ public final class VoiceSessionBridge: @unchecked Sendable {
         stateLock.withLock { !closed && connectionGeneration == generation }
     }
 
-    private func rollbackStaleConnect(
-        _ generation: UInt64,
-        force: Bool = false
-    ) async {
+    private func rollbackStaleConnect(_ generation: UInt64) async {
         let shouldRollback =
             stateLock.withLock { () -> Bool in
-                if force { return true }
                 if let active = activeConnectionGeneration, active > generation { return false }
                 if newestStartedConnectGeneration > generation { return false }
                 return true
@@ -301,7 +297,7 @@ public final class VoiceSessionBridge: @unchecked Sendable {
         let outcome = await client.joinChannel(
             channelId: channelId, password: password, timeoutMs: timeoutMs)
         if outcome.status == .accepted {
-            receivePipeline.reset()
+            receivePipeline.resetForChannelChange()
             applySnapshotPriorities(await client.currentSnapshot())
         }
         return outcome

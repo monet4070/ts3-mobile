@@ -12,6 +12,8 @@ final class SpscAudioRingBuffer: @unchecked Sendable {
     private let storage: UnsafeMutablePointer<Int16>
     private let writeIndex: UnsafeMutablePointer<Int64>
     private let readIndex: UnsafeMutablePointer<Int64>
+    private let discardBefore = UnsafeMutablePointer<Int64>.allocate(capacity: 1)
+    private let muted = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
 
     init(capacity: Int) {
         precondition(capacity > 0 && capacity & (capacity - 1) == 0, "Ring capacity must be a power of two")
@@ -23,6 +25,8 @@ final class SpscAudioRingBuffer: @unchecked Sendable {
         self.writeIndex.initialize(to: 0)
         self.readIndex = .allocate(capacity: 1)
         self.readIndex.initialize(to: 0)
+        discardBefore.initialize(to: 0)
+        muted.initialize(to: 0)
     }
 
     deinit {
@@ -30,16 +34,19 @@ final class SpscAudioRingBuffer: @unchecked Sendable {
         storage.deallocate()
         writeIndex.deallocate()
         readIndex.deallocate()
+        discardBefore.deallocate()
+        muted.deallocate()
     }
 
     var availableSamples: Int {
         let write = loadWrite()
-        let read = loadRead()
+        let read = max(loadRead(), loadDiscardBefore())
         return max(0, Int(write - read))
     }
 
     var freeSamples: Int {
-        capacity - min(capacity, availableSamples)
+        // A discard request cannot release storage until the consumer acknowledges it.
+        max(0, capacity - Int(loadWrite() - loadRead()))
     }
 
     /// Writes up to `count` samples and returns how many were accepted.
@@ -81,34 +88,45 @@ final class SpscAudioRingBuffer: @unchecked Sendable {
         scale: Float
     ) {
         guard count > 0 else { return }
-        let read = loadRead()
+        let previousRead = loadRead()
         let write = loadWrite()
-        let available = max(0, Int(write - read))
-        let taken = min(count, available)
-        let offset = read
+        let read = min(write, max(previousRead, loadDiscardBefore()))
+        let silent = OSAtomicAdd32Barrier(0, muted) != 0
+        let taken = silent ? 0 : min(count, Int(write - read))
         for index in 0..<taken {
-            output[index] = Float(storage[Int((offset + Int64(index)) & mask)]) * scale
+            output[index] = Float(storage[Int((read + Int64(index)) & mask)]) * scale
         }
-        if taken < count {
-            for index in taken..<count {
-                output[index] = 0
-            }
-        }
-        if taken > 0 {
-            advanceRead(from: read, to: read + Int64(taken))
+        // A mute or reset racing the copy must also suppress the in-flight samples.
+        let discard = loadDiscardBefore()
+        let suppress = silent || discard > read || OSAtomicAdd32Barrier(0, muted) != 0
+        for index in (suppress ? 0 : taken)..<count { output[index] = 0 }
+        let consumed = silent ? write : max(read + Int64(taken), min(discard, write))
+        advanceRead(from: previousRead, to: consumed)
+    }
+
+    // Serialized by the receive pipeline. Only the render consumer advances readIndex.
+    func setMuted(_ value: Bool) {
+        if value {
+            _ = OSAtomicCompareAndSwap32Barrier(0, 1, muted)
+            clear()
+        } else {
+            clear()
+            _ = OSAtomicCompareAndSwap32Barrier(1, 0, muted)
         }
     }
 
-    /// Discards buffered audio without touching sample storage or freeing memory.
     func clear() {
         let snapshot = loadWrite()
-        var current = loadRead()
+        var current = loadDiscardBefore()
         while current < snapshot {
-            if OSAtomicCompareAndSwap64Barrier(current, snapshot, readIndex) {
-                return
-            }
-            current = loadRead()
+            if OSAtomicCompareAndSwap64Barrier(current, snapshot, discardBefore) { return }
+            current = loadDiscardBefore()
         }
+    }
+
+    @inline(__always)
+    private func loadDiscardBefore() -> Int64 {
+        OSAtomicAdd64Barrier(0, discardBefore)
     }
 
     @inline(__always)

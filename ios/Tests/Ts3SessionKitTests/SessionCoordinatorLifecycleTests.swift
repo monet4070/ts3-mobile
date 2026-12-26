@@ -27,6 +27,7 @@ private final class LifecycleLink: SessionLink {
     var snapshot = LifecycleLink.makeSnapshot(channel: 1, server: "server-a")
     var online = false
     var connectCalls = 0
+    var disconnectHook: (() async -> Void)?
     var disconnectCalls = 0
     var handoffDisconnectCalls = 0
     var connectHook: (() async throws -> Void)?
@@ -87,6 +88,9 @@ private final class LifecycleLink: SessionLink {
 
     func disconnect(timeoutMs: UInt64, reason: String?) async -> FfiDisconnectOutcome {
         disconnectCalls += 1
+        let hook = disconnectHook
+        disconnectHook = nil
+        await hook?()
         online = false
         return .serverConfirmed
     }
@@ -120,19 +124,19 @@ final class SessionCoordinatorLifecycleTests: XCTestCase {
         )
     }
 
-    private func emitMessageAndPoke(_ coordinator: SessionCoordinator) {
+    private func emitMessageAndPoke(_ coordinator: SessionCoordinator, from owner: UInt64? = nil) {
         coordinator.handleBridgeEvent(
             .textMessage(
                 FfiTextMessageEvent(
                     targetMode: 1, invokerId: 2, invokerName: "Sam",
                     invokerUid: "sam-uid", targetClientId: nil, message: "hello from old server"
                 )
-            )
+            ), from: owner ?? coordinator.connectionEpoch
         )
         coordinator.handleBridgeEvent(
             .poke(
                 FfiPokeEvent(invokerId: 2, invokerName: "Sam", invokerUid: "sam-uid", message: "poke")
-            )
+            ), from: owner ?? coordinator.connectionEpoch
         )
     }
 
@@ -151,6 +155,7 @@ final class SessionCoordinatorLifecycleTests: XCTestCase {
         let link = LifecycleLink()
         let coordinator = makeCoordinator(link)
         _ = try await coordinator.connect(config: configA, identityMaterial: "fixture")
+        let oldOwner = coordinator.connectionEpoch
         emitMessageAndPoke(coordinator)
         XCTAssertEqual(coordinator.messages.count, 1)
         XCTAssertEqual(coordinator.pokes.count, 1)
@@ -158,6 +163,7 @@ final class SessionCoordinatorLifecycleTests: XCTestCase {
 
         link.snapshot = LifecycleLink.makeSnapshot(channel: 2, server: "server-b")
         _ = try await coordinator.connect(config: configB, identityMaterial: "fixture")
+        emitMessageAndPoke(coordinator, from: oldOwner)
         XCTAssertEqual(coordinator.messages.count, 0)
         XCTAssertEqual(coordinator.pokes.count, 0)
         XCTAssertEqual(coordinator.snapshot?.serverUid, "server-b")
@@ -290,4 +296,34 @@ final class SessionCoordinatorLifecycleTests: XCTestCase {
         await coordinator.close()
     }
 
+}
+extension SessionCoordinatorLifecycleTests {
+    func testDisconnectWhileReplacingPreventsNewLogin() async throws {
+        let link = LifecycleLink()
+        let c = makeCoordinator(link)
+        _ = try await c.connect(config: configA, identityMaterial: "fixture")
+        let gate = LinkGate()
+        link.disconnectHook = { await gate.wait() }
+        let changing = Task { try await c.connect(config: configB, identityMaterial: "fixture") }
+        try await waitUntilWaiting(gate)
+        _ = await c.disconnect()
+        await gate.resume()
+        do {
+            _ = try await changing.value
+            XCTFail("Superseded replacement must be cancelled")
+        } catch is CancellationError {}
+        XCTAssertFalse(link.online)
+        XCTAssertEqual(link.connectCalls, 1)
+        await c.close()
+    }
+
+    func testLateMessageAndPokeAfterDisconnectAreIgnored() async throws {
+        let link = LifecycleLink()
+        let c = makeCoordinator(link)
+        _ = try await c.connect(config: configA, identityMaterial: "fixture")
+        _ = await c.disconnect()
+        emitMessageAndPoke(c)
+        XCTAssertTrue(c.messages.isEmpty && c.pokes.isEmpty)
+        await c.close()
+    }
 }

@@ -35,8 +35,15 @@ public final class SessionViewModel: ObservableObject {
         }
     }
     @Published public var nickname: String = "TS3-iOS"
-    @Published public var serverPassword: String = ""
-    @Published public var channelPassword: String = ""
+    // nil preserves a stored credential. An explicitly edited empty string deletes it.
+    private var serverPasswordEdit: String?
+    private var channelPasswordEdit: String?
+    @Published public var serverPassword: String = "" {
+        didSet { serverPasswordEdit = serverPassword }
+    }
+    @Published public var channelPassword: String = "" {
+        didSet { channelPasswordEdit = channelPassword }
+    }
     @Published public private(set) var bookmarks: [ServerBookmark] = []
     @Published public private(set) var selectedBookmarkId: UUID?
 
@@ -94,6 +101,7 @@ public final class SessionViewModel: ObservableObject {
     public let coordinator: SessionCoordinator
     internal var identityMaterial: String?
     internal var powTask: Task<Void, Never>?
+    private var connectRequest: UInt64 = 0
     private var connectTask: Task<Void, Never>?
     private var telemetryTask: Task<Void, Never>?
     var fileRequestGeneration: UInt64 = 0
@@ -144,7 +152,11 @@ public final class SessionViewModel: ObservableObject {
     // MARK: - Bookmarks
 
     public func reloadBookmarks() {
-        bookmarks = (try? coordinator.bookmarkStore.loadBookmarks()) ?? []
+        do {
+            bookmarks = try coordinator.bookmarkStore.loadBookmarks()
+        } catch {
+            statusBanner = "Cannot read bookmarks. Your saved file has been preserved."
+        }
     }
 
     public func selectBookmark(_ bookmark: ServerBookmark) {
@@ -153,14 +165,27 @@ public final class SessionViewModel: ObservableObject {
         selectedBookmarkId = bookmark.id
         bookmarkLabel = bookmark.label
         nickname = bookmark.nickname
-        serverPassword = (try? coordinator.bookmarkStore.loadServerPassword(for: bookmark.id)) ?? ""
-        channelPassword = (try? coordinator.bookmarkStore.loadChannelPassword(for: bookmark.id)) ?? ""
+        serverPassword = readBookmarkPassword { try coordinator.bookmarkStore.loadServerPassword(for: bookmark.id) }
+        channelPassword = readBookmarkPassword { try coordinator.bookmarkStore.loadChannelPassword(for: bookmark.id) }
+        serverPasswordEdit = nil
+        channelPasswordEdit = nil
+    }
+
+    private func readBookmarkPassword(_ read: () throws -> String) -> String {
+        do {
+            return try read()
+        } catch {
+            statusBanner = "Could not read a saved password. It will be preserved unless you edit it."
+            return ""
+        }
     }
 
     private func resetSelectionAndPasswordsForEndpointChange() {
         selectedBookmarkId = nil
         serverPassword = ""
         channelPassword = ""
+        serverPasswordEdit = nil
+        channelPasswordEdit = nil
     }
 
     public func saveCurrentAsBookmark() {
@@ -173,10 +198,13 @@ public final class SessionViewModel: ObservableObject {
         let label = bookmarkLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = coordinator.bookmarkChannel(host: trimmedHost, port: port)
         let previous = matchingBookmark(host: trimmedHost, port: port)
-        let endpointMatchesSelection = selectedBookmarkId == nil || previous != nil
-        let savedPassword = current.map { coordinator.channelPassword(for: $0) }
-            ?? (endpointMatchesSelection ? channelPassword : "")
-        let savedServerPassword = endpointMatchesSelection ? serverPassword : ""
+        guard selectedBookmarkId == nil || previous != nil else {
+            statusBanner = "Reload bookmarks before saving changes."
+            return
+        }
+        // A changed channel must never inherit the previous channel's credential.
+        let changedChannel = current != nil && current != previous?.defaultChannelId
+        let savedPassword = changedChannel ? current.map { coordinator.channelPassword(for: $0) } : channelPasswordEdit
         let bookmark = ServerBookmark(
             id: selectedBookmarkId ?? UUID(),
             label: label.isEmpty ? trimmedHost : label,
@@ -188,12 +216,13 @@ public final class SessionViewModel: ObservableObject {
         do {
             try coordinator.bookmarkStore.save(
                 bookmark: bookmark,
-                serverPassword: savedServerPassword,
+                serverPassword: serverPasswordEdit,
                 channelPassword: savedPassword
             )
             selectedBookmarkId = bookmark.id
-            serverPassword = savedServerPassword
-            channelPassword = savedPassword
+            if let savedPassword { channelPassword = savedPassword }
+            serverPasswordEdit = nil
+            channelPasswordEdit = nil
             reloadBookmarks()
             lastActionNotice = "Saved bookmark \"\(bookmark.label)\"."
         } catch {
@@ -202,10 +231,17 @@ public final class SessionViewModel: ObservableObject {
     }
 
     public func deleteBookmark(_ bookmark: ServerBookmark) {
-        try? coordinator.bookmarkStore.delete(id: bookmark.id)
-        if selectedBookmarkId == bookmark.id {
-            selectedBookmarkId = nil
+        do {
+            try coordinator.bookmarkStore.deleteIfUnchanged(bookmark)
+        } catch ServerBookmarkStore.DeletionFailure.changedBookmark {
+            statusBanner = "This bookmark changed. Review it again before deleting."
+            reloadBookmarks()
+            return
+        } catch {
+            statusBanner = "Failed to delete bookmark."
+            return
         }
+        if selectedBookmarkId == bookmark.id { resetSelectionAndPasswordsForEndpointChange() }
         reloadBookmarks()
     }
 
@@ -227,7 +263,8 @@ public final class SessionViewModel: ObservableObject {
     }
 
     public func connect() {
-        connectTask?.cancel()
+        cancelConnect()
+        let request = connectRequest
         statusBanner = nil
 
         guard let port = UInt16(portText.trimmingCharacters(in: .whitespaces)), port > 0 else {
@@ -249,8 +286,9 @@ public final class SessionViewModel: ObservableObject {
 
         isConnecting = true
         connectTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.connectRequest == request else { return }
             await self.ensureIdentityLoaded()
+            guard self.connectRequest == request, !Task.isCancelled else { return }
             guard let material = self.identityMaterial else {
                 self.isConnecting = false
                 self.statusBanner = "No TS3 identity available."
@@ -258,6 +296,7 @@ public final class SessionViewModel: ObservableObject {
             }
             do {
                 _ = try await self.coordinator.connect(config: config, identityMaterial: material)
+                guard self.connectRequest == request, !Task.isCancelled else { return }
                 self.coordinator.bridge.setOutputRoute(self.outputRoute)
                 self.coordinator.bridge.setTransmitMode(self.transmitMode)
                 self.coordinator.bridge.setVadThreshold(self.vadThreshold)
@@ -266,9 +305,11 @@ public final class SessionViewModel: ObservableObject {
                 self.startTelemetryPolling()
                 self.isConnecting = false
             } catch is CancellationError {
+                guard self.connectRequest == request else { return }
                 self.isConnecting = false
                 self.statusBanner = "Connection cancelled."
             } catch let ffiError as FfiError {
+                guard self.connectRequest == request else { return }
                 self.isConnecting = false
                 if case .ConnectionFailed(let status) = ffiError {
                     self.statusBanner = Self.formatConnectionFailure(status)
@@ -276,6 +317,7 @@ public final class SessionViewModel: ObservableObject {
                     self.statusBanner = ffiError.localizedDescription
                 }
             } catch {
+                guard self.connectRequest == request else { return }
                 self.isConnecting = false
                 self.statusBanner = "Audio or session start failed: \(error.localizedDescription)"
             }
@@ -283,13 +325,15 @@ public final class SessionViewModel: ObservableObject {
     }
 
     public func cancelConnect() {
+        connectRequest &+= 1
         connectTask?.cancel()
         connectTask = nil
         isConnecting = false
     }
 
     public func disconnect() {
-        connectTask?.cancel()
+        cancelConnect()
+        let request = connectRequest
         telemetryTask?.cancel()
         telemetryTask = nil
         forceReleasePtt()
@@ -298,8 +342,9 @@ public final class SessionViewModel: ObservableObject {
         fileEntries = []
         currentFileDirectory = "/"
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.connectRequest == request else { return }
             _ = await self.coordinator.disconnect(timeoutMs: 3_000, reason: nil)
+            guard self.connectRequest == request else { return }
             self.refreshTelemetry()
         }
     }
@@ -447,6 +492,10 @@ public final class SessionViewModel: ObservableObject {
 
         coordinator.$snapshot.sink { [weak self] next in
             guard let self else { return }
+            if next == nil {
+                self.mutedClientIds.removeAll()
+                self.participantGains.removeAll()
+            }
             let changedChannel = self.snapshot?.currentChannelId != next?.currentChannelId
             self.snapshot = next
             if changedChannel {

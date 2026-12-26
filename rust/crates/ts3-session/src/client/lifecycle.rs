@@ -390,10 +390,17 @@ impl Ts3SessionClient {
                 Err(_) => (false, false),
             }
         };
-        session.teardown().await;
-        self.event_sink
-            .send_critical(session.generation, SessionEvent::StatusChanged(cancelled()))
-            .await;
+        if timeout_at(deadline, session.teardown()).await.is_err() {
+            session.abort_sync();
+        }
+        // An expired leave budget still permits immediate delivery. Never block
+        // indefinitely or leave a detached sender racing the next generation.
+        let terminal = SessionEvent::StatusChanged(cancelled());
+        if Instant::now() >= deadline {
+            self.event_sink.try_send(session.generation, terminal);
+        } else if let Ok(Some(permit)) = timeout_at(deadline, self.event_sink.reserve()).await {
+            permit.send(session.generation, terminal);
+        }
         if confirmed {
             DisconnectOutcome::ServerConfirmed
         } else if failed {

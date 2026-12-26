@@ -5,6 +5,7 @@ import Ts3SessionKit
 
 public struct ConnectView: View {
     @ObservedObject var viewModel: SessionViewModel
+    @State private var pendingDeletion: ServerBookmark?
     @State private var showIdentitySheet = false
 
     public init(viewModel: SessionViewModel) {
@@ -36,9 +37,9 @@ public struct ConnectView: View {
                                     }
                                 }
                             }
-                            .swipeActions {
+                            .swipeActions(allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    viewModel.deleteBookmark(bookmark)
+                                    pendingDeletion = bookmark
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -127,6 +128,14 @@ public struct ConnectView: View {
                 }
             }
             .navigationTitle("TS3 Mobile")
+        }
+        .alert(item: $pendingDeletion) { bookmark in
+            Alert(
+                title: Text("Delete \(bookmark.label)?"),
+                message: Text("This also removes its saved passwords."),
+                primaryButton: .destructive(Text("Delete")) { viewModel.deleteBookmark(bookmark) },
+                secondaryButton: .cancel()
+            )
         }
         .sheet(isPresented: $showIdentitySheet) {
             IdentityManagerSheet(viewModel: viewModel)
